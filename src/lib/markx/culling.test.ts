@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { cullItems, cullRegion, regionCovers, viewRect } from "./culling"
+import {
+  cullItems,
+  cullRegion,
+  isFarZoom,
+  regionCovers,
+  viewRect,
+} from "./culling"
 import type { CullState } from "./culling"
 import type { BoardItemModel } from "./geometry"
 
@@ -22,7 +28,11 @@ const note = (id: string, x: number, y: number): BoardItemModel => ({
   },
 })
 
-const EMPTY: CullState = { visible: new Set(), mounted: new Set() }
+const EMPTY: CullState = {
+  visible: new Set(),
+  mounted: new Set(),
+  detailed: new Set(),
+}
 const view = { x: 0, y: 0, width: 1000, height: 800 }
 const region = cullRegion(view)
 
@@ -117,5 +127,33 @@ describe("cullItems", () => {
       offsets: new Map([["a", { x: 100, y: 10 }]]),
     })
     expect(state.visible.has("a")).toBe(true)
+  })
+
+  it("mounts simple cards from far away and upgrades them up close", () => {
+    const items = [note("a", 10, 10)]
+    const far = cullItems({
+      items,
+      view,
+      region,
+      previous: EMPTY,
+      far: true,
+    }).state
+    expect(far.mounted.has("a")).toBe(true)
+    expect(far.detailed.has("a")).toBe(false)
+
+    const near = cullItems({ items, view, region, previous: far }).state
+    expect(near.detailed.has("a")).toBe(true)
+
+    const again = cullItems({ items, view, region, previous: near, far: true })
+    expect(again.state).toBe(near)
+  })
+})
+
+describe("isFarZoom", () => {
+  it("does not flip back and forth around one zoom level", () => {
+    expect(isFarZoom(0.42, false)).toBe(false)
+    expect(isFarZoom(0.39, false)).toBe(true)
+    expect(isFarZoom(0.42, true)).toBe(true)
+    expect(isFarZoom(0.45, true)).toBe(false)
   })
 })

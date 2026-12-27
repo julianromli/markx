@@ -19,12 +19,30 @@ const REGION_MARGIN = 0.5
 const REGION_MAX_RATIO = 4
 /** Cards mounted per frame, so revealing a full board never blocks input. */
 export const MOUNT_BATCH = 16
+/** Simple cards are cheaper, so more of them fit in a frame. */
+export const SIMPLE_MOUNT_BATCH = 32
+/**
+ * Below the first zoom, cards mount in their simple version; from the second
+ * they are upgraded. The gap keeps a small zoom wobble from doing either.
+ */
+const FAR_ZOOM = 0.4
+const NEAR_ZOOM = 0.45
 
 export type CullState = {
   /** Items close enough to the view to be painted. */
   visible: ReadonlySet<string>
   /** Items whose content has been mounted at some point. */
   mounted: ReadonlySet<string>
+  /**
+   * Items mounted with full detail. The rest of `mounted` shows a simple
+   * card. Never downgraded: swapping back would cost more than it saves.
+   */
+  detailed: ReadonlySet<string>
+}
+
+/** Whether the board counts as seen from far away at this zoom. */
+export function isFarZoom(zoom: number, wasFar: boolean): boolean {
+  return zoom < (wasFar ? NEAR_ZOOM : FAR_ZOOM)
 }
 
 export type Offset = { x: number; y: number }
@@ -70,8 +88,9 @@ function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 }
 
 /**
- * One culling pass. Mounts at most `batch` new cards, those in view first,
- * and reports through `pending` whether another pass is needed.
+ * One culling pass. Mounts (or, up close, upgrades) at most `batch` cards,
+ * those in view first, and reports through `pending` whether another pass is
+ * needed.
  */
 export function cullItems({
   items,
@@ -79,7 +98,8 @@ export function cullItems({
   region,
   previous,
   offsets,
-  batch = MOUNT_BATCH,
+  far = false,
+  batch = far ? SIMPLE_MOUNT_BATCH : MOUNT_BATCH,
 }: {
   items: readonly BoardItemModel[]
   view: Rect
@@ -87,8 +107,11 @@ export function cullItems({
   previous: CullState
   /** Live positions of items being dragged. */
   offsets?: ReadonlyMap<string, Offset>
+  /** Mount simple cards; see {@link isFarZoom}. */
+  far?: boolean
   batch?: number
 }): { state: CullState; pending: boolean } {
+  const ready = far ? previous.mounted : previous.detailed
   const visible = new Set<string>()
   const inView: string[] = []
   const nearby: string[] = []
@@ -101,19 +124,25 @@ export function cullItems({
     }
     if (!intersects(region, rect)) continue
     visible.add(item.id)
-    if (previous.mounted.has(item.id)) continue
+    if (ready.has(item.id)) continue
     if (intersects(view, rect)) inView.push(item.id)
     else nearby.push(item.id)
   }
 
   const missing = [...inView, ...nearby]
-  const mounted =
-    missing.length > 0
-      ? new Set([...previous.mounted, ...missing.slice(0, batch)])
-      : previous.mounted
   const pending = missing.length > batch
-  if (mounted === previous.mounted && sameIds(visible, previous.visible)) {
+  if (missing.length === 0 && sameIds(visible, previous.visible)) {
     return { state: previous, pending }
   }
-  return { state: { visible, mounted }, pending }
+  const added = missing.slice(0, batch)
+  const extend = (ids: ReadonlySet<string>) =>
+    added.length > 0 ? new Set([...ids, ...added]) : ids
+  return {
+    state: {
+      visible,
+      mounted: extend(previous.mounted),
+      detailed: far ? previous.detailed : extend(previous.detailed),
+    },
+    pending,
+  }
 }

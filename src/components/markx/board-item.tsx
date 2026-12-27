@@ -18,10 +18,13 @@ type BoardItemProps = {
   mounted: boolean
   /** Near the view. Hidden content keeps its state but is not painted. */
   visible: boolean
+  /** Seen from far away on a large board: a simple card is enough. */
+  simple: boolean
   renderItem: (
     item: BoardItemModel,
     selected: boolean,
-    dragging: boolean
+    dragging: boolean,
+    simple: boolean
   ) => ReactNode
   getItemLabel?: (item: BoardItemModel) => string
   /** Registers the wrapper so drags can move it without rendering. */
@@ -48,6 +51,7 @@ export const BoardItem = memo(function BoardItem({
   tabStop,
   mounted,
   visible,
+  simple,
   renderItem,
   getItemLabel,
   register,
@@ -63,6 +67,9 @@ export const BoardItem = memo(function BoardItem({
   // Fixed at mount: culling can render a new item twice before it is painted,
   // and dropping the class in between would skip the entrance animation.
   const [entering] = useState(animateIn)
+  // Once in full detail, a card stays that way until it unmounts.
+  const [detailed, setDetailed] = useState(!simple)
+  if (!simple && !detailed) setDetailed(true)
   const shown = mounted && visible
   // Without painted content the wrapper needs a size of its own, both for the
   // placeholder and for focus outlines and scroll-into-view.
@@ -103,7 +110,7 @@ export const BoardItem = memo(function BoardItem({
             leaving && "board-item-out"
           )}
         >
-          {renderItem(item, selected, dragging)}
+          {renderItem(item, selected, dragging, simple && !detailed)}
         </div>
       ) : null}
     </div>

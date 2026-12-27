@@ -4,6 +4,7 @@ import { BookmarkCard } from "./bookmark-card"
 import { FolderIcon } from "./folder-icon"
 import { ImageCard } from "./image-card"
 import { NoteCard } from "./note-card"
+import { SimpleCard } from "./simple-card"
 
 import type { BoardItemModel } from "@/lib/markx/geometry"
 import type { Note } from "@/lib/markx/types"
@@ -11,6 +12,8 @@ import type { Note } from "@/lib/markx/types"
 type WorkspaceBoardItemProps = {
   item: BoardItemModel
   selected: boolean
+  /** Cheap stand-in for a card seen from far away. */
+  simple?: boolean
   /** True while this item is being dragged or resized on the board. */
   interacting?: boolean
   /** True while this item's note editor is open. */
@@ -39,6 +42,7 @@ export const WorkspaceBoardItem = memo(
   function WorkspaceBoardItem({
     item,
     selected,
+    simple = false,
     interacting = false,
     editing,
     folderContentsLabel = "Empty",
@@ -58,6 +62,7 @@ export const WorkspaceBoardItem = memo(
         />
       )
     }
+    if (simple) return <SimpleCard item={item} selected={selected} />
     if (item.kind === "note") {
       return (
         <NoteCard
@@ -88,6 +93,7 @@ export const WorkspaceBoardItem = memo(
     prev.item.kind === next.item.kind &&
     prev.item.data === next.item.data &&
     prev.selected === next.selected &&
+    prev.simple === next.simple &&
     prev.interacting === next.interacting &&
     prev.editing === next.editing &&
     prev.shared === next.shared &&

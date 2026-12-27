@@ -22,8 +22,10 @@ export function ResizeHandle({
   return (
     <div
       className={cn(
-        "absolute right-0 bottom-0 flex cursor-se-resize items-end justify-end opacity-0 transition-opacity group-hover:opacity-100",
-        selected && "opacity-100",
+        // Not `opacity-0`: an invisible handle on every card still gets its own
+        // effect node, which took ~40% of the frame time on a full board.
+        "absolute right-0 bottom-0 cursor-se-resize items-end justify-end transition-opacity starting:opacity-0",
+        selected ? "flex" : "hidden group-hover:flex",
         className
       )}
       style={{ width: size, height: size }}

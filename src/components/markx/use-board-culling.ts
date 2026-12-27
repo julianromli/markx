@@ -5,13 +5,25 @@ import {
   CULL_MIN_ITEMS,
   cullItems,
   cullRegion,
+  isFarZoom,
   regionCovers,
   viewRect,
 } from "@/lib/markx/culling"
 import type { CullState, Offset } from "@/lib/markx/culling"
 import type { BoardItemModel, Camera, Rect } from "@/lib/markx/geometry"
 
-const NOTHING: CullState = { visible: new Set(), mounted: new Set() }
+const NOTHING: CullState = {
+  visible: new Set(),
+  mounted: new Set(),
+  detailed: new Set(),
+}
+
+/** Everything a small board rendered: all of it mounted in full. */
+const rendered = (ids: ReadonlySet<string>): CullState => ({
+  visible: ids,
+  mounted: ids,
+  detailed: ids,
+})
 
 /**
  * Drives {@link cullItems} from the board's camera. `updateCulling` is cheap
@@ -41,6 +53,7 @@ export function useBoardCulling({
   const regionRef = useRef<Rect | null>(null)
   const knownIdsRef = useRef<ReadonlySet<string>>(new Set())
   const frameRef = useRef<number | null>(null)
+  const farRef = useRef(false)
 
   const updateCulling = useCallback(
     (force = false) => {
@@ -59,7 +72,11 @@ export function useBoardCulling({
 
       const view = viewRect(cameraRef.current, sizeRef.current)
       const region = regionRef.current
-      if (!force && region && regionCovers(region, view)) return
+      const far = isFarZoom(cameraRef.current.zoom, farRef.current)
+      const detailChanged = far !== farRef.current
+      farRef.current = far
+      if (!force && !detailChanged && region && regionCovers(region, view))
+        return
       const nextRegion = cullRegion(view)
       regionRef.current = nextRegion
 
@@ -68,10 +85,8 @@ export function useBoardCulling({
         view,
         region: nextRegion,
         // Crossing the threshold: everything rendered so far is mounted.
-        previous: stateRef.current ?? {
-          visible: knownIdsRef.current,
-          mounted: knownIdsRef.current,
-        },
+        previous: stateRef.current ?? rendered(knownIdsRef.current),
+        far,
         offsets: offsetsRef.current,
       })
       commit(state)
@@ -100,7 +115,7 @@ export function useBoardCulling({
   // that were already on the board count as mounted.
   const effective =
     cull === null && itemCount > CULL_MIN_ITEMS
-      ? { visible: knownIdsRef.current, mounted: knownIdsRef.current }
+      ? rendered(knownIdsRef.current)
       : cull
 
   return { cull: effective, updateCulling }

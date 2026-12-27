@@ -94,7 +94,9 @@ type BoardProps = {
   renderItem: (
     item: BoardItemModel,
     selected: boolean,
-    dragging: boolean
+    dragging: boolean,
+    /** Render a cheap stand-in; the board is large and zoomed far out. */
+    simple: boolean
   ) => ReactNode
   trashRef: React.RefObject<HTMLElement | null>
   /** Desktop sidebar trash (and any host chrome) can mirror armed feedback. */
@@ -1194,6 +1196,13 @@ export function Board({
           !leaving && (draggingIds.has(id) || resize !== undefined)
         const mounted =
           cull === null || id === editingId || cull.mounted.has(id)
+        // A card selected on its own is about to be resized or opened, so it
+        // gets its handle. A marquee can select hundreds: they stay simple.
+        const simple =
+          cull !== null &&
+          !cull.detailed.has(id) &&
+          id !== editingId &&
+          !(selectedIds.size === 1 && selectedIds.has(id))
         return (
           <BoardItem
             key={id}
@@ -1216,6 +1225,7 @@ export function Board({
               !itemIds.has(id) ||
               cull.visible.has(id)
             }
+            simple={simple}
             renderItem={renderItem}
             getItemLabel={getItemLabel}
             register={registerItem}

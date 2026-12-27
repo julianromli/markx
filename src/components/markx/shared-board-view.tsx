@@ -294,10 +294,16 @@ function SharedBoard({
     showCreateCta && !onRequestEdit && !session.isPending && !session.user
 
   const renderItem = useCallback(
-    (item: BoardItemModel, selected: boolean, dragging: boolean) => (
+    (
+      item: BoardItemModel,
+      selected: boolean,
+      dragging: boolean,
+      simple: boolean
+    ) => (
       <WorkspaceBoardItem
         item={item}
         selected={selected}
+        simple={simple}
         interacting={dragging}
         editing={editable && editingNoteId === item.id}
         readOnly={!editable}

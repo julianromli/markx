@@ -9,8 +9,8 @@ const MAX_ASPECT_RATIO = 50
 const TOO_LARGE = "The image is larger than 10 MB."
 
 /**
- * Raster types browsers render. SVG is left out on purpose: shared boards
- * serve image bytes from the app origin, where an SVG can run script.
+ * Raster types browsers render. SVG is left out: it can carry scripts, its
+ * size is often not in the file, and a model cannot look at it.
  */
 const MIME_BY_TYPE: Record<string, string> = {
   png: "image/png",

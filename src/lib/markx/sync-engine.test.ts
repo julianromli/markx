@@ -63,7 +63,7 @@ function createDependencies(opts?: {
   const markGuestImported = vi.fn(async () => {
     guestImported = true
   })
-  const enqueueAsset = vi.fn(async () => {})
+  const enqueueAssets = vi.fn(async () => {})
   const getImageBlob = vi.fn(async () => undefined as Blob | undefined)
   const dependencies: SyncEngineDependencies = {
     workspace: {
@@ -81,7 +81,7 @@ function createDependencies(opts?: {
     },
     assets: {
       upload: vi.fn(async () => ({ ok: true })),
-      fetch: vi.fn(async () => ({ ok: false as const })),
+      fetch: vi.fn(async () => undefined),
     },
     storage: {
       loadGuestState: vi.fn(async () => guestState),
@@ -101,9 +101,10 @@ function createDependencies(opts?: {
       getDeletedImageIds: vi.fn(async () => []),
       clearDeletedImageIds: vi.fn(async () => {}),
       getAssetQueue: vi.fn(async () => []),
-      enqueueAsset,
+      enqueueAssets,
       removeAssetsFromQueue: vi.fn(async () => {}),
       saveImageBlob: vi.fn(async () => {}),
+      saveImageBlobs: vi.fn(async () => {}),
       getImageBlob,
     },
   }
@@ -114,7 +115,7 @@ function createDependencies(opts?: {
     importGuest,
     resetGuestState,
     markGuestImported,
-    enqueueAsset,
+    enqueueAssets,
     getImageBlob,
   }
 }
@@ -416,5 +417,103 @@ describe("SyncEngine first-login guest bootstrap", () => {
     expect(markGuestImported).toHaveBeenCalledWith("user-1")
     expect(resetGuestState).toHaveBeenCalled()
     engine.destroy()
+  })
+})
+
+describe("SyncEngine image uploads", () => {
+  type Queue = Awaited<
+    ReturnType<SyncEngineDependencies["storage"]["getAssetQueue"]>
+  >
+
+  function stateWithImage(): MarkxState {
+    return {
+      ...createEmptyState(),
+      images: [
+        {
+          id: "img",
+          folderId: null,
+          imageId: "original",
+          thumbId: "preview",
+          mime: "image/png",
+          naturalWidth: 10,
+          naturalHeight: 10,
+          x: 0,
+          y: 0,
+          z: 1,
+        },
+      ],
+    }
+  }
+
+  function setup() {
+    const { dependencies, save } = createDependencies({
+      cached: stateWithImage(),
+      cloud: stateWithImage(),
+    })
+    let queue: Queue = [
+      { imageId: "original", mime: "image/png", deferred: true },
+      { imageId: "preview", mime: "image/webp" },
+    ]
+    const log: string[] = []
+    dependencies.storage.getAssetQueue = vi.fn(async () => queue)
+    dependencies.storage.removeAssetsFromQueue = vi.fn(async (_user, ids) => {
+      queue = queue.filter((asset) => !ids.includes(asset.imageId))
+    })
+    dependencies.storage.getImageBlob = vi.fn(async (id) => new Blob([id]))
+    dependencies.assets.upload = vi.fn(async ({ imageId }) => {
+      log.push(imageId)
+      return { ok: true }
+    })
+    save.mockImplementation(async () => {
+      log.push("save")
+      return {
+        ok: true as const,
+        version: 2,
+        updatedAt: "now",
+        state: stateWithImage(),
+      }
+    })
+    return { dependencies, log, getQueue: () => queue }
+  }
+
+  it("uploads previews before the save and originals after it", async () => {
+    const { dependencies, log, getQueue } = setup()
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    engine.onStateChange(stateWithImage())
+
+    expect(await engine.flushAndDestroy()).toBe(true)
+    expect(log).toEqual(["preview", "save", "original"])
+    expect(getQueue()).toEqual([])
+  })
+
+  it("keeps a failed upload queued and the local cache intact", async () => {
+    const { dependencies, getQueue } = setup()
+    dependencies.assets.upload = vi.fn(async ({ imageId }) => ({
+      ok: imageId !== "original",
+    }))
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    engine.onStateChange(stateWithImage())
+
+    expect(await engine.flushAndDestroy()).toBe(false)
+    expect(getQueue().map((asset) => asset.imageId)).toEqual(["original"])
+  })
+
+  it("resumes uploads left by a closed tab once the cloud loads", async () => {
+    const { dependencies, log } = setup()
+    const engine = await SyncEngine.create("user-1", dependencies)
+    await vi.waitFor(() =>
+      expect([...log].sort()).toEqual(["original", "preview"])
+    )
+    engine.destroy()
+  })
+
+  it("does not upload images the board no longer has", async () => {
+    const { dependencies, log, getQueue } = setup()
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    engine.onStateChange(createEmptyState())
+
+    expect(await engine.flushAndDestroy()).toBe(true)
+    expect(log).toEqual(["save"])
+    expect(getQueue()).toHaveLength(2)
   })
 })

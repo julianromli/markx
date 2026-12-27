@@ -2,7 +2,9 @@ import { NoteColorChoices } from "./note-color-choices"
 
 import { ArrowBendUpRightIcon } from "@phosphor-icons/react/dist/csr/ArrowBendUpRight"
 import { ArrowSquareOutIcon } from "@phosphor-icons/react/dist/csr/ArrowSquareOut"
+import { CopySimpleIcon } from "@phosphor-icons/react/dist/csr/CopySimple"
 import { CornersInIcon } from "@phosphor-icons/react/dist/csr/CornersIn"
+import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple"
 import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple"
 import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { NoteBlankIcon } from "@phosphor-icons/react/dist/csr/NoteBlank"
@@ -16,12 +18,15 @@ import {
   ContextMenuSeparator,
 } from "@/components/ui/context-menu"
 import type { BoardItemModel } from "@/lib/markx/geometry"
+import type { BoardImage } from "@/lib/markx/types"
 
 type WorkspaceContextMenuProps = {
   mode: "home" | "folder"
   contextPoint: { x: number; y: number }
   selectedIds: Set<string>
   selectedNotes: Extract<BoardItemModel, { kind: "note" }>[]
+  /** Set when exactly one image is selected. */
+  selectedImage: BoardImage | null
   selectedOpenable: boolean
   selectedRenamable: boolean
   /** The selection has somewhere to move to (see board-items.ts). */
@@ -32,6 +37,8 @@ type WorkspaceContextMenuProps = {
   onDelete: (ids: string[]) => void
   onMove: () => void
   onOpen: (id: string) => void
+  onCopyImage: (image: BoardImage) => void
+  onDownloadImage: (image: BoardImage) => void
   onRename: (id: string) => void
   onShare: (id: string) => void
   onResetSizes: (ids: string[]) => void
@@ -46,6 +53,7 @@ export function WorkspaceContextMenu({
   contextPoint,
   selectedIds,
   selectedNotes,
+  selectedImage,
   selectedOpenable,
   selectedRenamable,
   canMove,
@@ -55,6 +63,8 @@ export function WorkspaceContextMenu({
   onDelete,
   onMove,
   onOpen,
+  onCopyImage,
+  onDownloadImage,
   onRename,
   onShare,
   onResetSizes,
@@ -108,8 +118,20 @@ export function WorkspaceContextMenu({
         }}
       >
         <ArrowSquareOutIcon weight="regular" />
-        Open
+        {selectedImage ? "View image" : "Open"}
       </ContextMenuItem>
+      {selectedImage ? (
+        <>
+          <ContextMenuItem onClick={() => onCopyImage(selectedImage)}>
+            <CopySimpleIcon weight="regular" />
+            Copy image
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => onDownloadImage(selectedImage)}>
+            <DownloadSimpleIcon weight="regular" />
+            Download image
+          </ContextMenuItem>
+        </>
+      ) : null}
       <ContextMenuItem
         disabled={!selectedRenamable}
         onClick={() => {

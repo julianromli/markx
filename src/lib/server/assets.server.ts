@@ -1,40 +1,53 @@
-import { and, eq, inArray, isNotNull, lt } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm"
 
-import { decodeDataUrl, encodeDataUrl } from "@/lib/data-url"
+import { mapWithConcurrency } from "@/lib/concurrency"
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
 import { assets } from "@/lib/db/schema"
+import { imageAssetIds } from "@/lib/markx/board-items"
+import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
+import type { MarkxState } from "@/lib/markx/types"
 import {
   ASSET_CLEANUP_CONCURRENCY,
   ASSET_RETENTION_DAYS,
   assetKey,
-  mapWithConcurrency,
 } from "@/lib/server/asset-helpers"
 
 type AssetMutationDb = Pick<Database, "update">
 
-export async function softDeleteAssetRows(
+/**
+ * Match asset rows to the workspace state being written, in the same
+ * transaction: soft-delete the removed images, and restore any the state
+ * still refers to. Undoing a delete brings an image back after its assets
+ * were marked, and without the restore the cleanup cron would remove them.
+ */
+export async function reconcileAssetRows(
   db: AssetMutationDb,
   userId: string,
-  imageIds: string[] | undefined
+  state: MarkxState,
+  deletedImageIds: string[] | undefined
 ): Promise<void> {
-  if (!imageIds || imageIds.length === 0) return
+  const removed = filterDeletedImageIdsForState(deletedImageIds, state)
+  if (removed.length > 0) {
+    await db
+      .update(assets)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(assets.userId, userId), inArray(assets.id, removed)))
+  }
 
-  await db
-    .update(assets)
-    .set({ deletedAt: new Date() })
-    .where(and(eq(assets.userId, userId), inArray(assets.id, imageIds)))
-}
-
-export async function activateAssetRows(
-  db: AssetMutationDb,
-  userId: string,
-  imageIds: string[]
-): Promise<void> {
-  await db
-    .update(assets)
-    .set({ deletedAt: null })
-    .where(and(eq(assets.userId, userId), inArray(assets.id, imageIds)))
+  const referenced = state.images.flatMap(imageAssetIds)
+  if (referenced.length > 0) {
+    await db
+      .update(assets)
+      .set({ deletedAt: null })
+      .where(
+        and(
+          eq(assets.userId, userId),
+          isNotNull(assets.deletedAt),
+          inArray(assets.id, referenced)
+        )
+      )
+  }
 }
 
 export async function cleanupExpiredAssets(): Promise<void> {
@@ -82,41 +95,17 @@ export async function cleanupExpiredAssets(): Promise<void> {
   })
 }
 
+/**
+ * Store an image under the user's private prefix and record the row.
+ *
+ * A `pending` asset starts out soft-deleted: `reconcileAssetRows` restores it
+ * when a board that uses it is saved, and the cleanup cron takes it otherwise.
+ */
 export async function uploadImageAssetForUser(
   userId: string,
-  input: { imageId: string; mime: string; dataUrl: string }
+  input: { imageId: string; file: Blob; pending?: boolean }
 ) {
-  let decoded: ReturnType<typeof decodeDataUrl>
-  try {
-    decoded = decodeDataUrl(input.dataUrl)
-  } catch {
-    return { ok: false as const, reason: "invalid_data_url" as const }
-  }
-  if (decoded.mime !== input.mime) {
-    return { ok: false as const, reason: "mime_mismatch" as const }
-  }
-  return storeImageAssetForUser(userId, {
-    imageId: input.imageId,
-    mime: input.mime,
-    bytes: decoded.bytes,
-  })
-}
-
-/**
- * Write image bytes to the user's private R2 prefix and record the row.
- *
- * A `pending` asset is stored as soft-deleted, so the daily cleanup reclaims
- * it unless the board change that uses it activates it.
- */
-export async function storeImageAssetForUser(
-  userId: string,
-  input: {
-    imageId: string
-    mime: string
-    bytes: Uint8Array<ArrayBuffer>
-    pending?: boolean
-  }
-) {
+  const mime = input.file.type
   const deletedAt = input.pending ? new Date() : null
   const objectKey = assetKey(userId, input.imageId)
   const { env } = await import("cloudflare:workers")
@@ -129,7 +118,7 @@ export async function storeImageAssetForUser(
           id: input.imageId,
           userId,
           objectKey,
-          mime: input.mime,
+          mime,
           deletedAt,
         })
         .onConflictDoNothing()
@@ -155,13 +144,13 @@ export async function storeImageAssetForUser(
       }
 
       try {
-        await env.MARKX_BUCKET.put(objectKey, input.bytes, {
-          httpMetadata: { contentType: input.mime },
+        await env.MARKX_BUCKET.put(objectKey, input.file, {
+          httpMetadata: { contentType: mime },
         })
 
         await tx
           .update(assets)
-          .set({ mime: input.mime, deletedAt })
+          .set({ mime, deletedAt })
           .where(and(eq(assets.id, input.imageId), eq(assets.userId, userId)))
 
         return { ok: true as const, imageId: input.imageId, objectKey }
@@ -184,38 +173,44 @@ export async function storeImageAssetForUser(
   })
 }
 
-export async function fetchImageAssetForUser(userId: string, imageId: string) {
-  const asset = await fetchImageBytesForUser(userId, imageId)
-  if (!asset.ok) return asset
-  return {
-    ok: true as const,
-    dataUrl: encodeDataUrl(asset.bytes, asset.mime),
-    mime: asset.mime,
-  }
+/**
+ * Private response for an asset row the caller may read (404 without one).
+ * Streams from R2, so the object's size never counts against Worker memory.
+ */
+export async function streamPrivateAsset(
+  row: { objectKey: string; mime: string } | undefined
+): Promise<Response> {
+  const { env } = await import("cloudflare:workers")
+  const object = row ? await env.MARKX_BUCKET.get(row.objectKey) : null
+  if (!row || !object) return new Response("Not Found", { status: 404 })
+
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": object.httpMetadata?.contentType ?? row.mime,
+      "Content-Length": String(object.size),
+      // The client keeps its own copy.
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  })
 }
 
-export async function fetchImageBytesForUser(userId: string, imageId: string) {
-  const { env } = await import("cloudflare:workers")
-
-  return withDb(async ({ db }) => {
-    const ownedRows = await db
-      .select({ mime: assets.mime, deletedAt: assets.deletedAt })
+export async function fetchImageAssetForUser(
+  userId: string,
+  imageId: string
+): Promise<Response> {
+  const rows = await withDb(({ db }) =>
+    db
+      .select({ objectKey: assets.objectKey, mime: assets.mime })
       .from(assets)
-      .where(and(eq(assets.id, imageId), eq(assets.userId, userId)))
+      .where(
+        and(
+          eq(assets.id, imageId),
+          eq(assets.userId, userId),
+          isNull(assets.deletedAt)
+        )
+      )
       .limit(1)
-
-    if (ownedRows.length === 0 || ownedRows[0].deletedAt !== null) {
-      return { ok: false as const, reason: "not_found" as const }
-    }
-    const owned = ownedRows[0]
-
-    const object = await env.MARKX_BUCKET.get(assetKey(userId, imageId))
-    if (!object) {
-      return { ok: false as const, reason: "not_found" as const }
-    }
-
-    const mime = object.httpMetadata?.contentType ?? owned.mime
-    const bytes = new Uint8Array(await object.arrayBuffer())
-    return { ok: true as const, bytes, mime }
-  })
+  )
+  return streamPrivateAsset(rows.at(0))
 }

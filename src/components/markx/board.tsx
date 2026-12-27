@@ -827,9 +827,12 @@ export function Board({
 
     // After a long press opens the context menu, Chromium can still treat
     // the lift as a tap and send compat mousedown/click events, which land
-    // on the menu backdrop and close it (MX-22). Cancel that touchend.
+    // on the menu backdrop and close it (MX-22). Cancel that touchend. The
+    // same goes for the image viewer, which opens under the second tap.
     const onTouchEnd = (e: TouchEvent) => {
-      if (document.querySelector('[role="menu"]')) e.preventDefault()
+      if (document.querySelector('[role="menu"], [data-slot="image-viewer"]')) {
+        e.preventDefault()
+      }
     }
 
     el.addEventListener("wheel", onWheel, { passive: false })

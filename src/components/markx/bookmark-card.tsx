@@ -10,6 +10,11 @@ import {
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check"
 import { CopySimpleIcon } from "@phosphor-icons/react/dist/csr/CopySimple"
 
+import {
+  cardFrame,
+  cardFrameSelected,
+  cardMediaOutline,
+} from "@/components/markx/card-frame"
 import { ResizeHandle } from "@/components/markx/resize-handle"
 import {
   Tooltip,
@@ -186,9 +191,9 @@ export const BookmarkCard = memo(function BookmarkCard({
             <div
               {...rest}
               className={cn(
-                "group relative overflow-hidden rounded-[25px] border-[3px] border-white/50",
-                "shadow-[3px_3px_8px_rgba(0,0,0,0.1),11px_10px_15px_rgba(0,0,0,0.09),24px_24px_20px_rgba(0,0,0,0.05)]",
-                selected && "border-black",
+                "group relative overflow-hidden",
+                cardFrame,
+                selected && cardFrameSelected,
                 bookmark.highlight && "markx-bookmark-highlight",
                 brandFallback ? "bg-ink" : "bg-white",
                 triggerClassName,
@@ -210,7 +215,10 @@ export const BookmarkCard = memo(function BookmarkCard({
                 <img
                   src={bookmark.imageUrl}
                   alt=""
-                  className="size-full animate-in object-cover outline outline-1 outline-black/10 transition-opacity duration-300 ease-[var(--ease-out-strong)] fade-in"
+                  className={cn(
+                    "size-full animate-in object-cover transition-opacity duration-300 ease-[var(--ease-out-strong)] fade-in",
+                    cardMediaOutline
+                  )}
                   draggable={false}
                   loading="lazy"
                   referrerPolicy="no-referrer"

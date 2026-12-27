@@ -10,6 +10,7 @@ import {
   findItem,
   folderContents,
   hasContents,
+  imageAssetIds,
   moveItems,
 } from "@/lib/markx/board-items"
 import type { ItemKind } from "@/lib/markx/board-items"
@@ -24,12 +25,12 @@ import {
   SHARE_SLUG_MIN,
   toShareSlug,
 } from "@/lib/markx/share-slug"
-import type { LinkMetadata, MarkxState } from "@/lib/markx/types"
+import type { BoardImage, LinkMetadata, MarkxState } from "@/lib/markx/types"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { bytesToBase64 } from "@/lib/data-url"
 import {
-  fetchImageBytesForUser,
-  storeImageAssetForUser,
+  fetchImageAssetForUser,
+  uploadImageAssetForUser,
 } from "@/lib/server/assets.server"
 import { enrichAndMirror } from "@/lib/server/enrich.server"
 import { isSafePublicHttpUrl } from "@/lib/server/guest-guards"
@@ -61,6 +62,7 @@ import {
   createSharedBoardForUser,
   deleteSharedBoardForUser,
   duplicateSharedBoardToWorkspaceForUser,
+  fetchSharedBoardImageForUser,
   getSharedBoardAccessForUser,
   listMySharedBoardsForUser,
   listSharedWithMeForUser,
@@ -205,6 +207,24 @@ export function createMarkxMcpServer(caller: McpCaller): McpServer {
 
 function show(state: MarkxState, itemId: string, origin: string) {
   return describeItem(state, requireItem(state, itemId), { origin })
+}
+
+/**
+ * The light preview when there is one, else the original. Images of a shared
+ * board belong to its owner, so they go through the board's access check.
+ */
+async function fetchBoardImage(
+  caller: McpCaller,
+  image: Pick<BoardImage, "imageId" | "thumbId">,
+  board: string | undefined
+): Promise<Response | null> {
+  for (const assetId of imageAssetIds(image).reverse()) {
+    const response = board
+      ? await fetchSharedBoardImageForUser(caller.user.id, board, assetId)
+      : await fetchImageAssetForUser(caller.user.id, assetId)
+    if (response.ok) return response
+  }
+  return null
 }
 
 function shareUrl(caller: McpCaller, token: string): string {
@@ -394,7 +414,7 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
       annotations: READ,
     },
     guarded("get_image", async (args: z.output<typeof itemSchema>) => {
-      const { state, ownerUserId } = await loadBoard({
+      const { state } = await loadBoard({
         userId: user.id,
         boardId: args.board_id,
       })
@@ -402,26 +422,24 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
       if (item.kind !== "image") {
         throw new ToolError(`"${args.id}" is a ${item.kind}, not an image.`)
       }
-      const image = await fetchImageBytesForUser(ownerUserId, item.data.imageId)
-      if (!image.ok) throw new ToolError("The image file is not available.")
-      if (!VIEWABLE_IMAGE_TYPES.has(image.mime)) {
+      const image = await fetchBoardImage(caller, item.data, args.board_id)
+      if (!image) throw new ToolError("The image file is not available.")
+      const mimeType = image.headers.get("content-type") ?? item.data.mime
+      const size = Number(image.headers.get("content-length"))
+      const problem = !VIEWABLE_IMAGE_TYPES.has(mimeType)
+        ? `is ${mimeType}, which cannot be shown here`
+        : size > MAX_VIEWABLE_IMAGE_BYTES
+          ? "is too large to show here"
+          : null
+      if (problem) {
+        void image.body?.cancel()
         throw new ToolError(
-          `This image is ${image.mime}, which cannot be shown here. The user can see it at ${origin}.`
+          `This image ${problem}. The user can see it at ${origin}.`
         )
       }
-      if (image.bytes.byteLength > MAX_VIEWABLE_IMAGE_BYTES) {
-        throw new ToolError(
-          `This image is too large to show here. The user can see it at ${origin}.`
-        )
-      }
+      const bytes = new Uint8Array(await image.arrayBuffer())
       return {
-        content: [
-          {
-            type: "image",
-            data: bytesToBase64(image.bytes),
-            mimeType: image.mime,
-          },
-        ],
+        content: [{ type: "image", data: bytesToBase64(bytes), mimeType }],
       }
     })
   )
@@ -787,10 +805,9 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
           ? await loadImageFromUrl(args.url)
           : loadImageFromBase64(args.data ?? "")
       const imageId = nanoid()
-      const stored = await storeImageAssetForUser(user.id, {
+      const stored = await uploadImageAssetForUser(user.id, {
         imageId,
-        mime: source.mime,
-        bytes: source.bytes,
+        file: new Blob([source.bytes], { type: source.mime }),
         pending: true,
       })
       if (!stored.ok) throw new ToolError("Could not store the image.")
@@ -808,7 +825,6 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
           return {
             state: added.state,
             result: show(added.state, added.image.id, origin),
-            addedImageIds: [imageId],
           }
         })
       )

@@ -1,7 +1,9 @@
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import type { SQL } from "drizzle-orm"
 import { customAlphabet } from "nanoid"
 
 import { withDb } from "@/lib/db/client"
+import type { Database } from "@/lib/db/client"
 import {
   assets,
   sharedBoardLinks,
@@ -10,10 +12,7 @@ import {
   sharedBoards,
   workspaces,
 } from "@/lib/db/schema"
-import {
-  filterDeletedImageIdsForState,
-  mergeWorkspaceStates,
-} from "@/lib/markx/merge-workspace"
+import { mergeWorkspaceStates } from "@/lib/markx/merge-workspace"
 import { isValidShareSlug } from "@/lib/markx/share-slug"
 import type { MarkxState } from "@/lib/markx/types"
 import type {
@@ -27,12 +26,17 @@ import type {
   SharedWithMeBoard,
   UpdateShareSlugResult,
 } from "@/lib/markx/shared-board"
-import { softDeleteAssetRows } from "@/lib/server/assets.server"
+import {
+  reconcileAssetRows,
+  streamPrivateAsset,
+} from "@/lib/server/assets.server"
 import {
   assertWorkspaceEntityLimit,
   getEntitlementsForUser,
 } from "@/lib/server/subscription.server"
-import { assetKey } from "@/lib/server/asset-helpers"
+import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
+import { mapWithConcurrency } from "@/lib/concurrency"
+import { imageAssetIds } from "@/lib/markx/board-items"
 import {
   parseWorkspaceState,
   toConflictResult,
@@ -144,7 +148,9 @@ async function loadBoardByToken(token: string) {
  * Record one public view with one compact write.
  *
  * The client gates this call with sessionStorage. The database update also
- * caps the seed list, so board analytics cannot grow with traffic.
+ * caps the seed list, so board analytics cannot grow with traffic. The seed
+ * needs its cast: jsonb_build_array takes any type, so Postgres cannot infer
+ * one for a bare parameter and rejects the whole update.
  */
 export async function recordSharedBoardView(
   token: string,
@@ -350,6 +356,88 @@ export async function loadSharedBoardByIdForCaller(
   }
 }
 
+/**
+ * Find an image of a shared board the caller has `access` to.
+ *
+ * The asset belongs to the board owner, so access to the board alone is not
+ * enough: the image must also sit in the shared folder right now, or a caller
+ * could read other images from the owner's workspace. One query checks it all.
+ */
+async function findSharedBoardImage(
+  imageId: string,
+  access: (db: Database) => SQL | undefined
+): Promise<{ objectKey: string; mime: string } | undefined> {
+  const boardHasImage = (key: "imageId" | "thumbId") =>
+    sql`${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
+      jsonb_build_object(
+        'folderId', ${sharedBoards.folderId},
+        ${key}::text, ${imageId}::text
+      )
+    ))`
+
+  const rows = await withDb(({ db }) =>
+    db
+      .select({ objectKey: assets.objectKey, mime: assets.mime })
+      .from(sharedBoards)
+      .innerJoin(workspaces, eq(workspaces.userId, sharedBoards.ownerUserId))
+      .innerJoin(
+        assets,
+        and(
+          eq(assets.userId, sharedBoards.ownerUserId),
+          eq(assets.id, imageId),
+          isNull(assets.deletedAt)
+        )
+      )
+      .where(
+        and(access(db), or(boardHasImage("imageId"), boardHasImage("thumbId")))
+      )
+      .limit(1)
+  )
+  return rows.at(0)
+}
+
+/** Image of a board opened through its link, while the link grants anything. */
+export function findSharedBoardImageByToken(token: string, imageId: string) {
+  return findSharedBoardImage(imageId, (db) =>
+    inArray(
+      sharedBoards.id,
+      db
+        .select({ boardId: sharedBoardLinks.boardId })
+        .from(sharedBoardLinks)
+        .where(
+          and(
+            eq(sharedBoardLinks.token, token),
+            or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
+          )
+        )
+    )
+  )
+}
+
+/** Serve an image of a shared board to its owner or an editor. */
+export async function fetchSharedBoardImageForUser(
+  callerUserId: string,
+  boardId: string,
+  imageId: string
+): Promise<Response> {
+  const image = await findSharedBoardImage(imageId, (db) =>
+    and(
+      eq(sharedBoards.id, boardId),
+      or(
+        eq(sharedBoards.ownerUserId, callerUserId),
+        inArray(
+          sharedBoards.id,
+          db
+            .select({ boardId: sharedBoardMembers.boardId })
+            .from(sharedBoardMembers)
+            .where(eq(sharedBoardMembers.userId, callerUserId))
+        )
+      )
+    )
+  )
+  return streamPrivateAsset(image)
+}
+
 export async function saveSharedBoardForUser(
   userId: string,
   input: {
@@ -462,10 +550,11 @@ export async function saveSharedBoardForUser(
 
       if (boardUpdated.length === 0) return { kind: "race" as const }
 
-      await softDeleteAssetRows(
+      await reconcileAssetRows(
         tx,
         lockedBoard.ownerUserId,
-        filterDeletedImageIdsForState(input.deletedImageIds, newState)
+        newState,
+        input.deletedImageIds
       )
 
       return {
@@ -580,10 +669,16 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       id: crypto.randomUUID(),
       folderId: newFolderId,
     }))
+    const sourceAssetIds = slice.slice.images.flatMap(imageAssetIds)
+    const newAssetIds = new Map(
+      sourceAssetIds.map((id) => [id, crypto.randomUUID() as string])
+    )
     const newImages = slice.slice.images.map((i) => ({
       ...i,
       id: crypto.randomUUID(),
       folderId: newFolderId,
+      imageId: newAssetIds.get(i.imageId) ?? i.imageId,
+      ...(i.thumbId ? { thumbId: newAssetIds.get(i.thumbId) } : {}),
     }))
 
     // Copy image blobs from the owner's R2 keys into the caller's namespace.
@@ -594,44 +689,31 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       .where(
         and(
           eq(assets.userId, loaded.board.ownerUserId),
-          inArray(
-            assets.id,
-            slice.slice.images.map((i) => i.imageId)
-          )
+          inArray(assets.id, sourceAssetIds)
         )
       )
-    const assetByOldImageId = new Map(ownerAssetRows.map((r) => [r.id, r]))
 
-    const newAssetRows: {
-      id: string
-      userId: string
-      objectKey: string
-      mime: string
-    }[] = []
-    for (const img of newImages) {
-      const source = assetByOldImageId.get(img.imageId)
-      if (!source) continue
-      const newImageId = img.id
-      const newKey = assetKey(userId, newImageId)
-      try {
-        const obj = await env.MARKX_BUCKET.get(source.objectKey)
-        if (obj) {
-          const bytes = new Uint8Array(await obj.arrayBuffer())
-          await env.MARKX_BUCKET.put(newKey, bytes, {
-            httpMetadata: { contentType: img.mime },
+    const copied = await mapWithConcurrency(
+      ownerAssetRows,
+      ASSET_COPY_CONCURRENCY,
+      async (source) => {
+        const id = newAssetIds.get(source.id)
+        if (!id) return null
+        const objectKey = assetKey(userId, id)
+        try {
+          const obj = await env.MARKX_BUCKET.get(source.objectKey)
+          if (!obj) return null
+          await env.MARKX_BUCKET.put(objectKey, obj.body, {
+            httpMetadata: { contentType: source.mime },
           })
-          newAssetRows.push({
-            id: newImageId,
-            userId,
-            objectKey: newKey,
-            mime: img.mime,
-          })
+          return { id, userId, objectKey, mime: source.mime }
+        } catch {
+          // Skip images that fail to copy.
+          return null
         }
-      } catch {
-        // Skip images that fail to copy.
       }
-      img.imageId = newImageId
-    }
+    )
+    const newAssetRows = copied.filter((row) => row !== null)
 
     const newState: MarkxState = {
       folders: [...state.folders, newFolder],

@@ -28,6 +28,8 @@ import {
 import { ShareDialog } from "@/components/markx/share-dialog"
 import { listMySharedBoards } from "@/lib/server/shared-board"
 import { useWorkspaceGlobalEvents } from "@/components/markx/use-workspace-global-events"
+import { copyImage, downloadImage } from "@/components/markx/image-actions"
+import { ImageViewer } from "@/components/markx/image-viewer"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
 import { WorkspaceContextMenu } from "@/components/markx/workspace-context-menu"
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -39,12 +41,14 @@ import {
   useMarkxState,
   useMarkxStore,
 } from "@/lib/markx/store"
+import { mapWithConcurrency } from "@/lib/concurrency"
 import { prepareImage } from "@/lib/markx/images"
 import {
   BOOKMARK_SIZE,
   FOLDER_SIZE,
   NOTE_SIZE,
   findEmptySlot,
+  fitImageToWidth,
   getBoardItemRect,
 } from "@/lib/markx/geometry"
 import {
@@ -64,6 +68,8 @@ import {
 import { cn } from "@/lib/utils"
 
 const UNDO_TOAST_ID = "markx-undo"
+/** Decoding is memory-heavy; a few at a time keeps a large drop smooth. */
+const IMAGE_PREPARE_CONCURRENCY = 3
 
 type WorkspaceProps = { mode: "home" } | { mode: "folder"; folderId: string }
 
@@ -163,6 +169,7 @@ export function Workspace(props: WorkspaceProps) {
     return 85
   })
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
+  const [viewedImageId, setViewedImageId] = useState<string | null>(null)
   const [trashArmed, setTrashArmed] = useState(false)
   const [itemMoveDragging, setItemMoveDragging] = useState(false)
   const [touchSelectMode, setTouchSelectMode] = useState(false)
@@ -338,11 +345,15 @@ export function Workspace(props: WorkspaceProps) {
         case "open-url":
           window.open(intent.url, "_blank", "noopener,noreferrer")
           return
+        case "view-image":
+          rememberFocus()
+          setViewedImageId(id)
+          return
         case "none":
           return
       }
     },
-    [actions, navigate, state]
+    [actions, navigate, rememberFocus, state]
   )
 
   /** Toast with an Undo that reverts exactly this step, if still latest. */
@@ -536,25 +547,33 @@ export function Workspace(props: WorkspaceProps) {
       )
       if (fileArray.length === 0) return
 
-      let cascade = 0
-      for (const file of fileArray) {
-        const prepared = await prepareImage(file)
-        if (!prepared) {
-          toast("Could not add image (too large or unsupported)")
-          continue
+      await mapWithConcurrency(
+        fileArray,
+        IMAGE_PREPARE_CONCURRENCY,
+        async (file, index) => {
+          try {
+            const prepared = await prepareImage(file)
+            if (!prepared) {
+              toast("Could not add image (too large or unsupported)")
+              return
+            }
+            const size = fitImageToWidth(
+              prepared.naturalWidth,
+              prepared.naturalHeight
+            )
+            const created = await ingestImage({
+              ...prepared,
+              folderId: activeFolderId,
+              x: center.x - size.width / 2 + index * 24,
+              y: center.y - size.height / 2 + index * 24,
+            })
+            actions.raiseZ([created.id])
+          } catch {
+            // Usually the browser's storage quota.
+            toast("Could not save image on this device")
+          }
         }
-        const created = await ingestImage({
-          blob: prepared.blob,
-          folderId: activeFolderId,
-          mime: prepared.mime,
-          naturalWidth: prepared.naturalWidth,
-          naturalHeight: prepared.naturalHeight,
-          x: center.x - 240 + cascade * 24,
-          y: center.y - 160 + cascade * 24,
-        })
-        actions.raiseZ([created.id])
-        cascade += 1
-      }
+      )
     },
     [actions, activeFolderId, ingestImage]
   )
@@ -606,8 +625,11 @@ export function Workspace(props: WorkspaceProps) {
   const selectedOpenable =
     selectedIds.size === 1 &&
     selectedItem != null &&
-    selectedItem.kind !== "note" &&
-    selectedItem.kind !== "image"
+    selectedItem.kind !== "note"
+  const selectedImage =
+    selectedIds.size === 1 && selectedItem?.kind === "image"
+      ? selectedItem.data
+      : null
 
   const moveOptions = moveTargets(state, [...selectedIds], props)
   const canMoveSelection = moveOptions.home || moveOptions.folders.length > 0
@@ -751,6 +773,7 @@ export function Workspace(props: WorkspaceProps) {
           contextPoint={contextPoint}
           selectedIds={selectedIds}
           selectedNotes={selectedNotes}
+          selectedImage={selectedImage}
           selectedOpenable={selectedOpenable}
           selectedRenamable={selectedRenamable}
           canMove={canMoveSelection}
@@ -767,6 +790,8 @@ export function Workspace(props: WorkspaceProps) {
             setMoveOpen(true)
           }}
           onOpen={openItem}
+          onCopyImage={(image) => void copyImage(image)}
+          onDownloadImage={(image) => void downloadImage(image)}
           onRename={(id) => {
             setContextTargetId(id)
             rememberFocus()
@@ -884,6 +909,12 @@ export function Workspace(props: WorkspaceProps) {
           </div>
         </div>
       ) : null}
+
+      <ImageViewer
+        finalFocus={dialogFinalFocus}
+        image={state.images.find((i) => i.id === viewedImageId) ?? null}
+        onClose={() => setViewedImageId(null)}
+      />
 
       <RenameDialog
         finalFocus={dialogFinalFocus}

@@ -4,13 +4,9 @@ import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
 import { sharedBoardMembers, sharedBoards, workspaces } from "@/lib/db/schema"
 import { countMarkxEntities } from "@/lib/markx/entity-count"
-import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
 import { createEmptyState } from "@/lib/markx/seed"
 import type { MarkxState } from "@/lib/markx/types"
-import {
-  activateAssetRows,
-  softDeleteAssetRows,
-} from "@/lib/server/assets.server"
+import { reconcileAssetRows } from "@/lib/server/assets.server"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 import {
   applySliceToOwner,
@@ -26,18 +22,10 @@ import { parseWorkspaceState } from "@/lib/server/workspace-helpers"
 /** The caller's own workspace, or a board someone shared with them. */
 export type BoardTarget = { userId: string; boardId?: string }
 
-export type LoadedBoard = {
-  /** Whose `assets` rows and R2 keys the board's images live under. */
-  ownerUserId: string
-  state: MarkxState
-}
-
 export type Mutation<T> = {
   state: MarkxState
   result: T
   removedImageIds?: string[]
-  /** Assets stored as pending that this change puts on the board. */
-  addedImageIds?: string[]
 }
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0]
@@ -78,7 +66,9 @@ async function requireBoardAccess(
   return board
 }
 
-export async function loadBoard(target: BoardTarget): Promise<LoadedBoard> {
+export async function loadBoard(
+  target: BoardTarget
+): Promise<{ state: MarkxState }> {
   return withDb(async ({ db }) => {
     const board = target.boardId
       ? await requireBoardAccess(db, target.userId, target.boardId)
@@ -92,10 +82,7 @@ export async function loadBoard(target: BoardTarget): Promise<LoadedBoard> {
         .limit(1)
     ).at(0)
     const state = row ? parseWorkspaceState(row.state) : createEmptyState()
-    return {
-      ownerUserId,
-      state: board ? extractSlice(state, board.folderId) : state,
-    }
+    return { state: board ? extractSlice(state, board.folderId) : state }
   })
 }
 
@@ -170,7 +157,7 @@ export async function mutateBoard<T>(
       const workspace = await lockWorkspace(tx, ownerUserId)
       const before = parseWorkspaceState(workspace.state)
       const visible = board ? extractSlice(before, board.folderId) : before
-      const { state, result, removedImageIds, addedImageIds } = mutate(visible)
+      const { state, result, removedImageIds } = mutate(visible)
       if (state === visible) return result
 
       const after = board
@@ -192,14 +179,7 @@ export async function mutateBoard<T>(
           .set({ version: board.version + 1, updatedAt: new Date() })
           .where(eq(sharedBoards.id, board.id))
       }
-      await softDeleteAssetRows(
-        tx,
-        ownerUserId,
-        filterDeletedImageIdsForState(removedImageIds, after)
-      )
-      if (addedImageIds) {
-        await activateAssetRows(tx, ownerUserId, addedImageIds)
-      }
+      await reconcileAssetRows(tx, ownerUserId, after, removedImageIds)
       return result
     })
   })

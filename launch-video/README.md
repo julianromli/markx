@@ -12,6 +12,7 @@ Open it with any static server, for example `npx serve launch-video`.
 | `film.js`, `film.css` | The moving video. `FILM.render(t)` draws any second on its own |
 | `sound.js` | Every sound cue. `SOUND.render()` gives the whole soundtrack |
 | `player.js` | Slider, playback, beat. `window.seek(t)` shows any moment |
+| `render.mjs` | Records an MP4: `node launch-video/render.mjs out.mp4 b` |
 | `icons.js` | Phosphor icon paths (MIT) |
 | `assets/` | Geist, the app's pixel folder, three made-up previews |
 | `assets/sound/` | Tonette sounds (MIT) and music (CC BY 4.0): see `CREDITS.md` |
@@ -19,7 +20,7 @@ Open it with any static server, for example `npx serve launch-video`.
 
 Not part of the app build.
 
-## Sound option B
+## Sound option B (the chosen one)
 
 `assets/sound/b/` is not in git: the pack is free to download but states no
 licence, and this repository is public. Get "Text SFX Pack" from the Google

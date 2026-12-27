@@ -73,7 +73,7 @@
   let audio
   let soundOn = true
   let musicOn = true
-  let soundSet = "a"
+  let soundSet = "b"
   let stopSound = () => {}
   const now = () =>
     audio?.state === "running"

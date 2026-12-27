@@ -1,6 +1,8 @@
 import { openDB } from "idb"
 import type { DBSchema, IDBPDatabase } from "idb"
 
+import { dataUrlToBlob } from "@/lib/data-url"
+
 import { createDemoState } from "./seed"
 import type { MarkxState } from "./types"
 
@@ -33,8 +35,11 @@ const userStateKey = (userId: string) => `user:${userId}:state`
  *   `null`/absent means no pending write.
  * - `pendingDeletedImageIds:{userId}` — accumulated image IDs removed since
  *   the last successful sync, so the server can soft-delete them.
- * - `assetQueue:{userId}` — array of image blobs (as data URLs) waiting to
- *   be uploaded to R2 when the connection returns.
+ * - `assetQueue:{userId}:{imageId}` — one record per image waiting to be
+ *   uploaded to R2. The bytes stay in the images store, so queueing a large
+ *   original never rewrites the rest of the queue.
+ * - `assetQueue:{userId}` — legacy: one array holding every pending image as
+ *   a data URL. Split into the records above on first read.
  * - `lastUserId` — last successfully attached authenticated user on this
  *   device, so revisit can paint from the per-user cache before
  *   `getSession()` resolves.
@@ -43,7 +48,14 @@ const cloudVersionKey = (userId: string) => `cloudVersion:${userId}`
 const guestImportedKey = (userId: string) => `guestImported:${userId}`
 const pendingSnapshotKey = (userId: string) => `pendingSnapshot:${userId}`
 const pendingDeletedKey = (userId: string) => `pendingDeletedImageIds:${userId}`
-const assetQueueKey = (userId: string) => `assetQueue:${userId}`
+const ASSET_QUEUE_PREFIX = "assetQueue:"
+const legacyAssetQueueKey = (userId: string) => `${ASSET_QUEUE_PREFIX}${userId}`
+const assetQueueKey = (userId: string, imageId: string) =>
+  `${ASSET_QUEUE_PREFIX}${userId}:${imageId}`
+const keysWithPrefix = (prefix: string) =>
+  IDBKeyRange.bound(prefix, `${prefix}\uffff`)
+const assetQueueRange = (userId: string) =>
+  keysWithPrefix(assetQueueKey(userId, ""))
 const LAST_USER_ID_KEY = "lastUserId"
 
 type LegacyStoredState = Omit<MarkxState, "notes" | "images"> &
@@ -61,8 +73,11 @@ function normalizeStoredState(state: MarkxState): MarkxState {
 export type PendingAsset = {
   imageId: string
   mime: string
-  dataUrl: string
+  /** Upload after the workspace is saved, so a large file never delays it. */
+  deferred?: boolean
 }
+
+type LegacyPendingAsset = { imageId: string; mime: string; dataUrl: string }
 
 interface MarkxDB extends DBSchema {
   meta: {
@@ -257,7 +272,8 @@ export async function clearUserCache(userId: string): Promise<void> {
   await db.delete("sync", cloudVersionKey(userId))
   await db.delete("sync", pendingSnapshotKey(userId))
   await db.delete("sync", pendingDeletedKey(userId))
-  await db.delete("sync", assetQueueKey(userId))
+  await db.delete("sync", legacyAssetQueueKey(userId))
+  await db.delete("sync", assetQueueRange(userId))
 }
 
 /* ------------------------------------------------------------------ */
@@ -265,9 +281,19 @@ export async function clearUserCache(userId: string): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 export async function saveImageBlob(id: string, blob: Blob): Promise<void> {
+  await saveImageBlobs([{ id, blob }])
+}
+
+export async function saveImageBlobs(
+  entries: ReadonlyArray<{ id: string; blob: Blob }>
+): Promise<void> {
   if (typeof indexedDB === "undefined") return
   const db = await openMarkxDatabase()
-  await db.put(IMAGES_STORE, blob, id)
+  const tx = db.transaction(IMAGES_STORE, "readwrite")
+  await Promise.all([
+    ...entries.map(({ id, blob }) => tx.store.put(blob, id)),
+    tx.done,
+  ])
 }
 
 export async function getImageBlob(id: string): Promise<Blob | undefined> {
@@ -276,20 +302,31 @@ export async function getImageBlob(id: string): Promise<Blob | undefined> {
   return db.get(IMAGES_STORE, id)
 }
 
+/**
+ * Delete cached blobs nothing refers to. Blobs still waiting for upload are
+ * kept for every account on this device: they may be the only copy. Reads
+ * keys only, so a board full of originals costs nothing to sweep.
+ */
 export async function sweepOrphanImageBlobs(
   referencedIds: Set<string>
 ): Promise<void> {
   if (typeof indexedDB === "undefined") return
   const db = await openMarkxDatabase()
-  const tx = db.transaction(IMAGES_STORE, "readwrite")
-  let cursor = await tx.store.openCursor()
-  while (cursor) {
-    if (!referencedIds.has(cursor.key)) {
-      cursor.delete()
-    }
-    cursor = await cursor.continue()
-  }
-  await tx.done
+  const tx = db.transaction([IMAGES_STORE, SYNC_STORE], "readwrite")
+  const images = tx.objectStore(IMAGES_STORE)
+  const [imageKeys, queueKeys] = await Promise.all([
+    images.getAllKeys(),
+    tx.objectStore(SYNC_STORE).getAllKeys(keysWithPrefix(ASSET_QUEUE_PREFIX)),
+  ])
+  const queuedIds = new Set(
+    queueKeys.map((key) => key.slice(key.lastIndexOf(":") + 1))
+  )
+  await Promise.all([
+    ...imageKeys
+      .filter((id) => !referencedIds.has(id) && !queuedIds.has(id))
+      .map((id) => images.delete(id)),
+    tx.done,
+  ])
 }
 
 export async function deleteImageBlobs(ids: string[]): Promise<void> {
@@ -391,48 +428,64 @@ export async function clearDeletedImageIds(userId: string): Promise<void> {
   await db.delete("sync", pendingDeletedKey(userId))
 }
 
-/**
- * Enqueue an image blob (as a data URL) for upload to R2.
- */
-export async function enqueueAsset(
+/** Mark images whose blobs are already stored locally for upload to R2. */
+export async function enqueueAssets(
   userId: string,
-  asset: PendingAsset
+  assets: readonly PendingAsset[]
 ): Promise<void> {
-  if (typeof indexedDB === "undefined") return
+  if (typeof indexedDB === "undefined" || assets.length === 0) return
   const db = await openMarkxDatabase()
-  const tx = db.transaction("sync", "readwrite")
-  const existing = ((await tx.store.get(assetQueueKey(userId))) ??
-    []) as PendingAsset[]
-  const next = existing.filter((item) => item.imageId !== asset.imageId)
-  next.push(asset)
-  await tx.store.put(next, assetQueueKey(userId))
-  await tx.done
+  const tx = db.transaction(SYNC_STORE, "readwrite")
+  await Promise.all([
+    ...assets.map((asset) =>
+      tx.store.put(asset, assetQueueKey(userId, asset.imageId))
+    ),
+    tx.done,
+  ])
 }
 
 export async function getAssetQueue(userId: string): Promise<PendingAsset[]> {
   if (typeof indexedDB === "undefined") return []
   const db = await openMarkxDatabase()
-  return ((await db.get("sync", assetQueueKey(userId))) ?? []) as PendingAsset[]
+  await splitLegacyAssetQueue(db, userId)
+  return (await db.getAll(
+    SYNC_STORE,
+    assetQueueRange(userId)
+  )) as PendingAsset[]
+}
+
+async function splitLegacyAssetQueue(
+  db: IDBPDatabase<MarkxDB>,
+  userId: string
+): Promise<void> {
+  const key = legacyAssetQueueKey(userId)
+  const legacy = (await db.get(SYNC_STORE, key)) as
+    LegacyPendingAsset[] | undefined
+  if (!legacy) return
+  const tx = db.transaction([IMAGES_STORE, SYNC_STORE], "readwrite")
+  const images = tx.objectStore(IMAGES_STORE)
+  const sync = tx.objectStore(SYNC_STORE)
+  await Promise.all([
+    ...legacy.flatMap(({ imageId, mime, dataUrl }) => [
+      images.put(dataUrlToBlob(dataUrl), imageId),
+      sync.put({ imageId, mime }, assetQueueKey(userId, imageId)),
+    ]),
+    sync.delete(key),
+    tx.done,
+  ])
 }
 
 export async function removeAssetsFromQueue(
   userId: string,
   uploadedImageIds: readonly string[]
 ): Promise<void> {
-  if (uploadedImageIds.length === 0) return
-  if (typeof indexedDB === "undefined") return
+  if (typeof indexedDB === "undefined" || uploadedImageIds.length === 0) return
   const db = await openMarkxDatabase()
-  const tx = db.transaction("sync", "readwrite")
-  const existing = ((await tx.store.get(assetQueueKey(userId))) ??
-    []) as PendingAsset[]
-  const uploaded = new Set(uploadedImageIds)
-  const remaining = existing.filter((asset) => !uploaded.has(asset.imageId))
-  if (remaining.length === 0) {
-    await tx.store.delete(assetQueueKey(userId))
-  } else {
-    await tx.store.put(remaining, assetQueueKey(userId))
-  }
-  await tx.done
+  const tx = db.transaction(SYNC_STORE, "readwrite")
+  await Promise.all([
+    ...uploadedImageIds.map((id) => tx.store.delete(assetQueueKey(userId, id))),
+    tx.done,
+  ])
 }
 
 /**

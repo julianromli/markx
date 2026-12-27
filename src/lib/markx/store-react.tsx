@@ -6,7 +6,8 @@ import { useMarkxBootstrap } from "./store-bootstrap"
 import type { InitialSyncStatus } from "./store-bootstrap"
 import { store } from "./store"
 import type { MarkxActions, MarkxHistory } from "./store"
-import { saveImageBlob } from "./storage"
+import { cacheImageUrl } from "./image-urls"
+import { saveImageBlobs } from "./storage"
 import type { SyncEngine } from "./sync"
 import type { BoardImage, MarkxState } from "./types"
 
@@ -127,9 +128,9 @@ export function useMarkxActions(): MarkxActions {
   return useMarkxStore().actions
 }
 
-type ImageIngestInput = Omit<BoardImage, "id" | "imageId" | "z" | "mime"> & {
-  blob: Blob
-  mime: string
+type ImageIngestInput = Omit<BoardImage, "id" | "imageId" | "thumbId" | "z"> & {
+  original: Blob
+  preview: Blob | null
 }
 
 export function useMarkxImageIngest(): (
@@ -138,16 +139,30 @@ export function useMarkxImageIngest(): (
   const storeApi = useMarkxStore()
   return useMemo(
     () => async (input: ImageIngestInput) => {
+      const { original, preview, ...meta } = input
       const imageId = nanoid()
-      const { blob, ...meta } = input
+      const thumbId = preview ? nanoid() : undefined
+      const assets = [
+        { imageId, blob: original, mime: meta.mime, deferred: preview != null },
+        ...(thumbId && preview
+          ? [{ imageId: thumbId, blob: preview, mime: preview.type }]
+          : []),
+      ]
       const engine = storeApi.getSyncEngine()
-      if (engine) await engine.enqueueAsset(imageId, blob, input.mime)
-      else await saveImageBlob(imageId, blob)
+      if (engine) await engine.enqueueAssets(assets)
+      else {
+        await saveImageBlobs(
+          assets.map((asset) => ({ id: asset.imageId, blob: asset.blob }))
+        )
+      }
+      // The card renders from memory instead of reading the blob back.
+      cacheImageUrl(thumbId ?? imageId, preview ?? original)
 
       return storeApi.actions.createImage({
         ...meta,
         id: nanoid(),
         imageId,
+        ...(thumbId ? { thumbId } : {}),
       })
     },
     [storeApi]

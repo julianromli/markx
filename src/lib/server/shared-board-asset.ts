@@ -1,7 +1,4 @@
-import { and, eq } from "drizzle-orm"
-
-import { withDb } from "@/lib/db/client"
-import { assets, sharedBoardLinks, sharedBoards } from "@/lib/db/schema"
+import { findSharedBoardImageByToken } from "@/lib/server/shared-board.server"
 
 /**
  * Match `/s/:token/asset/:imageId` and return the parsed parts, or null when
@@ -20,11 +17,16 @@ export function parseSharedBoardAssetPath(pathname: string): {
   return { token, imageId }
 }
 
+function isObjectBody(object: R2Object): object is R2ObjectBody {
+  return "body" in object
+}
+
 /**
  * Serve a shared-board image asset by share token. No login required — the
- * token (view or edit) grants read access. Resolves the token to a board,
- * then the board owner's `assets` row for the image, and streams the R2
- * blob with immutable cache headers.
+ * token (view or edit) grants read access while either toggle is on.
+ *
+ * Browsers keep a copy for an hour, then revalidate by ETag. That bounds how
+ * long an image outlives its link, and keeps shared caches out of it.
  */
 export async function serveSharedBoardAsset(
   request: Request,
@@ -38,55 +40,32 @@ export async function serveSharedBoardAsset(
     return new Response("Method Not Allowed", { status: 405 })
   }
 
-  const { token, imageId } = parsed
+  const image = await findSharedBoardImageByToken(parsed.token, parsed.imageId)
+  const object = image
+    ? await env.MARKX_BUCKET.get(image.objectKey, { onlyIf: request.headers })
+    : null
+  if (!image || !object) {
+    return new Response("Not Found", {
+      status: 404,
+      headers: { "Cache-Control": "no-store" },
+    })
+  }
 
-  const resolved = await withDb(async ({ db }) => {
-    const linkRows = await db
-      .select({ boardId: sharedBoardLinks.boardId })
-      .from(sharedBoardLinks)
-      .where(eq(sharedBoardLinks.token, token))
-      .limit(1)
-    const link = linkRows.at(0)
-    if (!link) return null
-
-    const boardRows = await db
-      .select({ ownerUserId: sharedBoards.ownerUserId })
-      .from(sharedBoards)
-      .where(eq(sharedBoards.id, link.boardId))
-      .limit(1)
-    const board = boardRows.at(0)
-    if (!board) return null
-
-    const assetRows = await db
-      .select({ objectKey: assets.objectKey, mime: assets.mime })
-      .from(assets)
-      .where(
-        and(eq(assets.userId, board.ownerUserId), eq(assets.id, imageId))
-      )
-      .limit(1)
-    return assetRows.at(0) ?? null
+  const headers = new Headers({
+    "Content-Type": object.httpMetadata?.contentType ?? image.mime,
+    "Cache-Control": "private, max-age=3600",
+    ETag: object.httpEtag,
+    "X-Content-Type-Options": "nosniff",
+    // Originals are stored as uploaded and an SVG can carry scripts. `<img>`
+    // never runs them; this covers opening the URL directly.
+    "Content-Security-Policy":
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
   })
 
-  if (!resolved) {
-    return new Response("Not Found", { status: 404 })
-  }
+  // R2 leaves the body out when the browser's copy is still current.
+  if (!isObjectBody(object)) return new Response(null, { status: 304, headers })
 
-  const object = await env.MARKX_BUCKET.get(resolved.objectKey)
-  if (!object) {
-    return new Response("Not Found", { status: 404 })
-  }
-
-  const headers = new Headers()
-  headers.set(
-    "Content-Type",
-    object.httpMetadata?.contentType ?? resolved.mime
-  )
-  headers.set("Cache-Control", "public, max-age=31536000, immutable")
-  headers.set("X-Content-Type-Options", "nosniff")
-
-  if (request.method === "HEAD") {
-    return new Response(null, { status: 200, headers })
-  }
-
-  return new Response(object.body, { status: 200, headers })
+  return new Response(request.method === "HEAD" ? null : object.body, {
+    headers,
+  })
 }

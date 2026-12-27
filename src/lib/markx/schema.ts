@@ -62,6 +62,7 @@ const boardImageSchema = z.object({
   id: z.string(),
   folderId: z.string().nullable(),
   imageId: z.string(),
+  thumbId: z.string().optional(),
   mime: z.string(),
   naturalWidth: z.number(),
   naturalHeight: z.number(),

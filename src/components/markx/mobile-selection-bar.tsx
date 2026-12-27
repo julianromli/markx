@@ -2,14 +2,11 @@ import { ArrowBendUpRightIcon } from "@phosphor-icons/react/dist/csr/ArrowBendUp
 import { CheckSquareIcon } from "@phosphor-icons/react/dist/csr/CheckSquare"
 import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
-import { useLayoutEffect, useRef } from "react"
+import { useRef } from "react"
 import type { ReactNode } from "react"
 
-import {
-  BOTTOM_CHROME_VAR,
-  floatingSurface,
-} from "@/components/markx/floating-surface"
-
+import { floatingSurface } from "@/components/markx/floating-surface"
+import { useReserveBottomChrome } from "@/hooks/use-reserve-bottom-chrome"
 import { cn } from "@/lib/utils"
 
 /**
@@ -39,28 +36,7 @@ export function MobileSelectionBar({
 }) {
   const barRef = useRef<HTMLDivElement>(null)
 
-  // Reserve the bar's space at the bottom so toasts stack above it.
-  useLayoutEffect(() => {
-    const bar = barRef.current
-    if (!bar) return
-    const root = document.documentElement
-    const update = () => {
-      const top = bar.getBoundingClientRect().top
-      root.style.setProperty(
-        BOTTOM_CHROME_VAR,
-        `${Math.max(0, window.innerHeight - top + 8)}px`
-      )
-    }
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(bar)
-    window.addEventListener("resize", update)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener("resize", update)
-      root.style.removeProperty(BOTTOM_CHROME_VAR)
-    }
-  }, [])
+  useReserveBottomChrome(barRef)
 
   return (
     <div

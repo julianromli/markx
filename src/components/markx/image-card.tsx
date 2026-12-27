@@ -7,7 +7,7 @@ import {
   cardMediaOutline,
 } from "@/components/markx/card-frame"
 import { ResizeHandle } from "@/components/markx/resize-handle"
-import { ShareTokenContext } from "@/components/markx/share-token-context"
+import { ImageSourceContext } from "@/components/markx/image-source-context"
 import { fitImageToWidth } from "@/lib/markx/geometry"
 import { getCachedImageUrl, sharedAssetUrl } from "@/lib/markx/image-urls"
 import { resolvePreviewUrl } from "@/lib/markx/images"
@@ -25,12 +25,13 @@ export function usePreviewUrl({
   imageId,
   thumbId,
 }: Pick<BoardImage, "imageId" | "thumbId">): string | null | undefined {
-  const shareToken = useContext(ShareTokenContext)
+  const source = useContext(ImageSourceContext)
   const assetId = thumbId ?? imageId
   // A cached URL renders in the first paint, with no placeholder in between.
-  const ready = shareToken
-    ? sharedAssetUrl(shareToken, assetId)
-    : getCachedImageUrl(assetId)
+  const ready =
+    source.kind === "link"
+      ? sharedAssetUrl(source.token, assetId)
+      : getCachedImageUrl(assetId)
   const [resolved, setResolved] = useState<{
     assetId: string
     url: string | null
@@ -39,7 +40,7 @@ export function usePreviewUrl({
   useEffect(() => {
     if (ready) return
     let cancelled = false
-    void resolvePreviewUrl({ imageId, thumbId })
+    void resolvePreviewUrl({ imageId, thumbId }, source)
       .catch(() => undefined)
       .then((url) => {
         if (!cancelled) setResolved({ assetId, url: url ?? null })
@@ -47,7 +48,7 @@ export function usePreviewUrl({
     return () => {
       cancelled = true
     }
-  }, [assetId, imageId, ready, thumbId])
+  }, [assetId, imageId, ready, source, thumbId])
 
   if (ready) return ready
   return resolved?.assetId === assetId ? resolved.url : undefined

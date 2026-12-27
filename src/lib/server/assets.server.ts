@@ -165,16 +165,35 @@ export async function uploadImageAssetForUser(
   })
 }
 
-/** Streams the object from R2, so its size never counts against Worker memory. */
+/**
+ * Private response for an asset row the caller may read (404 without one).
+ * Streams from R2, so the object's size never counts against Worker memory.
+ */
+export async function streamPrivateAsset(
+  row: { objectKey: string; mime: string } | undefined
+): Promise<Response> {
+  const { env } = await import("cloudflare:workers")
+  const object = row ? await env.MARKX_BUCKET.get(row.objectKey) : null
+  if (!row || !object) return new Response("Not Found", { status: 404 })
+
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": object.httpMetadata?.contentType ?? row.mime,
+      "Content-Length": String(object.size),
+      // The client keeps its own copy.
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  })
+}
+
 export async function fetchImageAssetForUser(
   userId: string,
   imageId: string
 ): Promise<Response> {
-  const { env } = await import("cloudflare:workers")
-
   const rows = await withDb(({ db }) =>
     db
-      .select({ mime: assets.mime })
+      .select({ objectKey: assets.objectKey, mime: assets.mime })
       .from(assets)
       .where(
         and(
@@ -185,19 +204,5 @@ export async function fetchImageAssetForUser(
       )
       .limit(1)
   )
-  const owned = rows.at(0)
-  const object = owned
-    ? await env.MARKX_BUCKET.get(assetKey(userId, imageId))
-    : null
-  if (!owned || !object) return new Response("Not Found", { status: 404 })
-
-  return new Response(object.body, {
-    headers: {
-      "Content-Type": object.httpMetadata?.contentType ?? owned.mime,
-      "Content-Length": String(object.size),
-      // The client keeps its own copy in IndexedDB.
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  })
+  return streamPrivateAsset(rows.at(0))
 }

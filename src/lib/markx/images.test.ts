@@ -1,6 +1,44 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { imageFileName, prepareImage, previewSize } from "./images"
+import {
+  OWN_IMAGES,
+  imageFileName,
+  prepareImage,
+  previewSize,
+  resolveImageBlob,
+} from "./images"
+
+const fetchSharedBoardImage = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/server/shared-board", () => ({ fetchSharedBoardImage }))
+
+describe("resolveImageBlob", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("asks the board, not the caller's own storage, on a shared board", async () => {
+    fetchSharedBoardImage.mockResolvedValueOnce(new Response("bytes"))
+    const blob = await resolveImageBlob("a", { kind: "board", boardId: "b1" })
+    expect(blob?.size).toBe(5)
+    expect(fetchSharedBoardImage).toHaveBeenCalledWith({
+      data: { boardId: "b1", imageId: "a" },
+    })
+  })
+
+  it("reads through the link when opened with a share token", async () => {
+    const fetchMock = vi.fn(async () => new Response("bytes"))
+    vi.stubGlobal("fetch", fetchMock)
+    await resolveImageBlob("a", { kind: "link", token: "t" })
+    expect(fetchMock).toHaveBeenCalledWith("/s/t/asset/a")
+  })
+
+  it("is undefined when the image is not available", async () => {
+    fetchSharedBoardImage.mockResolvedValueOnce(
+      new Response("Not Found", { status: 404 })
+    )
+    const board = { kind: "board", boardId: "b1" } as const
+    expect(await resolveImageBlob("a", board)).toBeUndefined()
+    expect(await resolveImageBlob("a", OWN_IMAGES)).toBeUndefined()
+  })
+})
 
 describe("previewSize", () => {
   it("fits the long side and keeps the ratio", () => {

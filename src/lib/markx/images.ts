@@ -48,20 +48,51 @@ export function previewSize({ width, height }: Size): Size {
 /* Resolving stored assets                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Who serves an image's bytes: the user's own storage, a shared board opened
+ * through its public link, or one opened as a signed-in member. The assets of
+ * a shared board belong to its owner, so a member's own storage lacks them.
+ */
+export type ImageSource =
+  | { kind: "own" }
+  | { kind: "link"; token: string }
+  | { kind: "board"; boardId: string }
+
+export const OWN_IMAGES: ImageSource = { kind: "own" }
+
 const pendingBlobs = new Map<string, Promise<Blob | undefined>>()
 
+async function fetchImageBlob(
+  assetId: string,
+  source: ImageSource
+): Promise<Blob | undefined> {
+  if (source.kind === "own") return store.getSyncEngine()?.fetchAsset(assetId)
+  let response: Response
+  if (source.kind === "link") {
+    response = await fetch(sharedAssetUrl(source.token, assetId))
+  } else {
+    const { fetchSharedBoardImage } = await import("@/lib/server/shared-board")
+    response = await fetchSharedBoardImage({
+      data: { boardId: source.boardId, imageId: assetId },
+    })
+  }
+  return response.ok ? response.blob() : undefined
+}
+
 /**
- * Resolve an image blob: local IndexedDB cache first, then cloud (R2)
- * via the active SyncEngine if one is attached. Returns `undefined`
- * when the blob cannot be found (e.g. offline and not cached). Concurrent
- * callers share one lookup.
+ * Resolve an image blob: local IndexedDB cache first, then the network.
+ * Returns `undefined` when the blob cannot be found (e.g. offline and not
+ * cached). Concurrent callers share one lookup.
  */
-export function resolveImageBlob(assetId: string): Promise<Blob | undefined> {
+export function resolveImageBlob(
+  assetId: string,
+  source: ImageSource
+): Promise<Blob | undefined> {
   const pending = pendingBlobs.get(assetId)
   if (pending) return pending
   const request = (async () => {
     const cached = await getImageBlob(assetId)
-    return cached ?? store.getSyncEngine()?.fetchAsset(assetId)
+    return cached ?? fetchImageBlob(assetId, source)
   })().finally(() => pendingBlobs.delete(assetId))
   pendingBlobs.set(assetId, request)
   return request
@@ -69,26 +100,17 @@ export function resolveImageBlob(assetId: string): Promise<Blob | undefined> {
 
 /** Object URL for the board preview, falling back to the original. */
 export async function resolvePreviewUrl(
-  image: Pick<BoardImage, "imageId" | "thumbId">
+  image: Pick<BoardImage, "imageId" | "thumbId">,
+  source: ImageSource
 ): Promise<string | undefined> {
   for (const assetId of [image.thumbId, image.imageId]) {
     if (!assetId) continue
     const cached = getCachedImageUrl(assetId)
     if (cached) return cached
-    const blob = await resolveImageBlob(assetId)
+    const blob = await resolveImageBlob(assetId, source)
     if (blob) return cacheImageUrl(assetId, blob)
   }
   return undefined
-}
-
-/** Full-resolution bytes. `shareToken` reads from a shared board instead. */
-export async function resolveOriginal(
-  image: Pick<BoardImage, "imageId">,
-  shareToken: string | null
-): Promise<Blob | undefined> {
-  if (!shareToken) return resolveImageBlob(image.imageId)
-  const response = await fetch(sharedAssetUrl(shareToken, image.imageId))
-  return response.ok ? response.blob() : undefined
 }
 
 /* ------------------------------------------------------------------ */
@@ -189,9 +211,9 @@ async function toPng(blob: Blob): Promise<Blob> {
 
 async function requireOriginal(
   image: BoardImage,
-  shareToken: string | null
+  source: ImageSource
 ): Promise<Blob> {
-  const blob = await resolveOriginal(image, shareToken)
+  const blob = await resolveImageBlob(image.imageId, source)
   if (!blob) throw new Error("Original is not available")
   return blob
 }
@@ -202,9 +224,9 @@ async function requireOriginal(
  */
 export async function copyOriginal(
   image: BoardImage,
-  shareToken: string | null
+  source: ImageSource
 ): Promise<void> {
-  const png = requireOriginal(image, shareToken).then(toPng)
+  const png = requireOriginal(image, source).then(toPng)
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })])
 }
 
@@ -221,9 +243,9 @@ export function imageFileName(id: string, mime: string): string {
 /** Save the original file, byte for byte. */
 export async function downloadOriginal(
   image: BoardImage,
-  shareToken: string | null
+  source: ImageSource
 ): Promise<void> {
-  const blob = await requireOriginal(image, shareToken)
+  const blob = await requireOriginal(image, source)
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
   link.href = url

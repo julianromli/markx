@@ -8,7 +8,7 @@ import type { CSSProperties } from "react"
 import { floatingSurface } from "@/components/markx/floating-surface"
 import { copyImage, downloadImage } from "@/components/markx/image-actions"
 import { usePreviewUrl } from "@/components/markx/image-card"
-import { ShareTokenContext } from "@/components/markx/share-token-context"
+import { ImageSourceContext } from "@/components/markx/image-source-context"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -18,7 +18,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useReserveBottomChrome } from "@/hooks/use-reserve-bottom-chrome"
-import { resolveOriginal } from "@/lib/markx/images"
+import { resolveImageBlob } from "@/lib/markx/images"
+import type { ImageSource } from "@/lib/markx/images"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
 
@@ -60,7 +61,7 @@ export function ImageViewer({ image, onClose, finalFocus }: ImageViewerProps) {
 /** Object URL of the decoded original; null when it cannot be loaded. */
 function useOriginalUrl(
   image: BoardImage,
-  shareToken: string | null
+  source: ImageSource
 ): string | null | undefined {
   const [url, setUrl] = useState<string | null>()
 
@@ -69,7 +70,7 @@ function useOriginalUrl(
     const { signal } = controller
     const cancelled = () => signal.aborted
     void (async () => {
-      const blob = await resolveOriginal(image, shareToken).catch(
+      const blob = await resolveImageBlob(image.imageId, source).catch(
         () => undefined
       )
       if (cancelled()) return
@@ -87,15 +88,15 @@ function useOriginalUrl(
     })()
     return () => controller.abort()
     // Only the asset matters: moving the card must not reload the original.
-  }, [image.imageId, shareToken])
+  }, [image.imageId, source])
 
   return url
 }
 
 function ViewerContent({ image }: { image: BoardImage }) {
-  const shareToken = useContext(ShareTokenContext)
+  const source = useContext(ImageSourceContext)
   const previewUrl = usePreviewUrl(image)
-  const originalUrl = useOriginalUrl(image, shareToken)
+  const originalUrl = useOriginalUrl(image, source)
   const [actualSize, setActualSize] = useState(false)
   const [copying, setCopying] = useState(false)
   const toolbarRef = useRef<HTMLDivElement>(null)
@@ -166,9 +167,7 @@ function ViewerContent({ image }: { image: BoardImage }) {
               loading={copying}
               onClick={() => {
                 setCopying(true)
-                void copyImage(image, shareToken).finally(() =>
-                  setCopying(false)
-                )
+                void copyImage(image, source).finally(() => setCopying(false))
               }}
             >
               <CopySimpleIcon weight="regular" />
@@ -177,7 +176,7 @@ function ViewerContent({ image }: { image: BoardImage }) {
             <Button
               variant="ghost"
               className="pointer-coarse:h-11"
-              onClick={() => void downloadImage(image, shareToken)}
+              onClick={() => void downloadImage(image, source)}
             >
               <DownloadSimpleIcon weight="regular" />
               Download

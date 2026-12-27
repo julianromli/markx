@@ -13,6 +13,7 @@ import {
   acceptEditorLinkForUser,
   createSharedBoardForUser,
   deleteSharedBoardForUser,
+  fetchSharedBoardImageForUser,
   duplicateSharedBoardToWorkspaceForUser,
   getSharedBoardAccessForUser,
   listMySharedBoardsForUser,
@@ -82,6 +83,20 @@ export const loadSharedBoardById = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<SharedBoardSnapshot | null> => {
     const user = requireUser(context)
     return loadSharedBoardByIdForCaller(user.id, data.boardId)
+  })
+
+const boardImageSchema = z.object({
+  boardId: z.string(),
+  imageId: z.string().min(1),
+})
+
+/** Image bytes for the owner or an editor (404 when they may not see it). */
+export const fetchSharedBoardImage = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(boardImageSchema)
+  .handler(async ({ data, context }) => {
+    const user = requireUser(context)
+    return fetchSharedBoardImageForUser(user.id, data.boardId, data.imageId)
   })
 
 const saveSchema = z.object({

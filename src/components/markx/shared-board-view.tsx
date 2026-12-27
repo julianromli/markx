@@ -5,7 +5,7 @@ import { Board } from "@/components/markx/board"
 import type { BoardApi } from "@/components/markx/board"
 import { AuthDialog } from "@/components/markx/auth-dialog"
 import { ImageViewer } from "@/components/markx/image-viewer"
-import { ShareTokenContext } from "@/components/markx/share-token-context"
+import { ImageSourceContext } from "@/components/markx/image-source-context"
 import { ShareCta } from "@/components/markx/share-cta"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
 import { imageAssetIds } from "@/lib/markx/board-items"
+import type { ImageSource } from "@/lib/markx/images"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { nextZ } from "@/lib/markx/state"
 import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
@@ -54,11 +55,17 @@ type SharedBoardViewProps = {
  * mode a SharedBoardSyncEngine debounces optimistic saves.
  */
 export function SharedBoardView(props: SharedBoardViewProps) {
-  // The authenticated `/b/:id` route has no token and passes "".
+  const { token } = props
+  const { boardId } = props.snapshot
+  const imageSource = useMemo<ImageSource>(
+    // The authenticated `/b/:id` route has no token and passes "".
+    () => (token ? { kind: "link", token } : { kind: "board", boardId }),
+    [boardId, token]
+  )
   return (
-    <ShareTokenContext value={props.token || null}>
+    <ImageSourceContext value={imageSource}>
       <SharedBoard {...props} />
-    </ShareTokenContext>
+    </ImageSourceContext>
   )
 }
 

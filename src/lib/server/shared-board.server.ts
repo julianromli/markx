@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import {
@@ -20,7 +20,10 @@ import type {
   SharedBoardSnapshot,
   SharedWithMeBoard,
 } from "@/lib/markx/shared-board"
-import { reconcileAssetRows } from "@/lib/server/assets.server"
+import {
+  reconcileAssetRows,
+  streamPrivateAsset,
+} from "@/lib/server/assets.server"
 import {
   assertWorkspaceEntityLimit,
   getEntitlementsForUser,
@@ -309,6 +312,61 @@ export async function loadSharedBoardByIdForCaller(
     requiresLogin: false,
     role,
   }
+}
+
+/**
+ * Serve an image of a shared board to its owner or an editor.
+ *
+ * The asset belongs to the owner, so membership alone is not enough: the
+ * image must also sit in the shared folder, or an editor could read other
+ * images from the owner's workspace. One query checks all of it.
+ */
+export async function fetchSharedBoardImageForUser(
+  callerUserId: string,
+  boardId: string,
+  imageId: string
+): Promise<Response> {
+  const boardHasImage = (key: "imageId" | "thumbId") =>
+    sql`${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
+      jsonb_build_object(
+        'folderId', ${sharedBoards.folderId},
+        ${key}::text, ${imageId}::text
+      )
+    ))`
+
+  const rows = await withDb(({ db }) =>
+    db
+      .select({ objectKey: assets.objectKey, mime: assets.mime })
+      .from(sharedBoards)
+      .innerJoin(workspaces, eq(workspaces.userId, sharedBoards.ownerUserId))
+      .innerJoin(
+        assets,
+        and(
+          eq(assets.userId, sharedBoards.ownerUserId),
+          eq(assets.id, imageId),
+          isNull(assets.deletedAt)
+        )
+      )
+      .leftJoin(
+        sharedBoardMembers,
+        and(
+          eq(sharedBoardMembers.boardId, sharedBoards.id),
+          eq(sharedBoardMembers.userId, callerUserId)
+        )
+      )
+      .where(
+        and(
+          eq(sharedBoards.id, boardId),
+          or(
+            eq(sharedBoards.ownerUserId, callerUserId),
+            isNotNull(sharedBoardMembers.userId)
+          ),
+          or(boardHasImage("imageId"), boardHasImage("thumbId"))
+        )
+      )
+      .limit(1)
+  )
+  return streamPrivateAsset(rows.at(0))
 }
 
 export async function saveSharedBoardForUser(

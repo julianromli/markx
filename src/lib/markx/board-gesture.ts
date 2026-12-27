@@ -120,7 +120,7 @@ type Drag = {
   deselectOnTap?: boolean
 }
 
-const DOUBLE_CLICK_MS = 350
+export const DOUBLE_CLICK_MS = 350
 /**
  * The phone dock must be held for a moment before it arms, so a drag that
  * merely passes near the bottom edge does not delete anything.

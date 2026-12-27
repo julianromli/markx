@@ -85,4 +85,6 @@ test("a double tap opens the bookmark from touchend @phone @tablet", async ({
       page.evaluate(() => (window as unknown as { opened: unknown[] }).opened)
     )
     .toEqual([[expect.stringContaining("cursor.com"), "touchend"]])
+  // The link is open; its URL should not wait over the board.
+  await expect(tooltip(page)).toHaveCount(0)
 })

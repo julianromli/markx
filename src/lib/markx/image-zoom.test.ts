@@ -18,6 +18,12 @@ describe("viewerZoom", () => {
     expect(zoom.max).toBeGreaterThan(zoom.step)
   })
 
+  it("does not blur a narrow screenshot to fill the width", () => {
+    const zoom = viewerZoom({ width: 200, height: 8000 }, phone)
+    const restingWidth = 200 * (650 / 8000)
+    expect(restingWidth * zoom.step).toBeCloseTo(200)
+  })
+
   it("still zooms a small image", () => {
     expect(viewerZoom({ width: 100, height: 100 }, phone).max).toBe(4)
   })

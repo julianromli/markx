@@ -10,7 +10,8 @@ const MIN_MAX_ZOOM = 4
  *
  * `max` reaches at least one image pixel per CSS pixel. `step` is where a
  * double-tap lands: a tall screenshot fills the width, so it can be read by
- * panning down, instead of stopping at a sliver.
+ * panning down, instead of stopping at a sliver. One narrower than the stage
+ * stops at `max`, because stretching it further would only blur the text.
  */
 export function viewerZoom(
   image: Size,

@@ -230,6 +230,7 @@ export function Board({
   const lastPointerTypeRef = useRef<string>("mouse")
   /** Item a double tap opens once its `touchend` arrives. */
   const touchOpenIdRef = useRef<string | null>(null)
+  const touchEndedRef = useRef(false)
   const onOpenItemRef = useRef(onOpenItem)
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectedRef = useRef(selectedIds)
@@ -913,8 +914,13 @@ export function Board({
           onSelectedIdsChange(effect.ids)
           break
         case "open":
-          // A lifted finger waits for its `touchend`, which follows at once.
-          if (lastPointerTypeRef.current === "touch") {
+          // A lifted finger waits for its `touchend`, which browsers send
+          // right after `pointerup`. No standard promises that order, so
+          // open here if it has already been.
+          if (
+            lastPointerTypeRef.current === "touch" &&
+            !touchEndedRef.current
+          ) {
             touchOpenIdRef.current = effect.id
           } else {
             onOpenItem(effect.id)
@@ -1026,6 +1032,7 @@ export function Board({
     modalityRef.current = "pointer"
     lastPointerTypeRef.current = e.pointerType
     touchOpenIdRef.current = null
+    touchEndedRef.current = false
     if (e.pointerType === "touch") {
       // Touch long-press opens the context menu without a native
       // `contextmenu` event (see onContextMenu), so record the point here.
@@ -1124,6 +1131,7 @@ export function Board({
     // what Safari on iOS accepts as a user action; it blocks a new tab
     // requested any earlier in the touch.
     const onTouchEnd = (e: TouchEvent) => {
+      touchEndedRef.current = true
       const openId = touchOpenIdRef.current
       touchOpenIdRef.current = null
       if (openId !== null) {

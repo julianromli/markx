@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { ComponentProps } from "react"
 
+import { floatingSurface } from "@/components/markx/floating-surface"
 import type { ImageViewer as ImageViewerComponent } from "@/components/markx/image-viewer"
+import { Spinner } from "@/components/ui/spinner"
+import { cn } from "@/lib/utils"
 
 type Viewer = typeof ImageViewerComponent
 
@@ -23,23 +26,48 @@ async function loadViewer(): Promise<Viewer> {
 export function ImageViewer(props: ComponentProps<Viewer>) {
   const { image, onClose } = props
   const [Viewer, setViewer] = useState(() => loaded)
+  const wanted = image !== null && !Viewer
+
+  // Callers pass a new function on every render; it must not restart a load.
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  })
 
   useEffect(() => {
-    if (Viewer) return
-    const load = () => loadViewer().then((viewer) => setViewer(() => viewer))
-    if (image) {
-      load().catch(() => {
-        toast("Could not open the image. Check your connection.")
-        onClose()
-      })
-      return
-    }
     const timer = setTimeout(() => {
       // Only a head start: opening an image tries again and reports.
-      load().catch(() => undefined)
+      loadViewer().then(
+        (viewer) => setViewer(() => viewer),
+        () => undefined
+      )
     }, PRELOAD_DELAY_MS)
     return () => clearTimeout(timer)
-  }, [Viewer, image, onClose])
+  }, [])
 
-  return Viewer ? <Viewer {...props} /> : null
+  useEffect(() => {
+    if (!wanted) return
+    loadViewer().then(
+      (viewer) => setViewer(() => viewer),
+      () => {
+        toast("Could not open the image. Check your connection.")
+        onCloseRef.current()
+      }
+    )
+  }, [wanted])
+
+  if (Viewer) return <Viewer {...props} />
+  if (!wanted) return null
+  return (
+    <div
+      role="status"
+      aria-label="Opening image"
+      className={cn(
+        "fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 animate-in p-3 fade-in",
+        floatingSurface
+      )}
+    >
+      <Spinner />
+    </div>
+  )
 }

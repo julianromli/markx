@@ -203,36 +203,62 @@ describe("BookmarkCard", () => {
     }
   })
 
-  /** A finger that lands at 40,40 and lifts after `ms`, `dx` px away. */
-  async function tapCard({ ms = 60, dx = 0 } = {}) {
+  /** A finger that lands at 40,40, visits `via` px away, and lifts after `ms`. */
+  async function tapCard({ ms = 60, via = 0, settle = 600 } = {}) {
     const trigger = document.querySelector(
       '[data-slot="tooltip-trigger"]'
     ) as HTMLElement
-    const touch = { pointerType: "touch", pointerId: 1, isPrimary: true }
-    fireEvent.pointerDown(trigger, { ...touch, clientX: 40, clientY: 40 })
+    const at = {
+      pointerType: "touch",
+      pointerId: 1,
+      isPrimary: true,
+      clientX: 40,
+      clientY: 40,
+    }
+    fireEvent.pointerDown(trigger, at)
+    fireEvent.pointerMove(window, { ...at, clientX: 40 + via })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(ms)
     })
-    fireEvent.pointerUp(window, { ...touch, clientX: 40 + dx, clientY: 40 })
+    fireEvent.pointerUp(window, at)
     // The browser follows a tap with a click on the same element.
     fireEvent.click(trigger)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(300)
+      await vi.advanceTimersByTimeAsync(settle)
     })
   }
   const urlTooltip = () =>
-    document.querySelector('[data-slot="tooltip-content"]')
+    document.querySelector('[data-slot="tooltip-content"][data-open]')
 
   it("shows the URL on a tap, but not on a drag or a hold", async () => {
     vi.useFakeTimers()
     try {
       renderCard(makeBookmark({ url: "https://example.com/touch" }))
-      await tapCard({ dx: 60 })
+      // Dragged away and back before lifting.
+      await tapCard({ via: 60 })
       expect(urlTooltip()).toBeNull()
       await tapCard({ ms: 700 })
       expect(urlTooltip()).toBeNull()
       await tapCard()
       expect(urlTooltip()?.textContent).toContain("https://example.com/touch")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("puts an open URL away on a hold and on a double tap", async () => {
+    vi.useFakeTimers()
+    try {
+      renderCard(makeBookmark({ url: "https://example.com/touch" }))
+      await tapCard()
+      expect(urlTooltip()).not.toBeNull()
+      await tapCard({ ms: 700 })
+      expect(urlTooltip()).toBeNull()
+
+      await tapCard({ settle: 80 })
+      expect(urlTooltip()).not.toBeNull()
+      await tapCard()
+      expect(urlTooltip()).toBeNull()
     } finally {
       vi.useRealTimers()
     }

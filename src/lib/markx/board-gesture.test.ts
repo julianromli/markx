@@ -160,12 +160,10 @@ describe("BoardGesture", () => {
 
   it("opens an item on a double press", () => {
     const g = new BoardGesture()
-    g.pointerDown(input({ x: 150, y: 150, time: 0 }), ctx())
-    g.pointerUp(input({ x: 150, y: 150, time: 50 }), ctx())
-    const effects = g.pointerDown(
-      input({ x: 150, y: 150, time: 200, pointerType: "mouse" }),
-      ctx()
-    )
+    const press = { x: 150, y: 150, pointerType: "mouse" }
+    g.pointerDown(input({ ...press, time: 0 }), ctx())
+    g.pointerUp(input({ ...press, time: 50 }), ctx())
+    const effects = g.pointerDown(input({ ...press, time: 200 }), ctx())
     expect(effects).toEqual([{ type: "open", id: "n1" }])
   })
 

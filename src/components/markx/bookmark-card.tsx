@@ -17,6 +17,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { DOUBLE_CLICK_MS } from "@/lib/markx/board-gesture"
 import { BOOKMARK_SIZE, DRAG_THRESHOLD } from "@/lib/markx/geometry"
 import { cn } from "@/lib/utils"
 import type { Bookmark } from "@/lib/markx/types"
@@ -50,6 +51,8 @@ export const BookmarkCard = memo(function BookmarkCard({
   const copiedResetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** The last press on the card was a finger, not a mouse. */
   const touchedRef = useRef(false)
+  const pressRef = useRef<AbortController | null>(null)
+  const lastTapRef = useRef(-Infinity)
 
   const hasImage =
     Boolean(bookmark.imageUrl) && failedPreview !== bookmark.imageUrl
@@ -82,6 +85,7 @@ export const BookmarkCard = memo(function BookmarkCard({
 
   useEffect(() => {
     return () => {
+      pressRef.current?.abort()
       if (copiedResetRef.current != null) {
         clearTimeout(copiedResetRef.current)
         copiedResetRef.current = null
@@ -89,38 +93,47 @@ export const BookmarkCard = memo(function BookmarkCard({
     }
   }, [])
 
-  /** Touch has no hover, so a tap shows the URL. A hold opens the menu. */
+  /**
+   * Touch has no hover, so a tap shows the URL. A hold opens the menu and a
+   * double tap the link; both put the URL away. An open tooltip is left alone
+   * until the press turns out to be one of these, so a tap never blinks it.
+   */
   function openUrlOnTap(e: ReactPointerEvent) {
     touchedRef.current = e.pointerType === "touch"
     if (!touchedRef.current || !e.isPrimary) return
 
     const { pointerId, clientX, clientY, timeStamp } = e
-    const controller = new AbortController()
-    const { signal } = controller
+    const isDoubleTap = timeStamp - lastTapRef.current < DOUBLE_CLICK_MS
+    lastTapRef.current = timeStamp
+    pressRef.current?.abort()
+    const press = new AbortController()
+    pressRef.current = press
+    const { signal } = press
+
+    const hold = setTimeout(() => {
+      press.abort()
+      setUrlOpen(false)
+    }, TAP_MAX_MS)
+    signal.addEventListener("abort", () => clearTimeout(hold))
+
     // On window: the board captures the pointer, so the card never hears it.
-    window.addEventListener(
-      "pointerup",
-      (ev) => {
-        if (ev.pointerId !== pointerId) return
-        controller.abort()
-        const moved = Math.hypot(ev.clientX - clientX, ev.clientY - clientY)
-        if (moved < DRAG_THRESHOLD && ev.timeStamp - timeStamp < TAP_MAX_MS) {
-          setUrlOpen(true)
-        }
-      },
-      { signal }
-    )
-    window.addEventListener("pointercancel", () => controller.abort(), {
-      signal,
+    const listen = (type: string, handle: (ev: PointerEvent) => void) =>
+      window.addEventListener(type, handle as EventListener, { signal })
+    listen("pointerup", (ev) => {
+      if (ev.pointerId !== pointerId) return
+      press.abort()
+      setUrlOpen(!isDoubleTap)
     })
+    listen("pointermove", (ev) => {
+      if (ev.pointerId !== pointerId) return
+      const moved = Math.hypot(ev.clientX - clientX, ev.clientY - clientY)
+      if (moved >= DRAG_THRESHOLD) press.abort()
+    })
+    listen("pointercancel", () => press.abort())
     // A second finger makes it a pinch.
-    window.addEventListener(
-      "pointerdown",
-      (ev) => {
-        if (ev.pointerId !== pointerId) controller.abort()
-      },
-      { signal }
-    )
+    listen("pointerdown", (ev) => {
+      if (ev.pointerId !== pointerId) press.abort()
+    })
   }
 
   async function copyUrl(e: ReactMouseEvent) {

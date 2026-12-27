@@ -52,11 +52,11 @@ import {
   getBoardItemRect,
 } from "@/lib/markx/geometry"
 import {
+  allFolderContents,
   clampIntoView,
   contentsOfFolders,
   describeContents,
   describeContentsSentence,
-  folderContents,
   hasContents,
   moveTargets,
   openIntent,
@@ -65,6 +65,7 @@ import {
   classifyItemIds,
   selectWorkspaceItems,
 } from "@/lib/markx/workspace-items"
+import { createZoomStore } from "@/lib/markx/zoom-store"
 import { cn } from "@/lib/utils"
 
 const UNDO_TOAST_ID = "markx-undo"
@@ -164,10 +165,11 @@ export function Workspace(props: WorkspaceProps) {
   } | null>(null)
   const [contextTargetId, setContextTargetId] = useState<string | null>(null)
   const [contextPoint, setContextPoint] = useState({ x: 180, y: 160 })
-  const [zoomPercent, setZoomPercent] = useState(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 768) return 50
-    return 85
-  })
+  const [zoomStore] = useState(() =>
+    createZoomStore(
+      typeof window !== "undefined" && window.innerWidth < 768 ? 50 : 85
+    )
+  )
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const [viewedImageId, setViewedImageId] = useState<string | null>(null)
   const [trashArmed, setTrashArmed] = useState(false)
@@ -180,9 +182,17 @@ export function Workspace(props: WorkspaceProps) {
       ? state.folders.find((f) => f.id === props.folderId)
       : undefined
 
+  const { mode } = props
+  const openFolderId = props.mode === "folder" ? props.folderId : null
   const items: BoardItemModel[] = useMemo(
-    () => selectWorkspaceItems(state, props),
-    [props, state]
+    () =>
+      selectWorkspaceItems(
+        state,
+        openFolderId == null
+          ? { mode: "home" }
+          : { mode: "folder", folderId: openFolderId }
+      ),
+    [openFolderId, state]
   )
 
   // Search may navigate here to show one item: select and center it.
@@ -281,17 +291,23 @@ export function Workspace(props: WorkspaceProps) {
     }
   }, [emptyStateMounted, items.length])
 
-  // Folder tiles show what they contain; computed once per state change so
-  // memoized board items get a primitive prop instead of the whole state.
+  // Folder tiles show what they contain. The map keeps its identity until a
+  // label really changes, so moving an item does not render every other one.
+  const folderLabelsRef = useRef<ReadonlyMap<string, string>>(new Map())
   const folderContentLabels = useMemo(() => {
     const labels = new Map<string, string>()
-    if (props.mode === "home") {
-      for (const f of state.folders) {
-        labels.set(f.id, describeContents(folderContents(state, f.id)))
+    if (mode === "home") {
+      for (const [id, counts] of allFolderContents(state)) {
+        labels.set(id, describeContents(counts))
       }
     }
-    return labels
-  }, [state, props.mode])
+    const previous = folderLabelsRef.current
+    const same =
+      previous.size === labels.size &&
+      [...labels].every(([id, label]) => previous.get(id) === label)
+    if (!same) folderLabelsRef.current = labels
+    return folderLabelsRef.current
+  }, [mode, state])
 
   const exitNoteEdit = useCallback(() => setEditingNoteId(null), [])
   const commitNote = useCallback(
@@ -325,7 +341,10 @@ export function Workspace(props: WorkspaceProps) {
     setEditingNoteId(null)
   }, [editingNoteId])
 
-  const selectedItems = items.filter((i) => selectedIds.has(i.id))
+  const selectedItems = useMemo(
+    () => items.filter((i) => selectedIds.has(i.id)),
+    [items, selectedIds]
+  )
 
   const openItem = useCallback(
     (id: string) => {
@@ -596,7 +615,7 @@ export function Workspace(props: WorkspaceProps) {
     (item: BoardItemModel): string => {
       switch (item.kind) {
         case "folder":
-          return `${item.data.name}, ${describeContents(folderContents(state, item.data.id))}, folder`
+          return `${item.data.name}, ${folderContentLabels.get(item.id) ?? "Empty"}, folder`
         case "bookmark":
           return item.data.description
             ? `${item.data.title}, ${item.data.description}, bookmark`
@@ -613,7 +632,33 @@ export function Workspace(props: WorkspaceProps) {
           return "Image"
       }
     },
-    [state]
+    [folderContentLabels]
+  )
+
+  const renderItem = useCallback(
+    (item: BoardItemModel, selected: boolean, dragging: boolean) => (
+      <WorkspaceBoardItem
+        item={item}
+        selected={selected}
+        interacting={dragging}
+        editing={editingNoteId === item.id}
+        shared={item.kind === "folder" && sharedBoardByFolder.has(item.id)}
+        folderContentsLabel={
+          item.kind === "folder" ? folderContentLabels.get(item.id) : undefined
+        }
+        onCommitNote={commitNote}
+        onExitNoteEdit={exitNoteEdit}
+        onNoteStyleChange={actions.setNoteStyle}
+      />
+    ),
+    [
+      actions,
+      commitNote,
+      editingNoteId,
+      exitNoteEdit,
+      folderContentLabels,
+      sharedBoardByFolder,
+    ]
   )
 
   const selectedItem = selectedItems.at(0)
@@ -631,7 +676,17 @@ export function Workspace(props: WorkspaceProps) {
       ? selectedItem.data
       : null
 
-  const moveOptions = moveTargets(state, [...selectedIds], props)
+  const moveOptions = useMemo(
+    () =>
+      moveTargets(
+        state,
+        [...selectedIds],
+        openFolderId == null
+          ? { mode: "home" }
+          : { mode: "folder", folderId: openFolderId }
+      ),
+    [openFolderId, selectedIds, state]
+  )
   const canMoveSelection = moveOptions.home || moveOptions.folders.length > 0
 
   const renameTarget = (() => {
@@ -705,7 +760,7 @@ export function Workspace(props: WorkspaceProps) {
       trashRef={trashRef}
       trashArmed={trashArmed}
       itemMoveDragging={itemMoveDragging}
-      zoomPercent={zoomPercent}
+      zoomStore={zoomStore}
       onZoomPreset={(percent) => boardApiRef.current?.setZoomPercent(percent)}
       onZoomFit={() => boardApiRef.current?.fitToContent()}
       onShare={
@@ -734,7 +789,7 @@ export function Workspace(props: WorkspaceProps) {
               trashRef={trashRef}
               onTrashArmedChange={setTrashArmed}
               onItemMoveDragChange={setItemMoveDragging}
-              onZoomChange={setZoomPercent}
+              onZoomChange={zoomStore.set}
               onContextPoint={setContextPoint}
               onBlankPress={handleBlankPress}
               touchSelectMode={touchSelectMode}
@@ -746,25 +801,7 @@ export function Workspace(props: WorkspaceProps) {
               getItemLabel={getItemLabel}
               editingId={editingNoteId ?? undefined}
               boardApiRef={boardApiRef}
-              renderItem={(item, selected, dragging) => (
-                <WorkspaceBoardItem
-                  item={item}
-                  selected={selected}
-                  interacting={dragging}
-                  editing={editingNoteId === item.id}
-                  shared={
-                    item.kind === "folder" && sharedBoardByFolder.has(item.id)
-                  }
-                  folderContentsLabel={
-                    item.kind === "folder"
-                      ? folderContentLabels.get(item.id)
-                      : undefined
-                  }
-                  onCommitNote={commitNote}
-                  onExitNoteEdit={exitNoteEdit}
-                  onNoteStyleChange={actions.setNoteStyle}
-                />
-              )}
+              renderItem={renderItem}
             />
           </TooltipProvider>
         </ContextMenuTrigger>

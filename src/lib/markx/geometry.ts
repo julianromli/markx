@@ -178,11 +178,12 @@ export function hitTestBoardItems(
   boardX: number,
   boardY: number
 ): BoardItemModel | null {
-  const sorted = [...items].sort((a, b) => b.data.z - a.data.z)
-  for (const item of sorted) {
-    if (pointInRect(boardX, boardY, getBoardItemRect(item))) return item
+  let top: BoardItemModel | null = null
+  for (const item of items) {
+    if (top && item.data.z <= top.data.z) continue
+    if (pointInRect(boardX, boardY, getBoardItemRect(item))) top = item
   }
-  return null
+  return top
 }
 
 export function isInBottomRightResizeZone(
@@ -301,6 +302,48 @@ export function cameraFromTouchPinchPan(
   }
 }
 
+/**
+ * The camera a fraction `t` (0..1) of the way between two others. Zoom moves
+ * by equal ratios, which looks steady, and the pan follows it so the point
+ * both cameras agree on stays still, as in a pinch.
+ */
+export function cameraBetween(from: Camera, to: Camera, t: number): Camera {
+  if (t >= 1) return to
+  const zoom = from.zoom * (to.zoom / from.zoom) ** t
+  const progress =
+    Math.abs(to.zoom - from.zoom) < 1e-6
+      ? t
+      : (zoom - from.zoom) / (to.zoom - from.zoom)
+  return {
+    zoom,
+    x: from.x + (to.x - from.x) * progress,
+    y: from.y + (to.y - from.y) * progress,
+  }
+}
+
+/** Dot spacing in board units; the CSS tile in `.markx-dot-grid` matches. */
+export const GRID_SIZE = 20
+/** Below this many screen px between dots, every other dot is dropped. */
+const GRID_MIN_SPACING = 14
+
+/**
+ * Where to draw one screenful of the repeating dot grid so it looks attached
+ * to the board: a scale for the tile, and an offset within a single tile.
+ */
+export function gridPlacement({ x, y, zoom }: Camera): {
+  x: number
+  y: number
+  scale: number
+} {
+  let scale = zoom
+  while (GRID_SIZE * scale < GRID_MIN_SPACING) scale *= 2
+  while (GRID_SIZE * scale >= GRID_MIN_SPACING * 2) scale /= 2
+  const spacing = GRID_SIZE * scale
+  const offset = (value: number) =>
+    (((value % spacing) + spacing) % spacing) - spacing
+  return { x: offset(x), y: offset(y), scale }
+}
+
 /** Average of active pointer screen positions. */
 export function pointerCentroid(
   pointers: Iterable<{ x: number; y: number }>
@@ -335,19 +378,9 @@ export function pointerDistance(
   return Math.hypot(b.x - a.x, b.y - a.y)
 }
 
-/**
- * Frame all items in the viewport with padding. Empty boards fall back to a
- * comfortable default camera.
- */
-export function cameraFitContent(
-  items: readonly BoardItemModel[],
-  viewport: Pick<DOMRect, "width" | "height">,
-  padding = 48
-): Camera {
-  if (items.length === 0 || viewport.width <= 0 || viewport.height <= 0) {
-    return { x: 80, y: 40, zoom: 0.85 }
-  }
-
+/** Smallest rect around every item, or null for an empty board. */
+export function boardBounds(items: readonly BoardItemModel[]): Rect | null {
+  if (items.length === 0) return null
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -359,17 +392,33 @@ export function cameraFitContent(
     maxX = Math.max(maxX, r.x + r.width)
     maxY = Math.max(maxY, r.y + r.height)
   }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+}
 
-  const contentW = Math.max(1, maxX - minX)
-  const contentH = Math.max(1, maxY - minY)
+/**
+ * Frame all items in the viewport with padding. Empty boards fall back to a
+ * comfortable default camera.
+ */
+export function cameraFitContent(
+  items: readonly BoardItemModel[],
+  viewport: Pick<DOMRect, "width" | "height">,
+  padding = 48
+): Camera {
+  const bounds = boardBounds(items)
+  if (!bounds || viewport.width <= 0 || viewport.height <= 0) {
+    return { x: 80, y: 40, zoom: 0.85 }
+  }
+
+  const contentW = Math.max(1, bounds.width)
+  const contentH = Math.max(1, bounds.height)
   const availW = Math.max(1, viewport.width - padding * 2)
   const availH = Math.max(1, viewport.height - padding * 2)
   const zoom = Math.min(
     MAX_ZOOM,
     Math.max(MIN_ZOOM, Math.min(availW / contentW, availH / contentH))
   )
-  const contentCx = (minX + maxX) / 2
-  const contentCy = (minY + maxY) / 2
+  const contentCx = bounds.x + bounds.width / 2
+  const contentCy = bounds.y + bounds.height / 2
   return {
     zoom,
     x: viewport.width / 2 - contentCx * zoom,

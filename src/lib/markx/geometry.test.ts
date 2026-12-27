@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  GRID_SIZE,
+  cameraBetween,
+  gridPlacement,
   SLOT_STEP_RATIO,
   cameraFitContent,
   cameraFromTouchPinchPan,
@@ -414,5 +417,50 @@ describe("audit fixes: camera helpers", () => {
       { width: 400, height: 400 }
     )
     expect(next).toEqual({ x: 200 - 125 * 2, y: 200 - 125 * 2, zoom: 2 })
+  })
+})
+
+describe("cameraBetween", () => {
+  const viewport = { width: 1000, height: 800 }
+  const from = { x: 80, y: 40, zoom: 0.5 }
+
+  it("starts and ends exactly on the given cameras", () => {
+    const to = { x: -300, y: 20, zoom: 2 }
+    expect(cameraBetween(from, to, 0)).toEqual(from)
+    expect(cameraBetween(from, to, 1)).toBe(to)
+  })
+
+  it("keeps the view center still while zooming around it", () => {
+    const to = cameraZoomAroundViewportCenter(from, 2, viewport)
+    const mid = cameraBetween(from, to, 0.5)
+    expect(mid.zoom).toBeCloseTo(1)
+    expect((500 - mid.x) / mid.zoom).toBeCloseTo((500 - from.x) / from.zoom)
+    expect((400 - mid.y) / mid.zoom).toBeCloseTo((400 - from.y) / from.zoom)
+  })
+
+  it("pans evenly when the zoom does not change", () => {
+    expect(cameraBetween(from, { ...from, x: 180 }, 0.5).x).toBeCloseTo(130)
+  })
+})
+
+describe("gridPlacement", () => {
+  it("keeps dots on fixed board points at every zoom", () => {
+    for (const zoom of [0.25, 0.4, 0.69, 0.71, 0.85, 1, 1.4, 2]) {
+      const camera = { x: -1234.5, y: 987.6, zoom }
+      const { x, y, scale } = gridPlacement(camera)
+      const spacing = GRID_SIZE * scale
+      expect(spacing).toBeGreaterThanOrEqual(14)
+      expect(spacing).toBeLessThan(28)
+      // The board origin is always a whole number of dots away.
+      const columns = (camera.x - x) / spacing
+      const rows = (camera.y - y) / spacing
+      expect(columns).toBeCloseTo(Math.round(columns))
+      expect(rows).toBeCloseTo(Math.round(rows))
+      // The grid starts at or before the viewport's top-left corner.
+      expect(x).toBeLessThanOrEqual(0)
+      expect(x).toBeGreaterThanOrEqual(-spacing)
+      expect(y).toBeLessThanOrEqual(0)
+      expect(y).toBeGreaterThanOrEqual(-spacing)
+    }
   })
 })

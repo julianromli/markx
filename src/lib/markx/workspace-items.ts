@@ -11,37 +11,49 @@ export type ClassifiedItemIds = {
   imageIds: string[]
 }
 
+const models = new WeakMap<BoardItemModel["data"], BoardItemModel>()
+
+/**
+ * The board model of an entity. Entities are never mutated, so each has one
+ * model for life: an unchanged item stays `===` across state changes, and the
+ * memoized board item skips it.
+ */
+function modelOf<TKind extends BoardItemModel["kind"]>(
+  kind: TKind,
+  data: Extract<BoardItemModel, { kind: TKind }>["data"]
+): BoardItemModel {
+  const known = models.get(data)
+  if (known) return known
+  const model = { id: data.id, kind, data } as BoardItemModel
+  models.set(data, model)
+  return model
+}
+
 export function selectWorkspaceItems(
   state: MarkxState,
   location: WorkspaceLocation
 ): BoardItemModel[] {
-  if (location.mode === "home") {
-    return [
-      ...state.folders.map((data) => ({
-        id: data.id,
-        kind: "folder" as const,
-        data,
-      })),
-      ...state.notes
-        .filter((note) => note.folderId == null)
-        .map((data) => ({ id: data.id, kind: "note" as const, data })),
-      ...state.images
-        .filter((image) => image.folderId == null)
-        .map((data) => ({ id: data.id, kind: "image" as const, data })),
-    ]
+  const items: BoardItemModel[] = []
+  const folderId = location.mode === "home" ? null : location.folderId
+  if (folderId == null) {
+    for (const folder of state.folders) items.push(modelOf("folder", folder))
+  } else {
+    for (const bookmark of state.bookmarks) {
+      if (bookmark.folderId === folderId) {
+        items.push(modelOf("bookmark", bookmark))
+      }
+    }
   }
-
-  return [
-    ...state.bookmarks
-      .filter((bookmark) => bookmark.folderId === location.folderId)
-      .map((data) => ({ id: data.id, kind: "bookmark" as const, data })),
-    ...state.notes
-      .filter((note) => note.folderId === location.folderId)
-      .map((data) => ({ id: data.id, kind: "note" as const, data })),
-    ...state.images
-      .filter((image) => image.folderId === location.folderId)
-      .map((data) => ({ id: data.id, kind: "image" as const, data })),
-  ]
+  // Older saved notes and images may have no folderId at all.
+  for (const note of state.notes) {
+    if ((note.folderId ?? null) === folderId) items.push(modelOf("note", note))
+  }
+  for (const image of state.images) {
+    if ((image.folderId ?? null) === folderId) {
+      items.push(modelOf("image", image))
+    }
+  }
+  return items
 }
 
 export function classifyItemIds(

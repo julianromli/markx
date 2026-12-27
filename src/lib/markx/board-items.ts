@@ -2,7 +2,7 @@ import { findEmptySlot, getBoardItemRect } from "./geometry"
 import type { BoardItemModel, Rect } from "./geometry"
 import type { BoardImage, Bookmark, Folder, MarkxState, Note } from "./types"
 import type { WorkspaceLocation } from "./workspace-items"
-import { selectWorkspaceItems } from "./workspace-items"
+import { classifyItemIds, selectWorkspaceItems } from "./workspace-items"
 
 /**
  * Board items: the one place for containment and lifecycle rules.
@@ -65,15 +65,18 @@ export function moveTargets(
   ids: readonly string[],
   current: WorkspaceLocation
 ): { home: boolean; folders: Folder[] } {
-  const items = ids
-    .map((id) => findItem(state, id))
-    .filter((item): item is BoardItemModel => item != null)
-  if (items.length === 0 || items.some((item) => item.kind === "folder")) {
+  // Runs on every selection change, so scan the state once, not per id.
+  const { folderIds, bookmarkIds, noteIds, imageIds } = classifyItemIds(
+    state,
+    ids
+  )
+  const count = bookmarkIds.length + noteIds.length + imageIds.length
+  if (count === 0 || folderIds.length > 0) {
     return { home: false, folders: [] }
   }
   const home =
     current.mode === "folder" &&
-    items.every((item) => canLiveIn(item.kind, { mode: "home" }))
+    (bookmarkIds.length === 0 || canLiveIn("bookmark", { mode: "home" }))
   const folders = state.folders.filter(
     (folder) => current.mode === "home" || folder.id !== current.folderId
   )
@@ -188,6 +191,24 @@ export function folderContents(
     notes: state.notes.filter((n) => n.folderId === folderId).length,
     images: state.images.filter((i) => i.folderId === folderId).length,
   }
+}
+
+/** {@link folderContents} of every folder, in one pass over the state. */
+export function allFolderContents(
+  state: MarkxState
+): Map<string, ContentCounts> {
+  const counts = new Map<string, ContentCounts>()
+  for (const folder of state.folders) {
+    counts.set(folder.id, { bookmarks: 0, notes: 0, images: 0 })
+  }
+  const add = (folderId: string | null, kind: keyof ContentCounts) => {
+    const entry = folderId == null ? undefined : counts.get(folderId)
+    if (entry) entry[kind] += 1
+  }
+  for (const bookmark of state.bookmarks) add(bookmark.folderId, "bookmarks")
+  for (const note of state.notes) add(note.folderId, "notes")
+  for (const image of state.images) add(image.folderId, "images")
+  return counts
 }
 
 export function contentsOfFolders(

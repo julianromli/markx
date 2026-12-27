@@ -7,13 +7,15 @@ import {
   useState,
 } from "react"
 import type {
-  CSSProperties,
+  FocusEvent as ReactFocusEvent,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react"
 
+import { BoardItem } from "@/components/markx/board-item"
 import { DeleteDock } from "@/components/markx/delete-dock"
+import { useBoardCulling } from "@/components/markx/use-board-culling"
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { vibrateDeleteFeedback } from "@/lib/markx/delete-dock"
@@ -30,6 +32,8 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   RESIZE_HANDLE_SIZE,
+  boardBounds,
+  cameraBetween,
   cameraCenterOn,
   cameraFitContent,
   cameraFitContentAtMost,
@@ -37,6 +41,7 @@ import {
   cameraZoomAroundViewportCenter,
   findNearestInDirection,
   getBoardItemRect,
+  gridPlacement,
   hitTestBoardItems,
   screenToBoard,
   withLiveResize,
@@ -113,12 +118,47 @@ type BoardProps = {
   className?: string
 }
 
-type PendingGesture = {
-  camera?: Camera
-  liveOffsets?: Map<string, { x: number; y: number }>
-  liveResize?: Map<string, LiveResize>
-  marquee?: Rect | null
+type Offsets = ReadonlyMap<string, { x: number; y: number }>
+type Resizes = ReadonlyMap<string, LiveResize>
+
+const NO_IDS: ReadonlySet<string> = new Set()
+const NO_OFFSETS: Offsets = new Map()
+const NO_RESIZES: Resizes = new Map()
+
+/** How long the camera must rest before the board is redrawn sharp. */
+const CAMERA_IDLE_MS = 150
+/** Fit and the zoom presets glide to their target. */
+const CAMERA_GLIDE_MS = 280
+/** Room for card shadows around the outermost items. */
+const SHEET_MARGIN = 80
+/** Give dragged items their own layer, up to this many (each costs memory). */
+const MAX_DRAG_LAYERS = 24
+
+/**
+ * `translate3d` keeps the board on its own compositor layer at all times, so
+ * starting a pan does not repaint it. See `markCameraMoving` for zoom.
+ */
+function cameraTransform({ x, y, zoom }: Camera): string {
+  return `translate3d(${x}px, ${y}px, 0) scale(${zoom})`
 }
+
+function gridTransform(camera: Camera): string {
+  const { x, y, scale } = gridPlacement(camera)
+  return `translate3d(${x}px, ${y}px, 0) scale(${scale})`
+}
+
+function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false
+  for (const id of a) if (!b.has(id)) return false
+  return true
+}
+
+/**
+ * The canvas. Per-frame motion (camera, dragged items, marquee) is written
+ * straight to the DOM from refs, once per animation frame, and never goes
+ * through React. React renders only when something discrete changes: items,
+ * selection, the start or end of a drag, or cards entering the view.
+ */
 
 export function Board({
   items,
@@ -155,26 +195,37 @@ export function Board({
   const onTrashArmedChangeRef = useRef(onTrashArmedChange)
   const onItemMoveDragChangeRef = useRef(onItemMoveDragChange)
   const onZoomChangeRef = useRef(onZoomChange)
+  const onSelectedIdsChangeRef = useRef(onSelectedIdsChange)
+  // Only the starting position: after mount the camera lives in `cameraRef` and
+  // `paint` writes it to the layer. This style value never changes, so React
+  // never overwrites it.
   // Start zoomed-out on small screens so the large default items (bookmarks,
   // notes, folders) are visible without an immediate pinch-out. The lazy
   // initializer reads window once on the client; the wrapper div carries
   // `suppressHydrationWarning` to absorb the resulting style delta from SSR.
-  const [camera, setCamera] = useState<Camera>(() => {
+  const [initialCamera] = useState<Camera>(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       return { x: 16, y: 24, zoom: 0.5 }
     }
     return { x: 80, y: 40, zoom: 0.85 }
   })
-  const cameraRef = useRef(camera)
-  const lastNotifiedZoomRef = useRef(camera.zoom)
+  const cameraRef = useRef(initialCamera)
+  const lastNotifiedZoomRef = useRef(Math.round(initialCamera.zoom * 100))
+  const sizeRef = useRef({ width: 0, height: 0 })
+  const layerRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const glideFrameRef = useRef<number | null>(null)
+  const marqueeElRef = useRef<HTMLDivElement>(null)
+  const itemElsRef = useRef(new Map<string, HTMLElement>())
+  const cameraIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const [marquee, setMarquee] = useState<Rect | null>(null)
-  const [liveOffsets, setLiveOffsets] = useState<
-    Map<string, { x: number; y: number }>
-  >(new Map())
-  const [liveResize, setLiveResize] = useState<Map<string, LiveResize>>(
-    new Map()
-  )
+  const marqueeRef = useRef<Rect | null>(null)
+  const liveOffsetsRef = useRef<Offsets>(NO_OFFSETS)
+  /** Offsets at the last culling pass of this drag. */
+  const culledOffsetRef = useRef<{ x: number; y: number } | null>(null)
+  const [draggingIds, setDraggingIds] = useState(NO_IDS)
+  const liveResizeRef = useRef<Resizes>(NO_RESIZES)
+  const [liveResize, setLiveResize] = useState<Resizes>(NO_RESIZES)
   const gestureRef = useRef(new BoardGesture())
   const lastPointerTypeRef = useRef<string>("mouse")
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -206,27 +257,172 @@ export function Board({
   const exitTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const exitFrameRef = useRef<number | null>(null)
 
-  // Coalesce gesture previews to one React commit per frame (single write path).
+  // Input is handled and painted at most once per frame.
   const rafIdRef = useRef<number | null>(null)
-  const pendingRef = useRef<PendingGesture>({})
+  const queuedMovesRef = useRef(new Map<number, PointerInput>())
+  const dirtyRef = useRef({ camera: false, offsets: false, marquee: false })
+
+  const { cull, updateCulling } = useBoardCulling({
+    itemCount: items.length,
+    cameraRef,
+    sizeRef,
+    itemsRef,
+    offsetsRef: liveOffsetsRef,
+  })
 
   useLayoutEffect(() => {
     onTrashArmedChangeRef.current = onTrashArmedChange
     onItemMoveDragChangeRef.current = onItemMoveDragChange
     onZoomChangeRef.current = onZoomChange
-    cameraRef.current = camera
+    onSelectedIdsChangeRef.current = onSelectedIdsChange
     selectedRef.current = selectedIds
     itemsRef.current = items
   })
 
-  const commitCamera = useCallback((next: Camera) => {
-    cameraRef.current = next
-    setCamera(next)
-    if (next.zoom !== lastNotifiedZoomRef.current) {
-      lastNotifiedZoomRef.current = next.zoom
-      onZoomChangeRef.current?.(Math.round(next.zoom * 100))
+  /**
+   * While the camera moves, `will-change` lets the compositor scale the
+   * existing pixels instead of redrawing every card at each zoom level. It is
+   * dropped once the camera rests, which redraws the board sharp.
+   */
+  const markCameraMoving = useCallback(() => {
+    if (cameraIdleTimerRef.current != null) {
+      clearTimeout(cameraIdleTimerRef.current)
+    } else {
+      layerRef.current?.style.setProperty("will-change", "transform")
+      gridRef.current?.style.setProperty("will-change", "transform")
     }
+    cameraIdleTimerRef.current = setTimeout(() => {
+      cameraIdleTimerRef.current = null
+      layerRef.current?.style.removeProperty("will-change")
+      gridRef.current?.style.removeProperty("will-change")
+    }, CAMERA_IDLE_MS)
   }, [])
+
+  /**
+   * Touch resize handles size themselves to 44 screen px. Only selected items
+   * show one, so only they get the variable: on the camera layer it would be
+   * inherited by, and restyle, every element on the board at each zoom step.
+   */
+  const syncResizeZone = useCallback(() => {
+    if (!coarse) return
+    const zone = `${Math.max(RESIZE_HANDLE_SIZE, 44 / cameraRef.current.zoom)}px`
+    for (const id of selectedRef.current) {
+      itemElsRef.current.get(id)?.style.setProperty("--resize-zone", zone)
+    }
+  }, [coarse])
+
+  const paintCamera = useCallback(() => {
+    const layer = layerRef.current
+    if (!layer) return
+    const { current: camera } = cameraRef
+    layer.style.transform = cameraTransform(camera)
+    if (gridRef.current) gridRef.current.style.transform = gridTransform(camera)
+    updateCulling()
+    const percent = Math.round(camera.zoom * 100)
+    if (percent !== lastNotifiedZoomRef.current) {
+      lastNotifiedZoomRef.current = percent
+      onZoomChangeRef.current?.(percent)
+    }
+    syncResizeZone()
+  }, [syncResizeZone, updateCulling])
+
+  const paintOffsets = useCallback(() => {
+    const offsets = liveOffsetsRef.current
+    const ownLayer = offsets.size <= MAX_DRAG_LAYERS
+    for (const item of itemsRef.current) {
+      const offset = offsets.get(item.id)
+      const el = offset && itemElsRef.current.get(item.id)
+      if (!el) continue
+      const { x, y } = item.data
+      el.style.transform = `translate(${offset.x - x}px, ${offset.y - y}px)`
+      if (ownLayer) el.style.willChange = "transform"
+    }
+    // Every dragged item moves by the same amount, so one stands for all.
+    const first = offsets.values().next().value
+    const last = culledOffsetRef.current
+    if (!first) return
+    if (!last) {
+      culledOffsetRef.current = first
+      return
+    }
+    const { zoom } = cameraRef.current
+    const { width, height } = sizeRef.current
+    if (
+      Math.abs(first.x - last.x) * zoom > width / 4 ||
+      Math.abs(first.y - last.y) * zoom > height / 4
+    ) {
+      culledOffsetRef.current = first
+      updateCulling(true)
+    }
+  }, [updateCulling])
+
+  /**
+   * End a drag preview: put items back where the data says. A committed move
+   * renders right after this, before the browser paints.
+   */
+  const clearOffsets = useCallback(() => {
+    const offsets = liveOffsetsRef.current
+    if (offsets.size === 0) return
+    liveOffsetsRef.current = NO_OFFSETS
+    culledOffsetRef.current = null
+    for (const id of offsets.keys()) {
+      const el = itemElsRef.current.get(id)
+      el?.style.removeProperty("transform")
+      el?.style.removeProperty("will-change")
+    }
+    setDraggingIds(NO_IDS)
+    updateCulling(true)
+  }, [updateCulling])
+
+  const paintMarquee = useCallback(() => {
+    const el = marqueeElRef.current
+    const rect = marqueeRef.current
+    if (!el) return
+    el.style.display = rect ? "block" : "none"
+    if (!rect) return
+    el.style.transform = `translate(${rect.x}px, ${rect.y}px)`
+    el.style.width = `${rect.width}px`
+    el.style.height = `${rect.height}px`
+  }, [])
+
+  const stopGlide = useCallback(() => {
+    if (glideFrameRef.current != null)
+      cancelAnimationFrame(glideFrameRef.current)
+    glideFrameRef.current = null
+  }, [])
+
+  const commitCamera = useCallback(
+    (next: Camera) => {
+      stopGlide()
+      cameraRef.current = next
+      dirtyRef.current.camera = false
+      paintCamera()
+    },
+    [paintCamera, stopGlide]
+  )
+
+  /** Animate to a camera. Any pan, zoom, or press takes over from there. */
+  const glideTo = useCallback(
+    (target: Camera) => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        commitCamera(target)
+        return
+      }
+      stopGlide()
+      const from = cameraRef.current
+      let start: number | null = null
+      const step = (now: number) => {
+        start ??= now
+        const t = Math.min(1, (now - start) / CAMERA_GLIDE_MS)
+        cameraRef.current = cameraBetween(from, target, 1 - (1 - t) ** 3)
+        markCameraMoving()
+        paintCamera()
+        glideFrameRef.current = t < 1 ? requestAnimationFrame(step) : null
+      }
+      glideFrameRef.current = requestAnimationFrame(step)
+    },
+    [commitCamera, markCameraMoving, paintCamera, stopGlide]
+  )
 
   const setTrashArmedState = useCallback((next: boolean) => {
     if (trashArmedRef.current === next) return
@@ -278,14 +474,14 @@ export function Board({
           percent / 100,
           rect
         )
-        commitCamera(next)
+        glideTo(next)
       },
       fitToContent: () => {
         const viewport = viewportRef.current
         if (!viewport) return
         const rect = viewport.getBoundingClientRect()
         const next = cameraFitContent(itemsRef.current, rect)
-        commitCamera(next)
+        glideTo(next)
       },
       centerOn: (id: string) => {
         const viewport = viewportRef.current
@@ -302,45 +498,62 @@ export function Board({
     }
   })
 
-  const flushPending = () => {
-    const pending = pendingRef.current
-    pendingRef.current = {}
-    if (pending.camera) {
-      commitCamera(pending.camera)
-    }
-    if (pending.liveOffsets) setLiveOffsets(pending.liveOffsets)
-    if (pending.liveResize) setLiveResize(pending.liveResize)
-    if ("marquee" in pending) setMarquee(pending.marquee ?? null)
+  /** Write everything that changed since the last frame. */
+  const paint = () => {
+    const dirty = dirtyRef.current
+    dirtyRef.current = { camera: false, offsets: false, marquee: false }
+    if (dirty.camera) paintCamera()
+    if (dirty.offsets) paintOffsets()
+    if (dirty.marquee) paintMarquee()
+    // One card changes size, and its content depends on it, so React renders
+    // it; the other items are memoized.
+    setLiveResize(liveResizeRef.current)
   }
 
-  const scheduleFlush = () => {
+  const schedulePaint = () => {
     if (rafIdRef.current != null) return
     rafIdRef.current = requestAnimationFrame(() => {
       rafIdRef.current = null
-      flushPending()
+      runQueuedMovesRef.current()
+      paint()
     })
-  }
-
-  const flushNow = () => {
-    if (rafIdRef.current != null) {
-      cancelAnimationFrame(rafIdRef.current)
-      rafIdRef.current = null
-    }
-    flushPending()
   }
 
   useEffect(() => {
     return () => {
       if (rafIdRef.current != null) cancelAnimationFrame(rafIdRef.current)
+      rafIdRef.current = null
       if (armTimerRef.current) clearTimeout(armTimerRef.current)
+      if (cameraIdleTimerRef.current) clearTimeout(cameraIdleTimerRef.current)
+      cameraIdleTimerRef.current = null
+      stopGlide()
     }
-  }, [])
+  }, [stopGlide])
 
   const hitTest = useCallback(
     (boardX: number, boardY: number) =>
       hitTestBoardItems(itemsRef.current, boardX, boardY),
     []
   )
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const measure = () => {
+      sizeRef.current = {
+        width: viewport.clientWidth,
+        height: viewport.clientHeight,
+      }
+    }
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => {
+      measure()
+      updateCulling()
+    })
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [updateCulling])
 
   // Phones open on a fixed camera that cut items off; fit them on first
   // paint instead, without zooming past the old 50% default.
@@ -355,6 +568,31 @@ export function Board({
       cameraFitContentAtMost(items, viewport.getBoundingClientRect(), 0.5)
     )
   }, [commitCamera, items])
+
+  useLayoutEffect(() => {
+    updateCulling(true)
+    // A render caused by new item data (sync) must not undo a drag preview.
+    if (liveOffsetsRef.current.size > 0) paintOffsets()
+  }, [items, paintOffsets, updateCulling])
+
+  // `items` too: undo and redo can remount a card that is still selected.
+  useLayoutEffect(syncResizeZone, [items, selectedIds, syncResizeZone])
+
+  // Focusing an off-screen item makes the browser scroll the viewport, which
+  // the camera knows nothing about. Turn that scroll into a pan.
+  const onScroll = () => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const { scrollLeft, scrollTop } = viewport
+    if (scrollLeft === 0 && scrollTop === 0) return
+    viewport.scrollTo(0, 0)
+    const { current: camera } = cameraRef
+    commitCamera({
+      ...camera,
+      x: camera.x - scrollLeft,
+      y: camera.y - scrollTop,
+    })
+  }
 
   // Keep the note being edited above the virtual keyboard: when the visual
   // viewport shrinks, pan the board so the note sits in the visible band.
@@ -516,10 +754,13 @@ export function Board({
   }, [])
 
   const focusItem = (id: string) => {
-    viewportRef.current
-      ?.querySelector<HTMLElement>(`[data-board-item="${id}"]`)
-      ?.focus()
+    itemElsRef.current.get(id)?.focus()
   }
+
+  const registerItem = useCallback((id: string, el: HTMLElement | null) => {
+    if (el) itemElsRef.current.set(id, el)
+    else itemElsRef.current.delete(id)
+  }, [])
 
   // Return focus to the note card when keyboard-driven editing ends, so the
   // user lands back where they were instead of on <body>.
@@ -650,10 +891,20 @@ export function Board({
     shiftKey: e.shiftKey,
   })
 
+  const moveCamera = (next: Camera) => {
+    stopGlide()
+    cameraRef.current = next
+    dirtyRef.current.camera = true
+    markCameraMoving()
+    schedulePaint()
+  }
+
   const runEffects = (target: HTMLDivElement, effects: GestureEffect[]) => {
     for (const effect of effects) {
       switch (effect.type) {
         case "select":
+          // A marquee reports its hits on every move; most change nothing.
+          if (sameIds(selectedRef.current, effect.ids)) break
           selectedRef.current = effect.ids
           onSelectedIdsChange(effect.ids)
           break
@@ -670,24 +921,30 @@ export function Board({
           releasePointer(target, effect.pointerId)
           break
         case "camera":
-          cameraRef.current = effect.camera
-          pendingRef.current.camera = effect.camera
-          scheduleFlush()
+          moveCamera(effect.camera)
           break
         case "marquee":
-          pendingRef.current.marquee = effect.rect
-          if (effect.rect) scheduleFlush()
-          else setMarquee(null)
+          marqueeRef.current = effect.rect
+          dirtyRef.current.marquee = true
+          schedulePaint()
           break
         case "liveOffsets":
-          pendingRef.current.liveOffsets = effect.offsets
-          if (effect.offsets.size > 0) scheduleFlush()
-          else setLiveOffsets(new Map())
+          if (effect.offsets.size === 0) {
+            clearOffsets()
+            break
+          }
+          if (liveOffsetsRef.current.size === 0) {
+            setDraggingIds(new Set(effect.offsets.keys()))
+          }
+          liveOffsetsRef.current = effect.offsets
+          dirtyRef.current.offsets = true
+          schedulePaint()
           break
         case "liveResize":
-          pendingRef.current.liveResize = effect.resize
-          if (effect.resize.size > 0) scheduleFlush()
-          else setLiveResize(new Map())
+          liveResizeRef.current =
+            effect.resize.size > 0 ? effect.resize : NO_RESIZES
+          schedulePaint()
+          if (effect.resize.size === 0) setLiveResize(NO_RESIZES)
           break
         case "moveStart":
           setDragItemCount(effect.count)
@@ -725,14 +982,38 @@ export function Board({
           onBlankPress?.()
           break
         case "flush":
-          flushNow()
+          paint()
           break
       }
     }
   }
 
+  /**
+   * High-rate mice and pens send several moves per frame. Only the latest
+   * position matters, so moves wait for the frame; any other pointer event
+   * runs them first to keep the order.
+   */
+  const runQueuedMoves = () => {
+    const viewport = viewportRef.current
+    const moves = [...queuedMovesRef.current.values()]
+    queuedMovesRef.current.clear()
+    if (!viewport) return
+    for (const move of moves) {
+      runEffects(
+        viewport,
+        gestureRef.current.pointerMove(move, gestureContext())
+      )
+    }
+  }
+  const runQueuedMovesRef = useRef(runQueuedMoves)
+  useLayoutEffect(() => {
+    runQueuedMovesRef.current = runQueuedMoves
+  })
+
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!viewportRef.current) return
+    stopGlide()
+    runQueuedMoves()
     modalityRef.current = "pointer"
     lastPointerTypeRef.current = e.pointerType
     if (e.pointerType === "touch") {
@@ -765,14 +1046,13 @@ export function Board({
       })
       return
     }
-    runEffects(
-      e.currentTarget,
-      gestureRef.current.pointerMove(toInput(e), gestureContext())
-    )
+    queuedMovesRef.current.set(e.pointerId, toInput(e))
+    schedulePaint()
   }
 
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!viewportRef.current) return
+    runQueuedMoves()
     runEffects(
       e.currentTarget,
       gestureRef.current.pointerUp(toInput(e), gestureContext())
@@ -780,8 +1060,14 @@ export function Board({
   }
 
   const onPointerCancel = (e: ReactPointerEvent<HTMLDivElement>) => {
+    runQueuedMoves()
     runEffects(e.currentTarget, gestureRef.current.pointerCancel(toInput(e)))
   }
+
+  const moveCameraRef = useRef(moveCamera)
+  useLayoutEffect(() => {
+    moveCameraRef.current = moveCamera
+  })
 
   useEffect(() => {
     const el = viewportRef.current
@@ -790,7 +1076,7 @@ export function Board({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       const viewport = el.getBoundingClientRect()
-      const prev = pendingRef.current.camera ?? cameraRef.current
+      const prev = cameraRef.current
 
       // Pinch-zoom (ctrl/meta) or trackpad pinch
       if (e.ctrlKey || e.metaKey) {
@@ -808,9 +1094,7 @@ export function Board({
           x: cursorX - boardX * nextZoom,
           y: cursorY - boardY * nextZoom,
         }
-        cameraRef.current = next
-        pendingRef.current.camera = next
-        scheduleFlush()
+        moveCameraRef.current(next)
         return
       }
 
@@ -820,9 +1104,7 @@ export function Board({
         x: prev.x - e.deltaX,
         y: prev.y - e.deltaY,
       }
-      cameraRef.current = next
-      pendingRef.current.camera = next
-      scheduleFlush()
+      moveCameraRef.current(next)
     }
 
     // After a long press opens the context menu, Chromium can still treat
@@ -858,6 +1140,109 @@ export function Board({
         ? gestureRef.current.anchorId
         : (items[0]?.id ?? null)
 
+  const onFocusItem = useCallback((id: string) => {
+    focusedIdRef.current = id
+    setTabStopId(id)
+    if (
+      modalityRef.current === "keyboard" &&
+      !restoringFocusRef.current &&
+      !selectedRef.current.has(id)
+    ) {
+      onSelectedIdsChangeRef.current(new Set([id]))
+      gestureRef.current.anchorId = id
+    }
+  }, [])
+  const onBlurItem = useCallback((e: ReactFocusEvent) => {
+    if (e.relatedTarget) focusedIdRef.current = null
+  }, [])
+
+  // Latched: turning the styles off again would replay every fade at once.
+  const largeBoardRef = useRef(false)
+  if (cull) largeBoardRef.current = true
+
+  // Every card clips its own corners, and Chromium will not merge clipped
+  // content that is far apart: a big board became hundreds of compositor
+  // layers, regrouped on every frame. A painted sheet under all of them makes
+  // the area contiguous, so the board stays one layer. It has to paint
+  // something to count, hence an alpha too low to change any pixel.
+  const sheet = useMemo(() => {
+    const bounds = boardBounds(renderedItems)
+    return bounds ? (
+      <div
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          left: bounds.x - SHEET_MARGIN,
+          top: bounds.y - SHEET_MARGIN,
+          width: bounds.width + SHEET_MARGIN * 2,
+          height: bounds.height + SHEET_MARGIN * 2,
+          backgroundColor: "rgba(0, 0, 0, 0.001)",
+        }}
+      />
+    ) : null
+  }, [renderedItems])
+
+  // Built once per real change, so an unrelated render of the board (or of
+  // its parent) does not walk every item.
+  const itemNodes = useMemo(
+    () =>
+      renderedItems.map((item) => {
+        const { id } = item
+        const leaving = exitingIds.has(id)
+        const resize = liveResize.get(id)
+        const dragging =
+          !leaving && (draggingIds.has(id) || resize !== undefined)
+        const mounted =
+          cull === null || id === editingId || cull.mounted.has(id)
+        return (
+          <BoardItem
+            key={id}
+            item={withLiveResize(item, resize)}
+            selected={!leaving && selectedIds.has(id)}
+            dragging={dragging}
+            armed={dragging && trashArmed}
+            leaving={leaving}
+            animateIn={
+              !leaving &&
+              seenIdsRef.current != null &&
+              !seenIdsRef.current.has(id)
+            }
+            tabStop={id === tabStop}
+            mounted={mounted}
+            visible={
+              cull === null ||
+              id === editingId ||
+              // Just deleted: stays painted until its exit animation ends.
+              !itemIds.has(id) ||
+              cull.visible.has(id)
+            }
+            renderItem={renderItem}
+            getItemLabel={getItemLabel}
+            register={registerItem}
+            onFocusItem={onFocusItem}
+            onBlurItem={onBlurItem}
+          />
+        )
+      }),
+    [
+      cull,
+      draggingIds,
+      editingId,
+      exitingIds,
+      getItemLabel,
+      itemIds,
+      liveResize,
+      onBlurItem,
+      onFocusItem,
+      registerItem,
+      renderItem,
+      renderedItems,
+      selectedIds,
+      tabStop,
+      trashArmed,
+    ]
+  )
+
   // Keep DOM order stable. Stacking uses `style.zIndex` (item.data.z); hit-testing
   // sorts by z independently. Sorting the list here would move nodes on raiseZ and
   // re-fire `.board-item-in` @starting-style (visible blink on first select).
@@ -867,10 +1252,11 @@ export function Board({
       role="group"
       aria-label="Board"
       className={cn(
-        "markx-dot-bg relative h-full w-full cursor-default touch-none overflow-hidden select-none",
+        "relative h-full w-full cursor-default touch-none overflow-hidden bg-canvas select-none",
         className
       )}
       onKeyDown={onKeyDown}
+      onScroll={onScroll}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -908,88 +1294,34 @@ export function Board({
         }
       }}
     >
+      {/* The grid is larger than the view. Clip it here, or it would make the
+          board scrollable and focusing a card would shift the camera. */}
       <div
-        className="absolute top-0 left-0 origin-top-left will-change-transform"
-        suppressHydrationWarning
-        style={
-          {
-            transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`,
-            // Resize handles size themselves to 44 screen px on touch.
-            "--resize-zone": `${Math.max(RESIZE_HANDLE_SIZE, 44 / camera.zoom)}px`,
-          } as CSSProperties
-        }
+        aria-hidden
+        className="pointer-events-none absolute inset-0 overflow-clip"
       >
-        {renderedItems.map((item) => {
-          const live = liveOffsets.get(item.id)
-          const resize = liveResize.get(item.id)
-          const x = resize?.x ?? live?.x ?? item.data.x
-          const y = live?.y ?? item.data.y
-          const isLeaving = exitingIds.has(item.id)
-          const selected = !isLeaving && selectedIds.has(item.id)
-          const dragging =
-            !isLeaving && (liveOffsets.has(item.id) || liveResize.has(item.id))
-          const animateIn =
-            !isLeaving &&
-            seenIdsRef.current != null &&
-            !seenIdsRef.current.has(item.id)
-          return (
-            <div
-              key={item.id}
-              data-board-item={item.id}
-              role="button"
-              tabIndex={isLeaving ? -1 : item.id === tabStop ? 0 : -1}
-              data-leaving={isLeaving ? "" : undefined}
-              aria-label={getItemLabel?.(item)}
-              aria-pressed={selected}
-              onBlur={(e) => {
-                if (e.relatedTarget) focusedIdRef.current = null
-              }}
-              onFocus={() => {
-                focusedIdRef.current = item.id
-                setTabStopId(item.id)
-                if (
-                  modalityRef.current === "keyboard" &&
-                  !restoringFocusRef.current &&
-                  !selectedRef.current.has(item.id)
-                ) {
-                  onSelectedIdsChange(new Set([item.id]))
-                  gestureRef.current.anchorId = item.id
-                }
-              }}
-              className={cn(
-                "absolute origin-top-left rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-black/70",
-                animateIn && "board-item-in",
-                isLeaving && "pointer-events-none"
-              )}
-              style={{
-                transform: `translate(${x}px, ${y}px)`,
-                zIndex: item.data.z,
-              }}
-            >
-              <div
-                className={cn(
-                  !isLeaving &&
-                    "origin-center transition-[opacity,transform] duration-150 ease-[var(--ease-out-strong)] motion-reduce:transition-opacity",
-                  dragging && trashArmed && "scale-90 opacity-50",
-                  isLeaving && "board-item-out"
-                )}
-              >
-                {renderItem(withLiveResize(item, resize), selected, dragging)}
-              </div>
-            </div>
-          )
-        })}
-
-        {marquee ? (
-          <div
-            className="pointer-events-none absolute border border-selection/70 bg-selection/10"
-            style={{
-              transform: `translate(${marquee.x}px, ${marquee.y}px)`,
-              width: marquee.width,
-              height: marquee.height,
-            }}
-          />
-        ) : null}
+        <div
+          ref={gridRef}
+          className="markx-dot-grid"
+          suppressHydrationWarning
+          style={{ transform: gridTransform(initialCamera) }}
+        />
+      </div>
+      <div
+        ref={layerRef}
+        className={cn(
+          "absolute top-0 left-0 origin-top-left",
+          largeBoardRef.current && "board-large"
+        )}
+        suppressHydrationWarning
+        style={{ transform: cameraTransform(initialCamera) }}
+      >
+        {sheet}
+        {itemNodes}
+        <div
+          ref={marqueeElRef}
+          className="pointer-events-none absolute hidden border border-selection/70 bg-selection/10"
+        />
       </div>
 
       {isMobile ? (

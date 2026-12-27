@@ -55,6 +55,18 @@ bunx playwright install chromium webkit  # once
 bun run test:e2e
 ```
 
+For changes to how the canvas draws or moves, compare its frame cost before and
+after. Keep the preview running in one terminal and run the benchmark in
+another:
+
+```bash
+bun run build && bun run preview --port 4173
+```
+
+```bash
+node scripts/bench/canvas.mjs --url http://localhost:4173 --sizes 100,1000
+```
+
 ## Find your way around
 
 | Path | What |

@@ -187,6 +187,23 @@
     background-size: 20px 20px;
   }
 
+  /* The board's dots. The board moves and scales this element with its camera
+   * (see `gridPlacement`), so panning never repaints it. Dots sit on tile
+   * corners, which keeps them in place when every other one is dropped. The
+   * size covers the viewport at the smallest scale (0.7) plus one tile. */
+  .markx-dot-grid {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(143% + 40px);
+    height: calc(143% + 40px);
+    transform-origin: top left;
+    /* SVG, not a gradient: a 1px gradient dot nearly vanishes when scaled. */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.15' fill='%23000a14' fill-opacity='.12'/%3E%3C/svg%3E");
+    background-size: 20px 20px;
+    background-position: -10px -10px;
+  }
+
   /* Note editing toolbar: fade + scale-up entrance (enter-only via
    * @starting-style). Animates `scale`/`opacity` only — independent of the
    * `-translate-x-1/2` centering (which uses `transform`), so no conflict. */
@@ -231,6 +248,16 @@
     .image-preview-in {
       opacity: 0;
     }
+  }
+
+  /* Large boards mount cards as they come into view. A running fade gives
+   * each image its own compositor layer, and dozens at once cost more than
+   * drawing the cards, so there previews just appear. */
+  .board-large .animate-in {
+    animation: none;
+  }
+  .board-large .image-preview-in {
+    transition: none;
   }
 
   .workspace-empty-state {

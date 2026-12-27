@@ -51,7 +51,7 @@ Changes to gestures, layout, or keyboard behavior should also pass the browser
 tests. They run in guest mode and need no setup:
 
 ```bash
-npx playwright install chromium webkit  # once
+bunx playwright install chromium webkit  # once
 bun run test:e2e
 ```
 
@@ -61,7 +61,7 @@ bun run test:e2e
 | --- | --- |
 | `src/routes` | Pages |
 | `src/components/markx` | Board, cards, dialogs |
-| `src/components/ui` | shadcn/ui components; add one with `npx shadcn@latest add <name>` |
+| `src/components/ui` | shadcn/ui components; add one with `bunx shadcn@latest add <name>` |
 | `src/lib/markx` | Board state, geometry, undo, storage, and sync |
 | `src/lib/server` | Server functions, sharing, and images |
 | `src/lib/server/mcp` | MCP server |

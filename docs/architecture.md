@@ -54,8 +54,10 @@ builds, so a preview never touches production data:
 | MCP grants | KV `markx-oauth-kv` | KV `markx-preview-oauth-kv` |
 
 - All previews share one database. If your branch adds a migration, run its SQL
-  on the Neon branch `preview` before testing, and on `production` before
-  merging.
+  on the Neon branch `preview` before testing. On `production`, order it so the
+  running version keeps working, because merging deploys at once: run additive
+  SQL (new tables, columns, indexes) just before merging, and SQL that removes
+  or renames something only after the new version is live.
 - Sign in to a preview with any email; accounts there are separate.
 - Never give a variable in `env.preview` the name of a Worker secret. A deploy
   takes its secrets from the latest uploaded version, which may be a preview, so

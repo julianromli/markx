@@ -43,7 +43,7 @@ executed.
   in `src/styles.css`. If executed in parallel by separate agents, expect a
   trivial text conflict in that one block — resolve by keeping all three
   additions.
-- **004–008** also add utilities to that same block. Execute them sequentially
+- **004–006** and **008** also add utilities to that same block. Execute them sequentially
   or resolve additive text conflicts carefully.
 - **005** should precede **006** because both retain transient board/workspace
   state, but they do not share implementation files.

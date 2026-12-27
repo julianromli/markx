@@ -83,7 +83,7 @@ export type BoardOp = Infer<typeof boardOp>
 /** Apply a patch. Note styling sent for a bookmark is dropped. */
 export function patchItem<T extends ClientItem>(item: T, patch: ItemPatch): T {
   const { content, color, font, fontSize, ...shared } = patch
-  const changes = item.kind === "note" ? patch : shared
+  const changes: Record<string, unknown> = item.kind === "note" ? patch : shared
   const defined = Object.entries(changes).filter(
     ([, value]) => value !== undefined
   )

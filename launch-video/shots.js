@@ -399,12 +399,12 @@ const SCENES = [
         ),
       },
       {
-        t: 28,
+        t: 28.5,
         name: "Ikonnya hilang, jadi logo",
         html: canvas(`<div class="center">${logo(190)}</div>`),
       },
       {
-        t: 28.5,
+        t: 29,
         name: "Nama keluar dari logo",
         html: canvas(`<div class="center">${lockup}</div>`),
       },

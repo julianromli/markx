@@ -5,10 +5,11 @@
     <title>MarkX launch video</title>
     <meta
       name="claude:search"
-      content="Player for the markx launch video, a 32 second motion graphic, as still pictures. Drag the time slider, step through 28 shots in 7 scenes, play them in time with an optional beat, and copy the current moment to write a note. A large 16:9 picture on a white or dark page, with a grid of every shot below. Also called an animatic or storyboard player."
+      content="Player for the markx launch video, a 32 second motion graphic, as moving pictures without sound. Drag the time slider, step through 28 shots in 7 scenes, play them in time with an optional beat, and copy the current moment to write a note. A large 16:9 picture on a white or dark page, with a grid of every shot below. Also called an animatic or storyboard player."
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="stylesheet" href="shots.css" />
+    <link rel="stylesheet" href="film.css" />
     <style>
       :root {
         color-scheme: light dark;
@@ -88,7 +89,7 @@
         outline-offset: 2px;
       }
       #play,
-      #beat[aria-pressed="true"] {
+      [aria-pressed="true"] {
         background: var(--fg);
         color: var(--bg);
       }
@@ -223,7 +224,7 @@
       <div class="player">
         <div class="top">
           <h1>MarkX launch video</h1>
-          <p>Gambar diam, 32 detik. Gerakan dan suara belum dipasang.</p>
+          <p>Versi bergerak, 32 detik. Suara belum dipasang.</p>
         </div>
         <div class="frame" id="stage"></div>
         <div class="bar">
@@ -232,7 +233,7 @@
             id="seek"
             min="0"
             max="32"
-            step="0.1"
+            step="0.01"
             value="0"
             aria-label="Waktu video"
           />
@@ -243,6 +244,7 @@
           <button id="play" aria-label="Putar"></button>
           <button id="next" aria-label="Gambar berikutnya"></button>
           <span id="time"></span>
+          <button id="slow" class="text" aria-pressed="false">0,5×</button>
           <button id="beat" class="text" aria-pressed="false"></button>
           <button id="copy" class="text"></button>
         </div>
@@ -253,11 +255,12 @@
         </dl>
       </div>
 
-      <h2>Semua gambar</h2>
+      <h2>Gambar acuan</h2>
       <div id="all"></div>
     </main>
     <script src="icons.js"></script>
     <script src="shots.js"></script>
+    <script src="film.js"></script>
     <script src="player.js"></script>
   </body>
 </html>

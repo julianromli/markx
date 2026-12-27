@@ -1,4 +1,4 @@
-// Review player for shots.js. `seek(t)` is the only way time changes, so a
+// Review player for film.js; shots.js holds the reference stills. `seek(t)` is the only way time changes, so a
 // recorder can step through the video frame by frame with window.seek.
 {
   const $ = (id) => document.getElementById(id)
@@ -34,9 +34,10 @@
   ).join("")
   document.querySelectorAll(".frame").forEach(frame)
 
-  // All shots stay in the stage and only one shows: no image reload on seek.
-  $("stage").innerHTML = SHOTS.map(shotHtml).join("")
-  const stageShots = [...$("stage").children]
+  $("stage").innerHTML =
+    `<div class="shot film" style="transform:scale(var(--s,1))"></div>`
+  FILM.mount($("stage").firstChild)
+  FILM.fit()
   const sceneButtons = [...$("scenes").children]
   const thumbs = [...$("all").querySelectorAll("button")]
 
@@ -49,13 +50,11 @@
     time = Math.min(DURATION, Math.max(0, t))
     $("seek").value = time
     $("time").textContent = `${clock(time)} / 0:32`
+    FILM.render(time)
     const index = shotAt(time)
     if (index === current) return
     current = index
     const shot = SHOTS[index]
-    stageShots.forEach(
-      (el, i) => (el.style.visibility = i === index ? "visible" : "hidden")
-    )
     sceneButtons.forEach((el, i) =>
       el.setAttribute("aria-current", i === shot.s)
     )
@@ -84,6 +83,7 @@
   }
 
   let playing = false
+  let rate = 1
   let startedAt = 0
   function setPlaying(on) {
     playing = on
@@ -91,18 +91,18 @@
     $("play").setAttribute("aria-label", on ? "Jeda" : "Putar")
     if (!on) return
     if (time >= DURATION) seek(0)
-    startedAt = performance.now() - time * 1000
+    startedAt = performance.now() - (time * 1000) / rate
     nextBeat = Math.ceil(time / BEAT - 1e-6)
     requestAnimationFrame(step)
   }
   function step(now) {
     if (!playing) return
-    const t = Math.max(time, (now - startedAt) / 1000)
+    const t = Math.max(time, ((now - startedAt) / 1000) * rate)
     seek(t)
     while (nextBeat * BEAT <= time + 0.1 && nextBeat * BEAT < DURATION) {
       if (beatOn)
         tick(
-          audio.currentTime + Math.max(0, nextBeat * BEAT - time),
+          audio.currentTime + Math.max(0, (nextBeat * BEAT - time) / rate),
           nextBeat % 4 === 0
         )
       nextBeat++
@@ -138,6 +138,11 @@
     jump(Number(b.dataset.t))
     $("stage").scrollIntoView({ block: "center" })
   }
+  $("slow").onclick = () => {
+    rate = rate === 1 ? 0.5 : 1
+    $("slow").setAttribute("aria-pressed", rate !== 1)
+    if (playing) startedAt = performance.now() - (time * 1000) / rate
+  }
   $("beat").onclick = () => {
     beatOn = !beatOn
     $("beat").setAttribute("aria-pressed", beatOn)
@@ -170,4 +175,8 @@
 
   setPlaying(false)
   seek(0)
+  document.fonts.ready.then(() => {
+    FILM.fit()
+    seek(time)
+  })
 }

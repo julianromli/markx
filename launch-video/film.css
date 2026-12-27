@@ -1,0 +1,244 @@
+/* Actors of the moving video. Shared looks (card, note, picker) are in
+ * shots.css; film.js sets position, size and colour. */
+.a {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.film .label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 20px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform-origin: 0 50%;
+}
+.film .label.mid {
+  font-size: 21px;
+  transform-origin: 50% 50%;
+}
+.film .label.soft {
+  color: var(--ink-muted);
+  font-size: 18px;
+  font-weight: 400;
+}
+.film .label.mid.soft {
+  font-size: 20px;
+}
+.film .soft {
+  letter-spacing: -0.01em;
+}
+.crowd {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: #3a3a3a;
+  color: #a6a6a6;
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.crowd i {
+  flex: none;
+  height: 16px;
+  border-radius: 5px;
+}
+.crowd b {
+  font-weight: 500;
+}
+.key {
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+  font-size: 36px;
+  font-weight: 600;
+}
+.win {
+  overflow: hidden;
+}
+.win .picker {
+  position: absolute;
+  left: 0;
+  top: 74px;
+  width: 480px;
+}
+.win hr {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 73px;
+  height: 1px;
+  border: 0;
+  background: #e5e5e5;
+}
+.gem {
+  overflow: hidden;
+  border: 0 solid #fff;
+}
+.gem img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gem span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* Words */
+.words {
+  position: absolute;
+  left: 0;
+  top: 262px;
+  width: 640px;
+  text-align: center;
+  font-size: 48px;
+  line-height: 56px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+.words span {
+  display: inline-block;
+  /* Keeps slow moves from snapping to whole pixels. */
+  will-change: transform;
+}
+.words.light {
+  top: 152px;
+  color: #fff;
+}
+.words.saved-text {
+  top: 184px;
+  font-size: 28px;
+  line-height: 36px;
+}
+.words.main {
+  top: 184px;
+  font-size: 62px;
+  line-height: 66px;
+  letter-spacing: -0.03em;
+}
+.words.main + .words.main {
+  top: 250px;
+}
+.words.apps {
+  top: 216px;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.words.url-line {
+  top: 231px;
+  color: var(--ink-muted);
+  font-size: 34px;
+  line-height: 44px;
+  font-weight: 500;
+}
+.film [data-a="tidy"] {
+  top: 231px;
+}
+
+/* Board */
+.screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 640px;
+  height: 360px;
+  overflow: hidden;
+}
+.ground.flat {
+  background: var(--canvas);
+}
+.ground.dots {
+  background: radial-gradient(
+    circle,
+    rgb(0 10 20 / 0.1) 5%,
+    transparent 7.5%
+  );
+}
+.world,
+.rim {
+  position: absolute;
+  inset: 0;
+}
+.world {
+  transform-origin: 0 0;
+}
+.world .plans b {
+  font-size: 26px;
+}
+.world .note {
+  padding: 20px;
+  font-size: 26.8px;
+}
+.film .note {
+  border-radius: 9px;
+}
+.film .note:not(.world .note) {
+  padding: 10px;
+  font-size: 18px;
+}
+
+/* AI */
+.pill {
+  overflow: hidden;
+  background: #fff;
+  white-space: nowrap;
+}
+.pill span {
+  position: absolute;
+  top: 50%;
+  left: 28px;
+  translate: 0 -50%;
+}
+.pill .hint {
+  color: var(--ink-muted);
+  font-size: 22px;
+  font-weight: 400;
+}
+.pill .typed {
+  font-size: 25px;
+}
+.send {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+/* Logo */
+.tile {
+  background: #262626;
+}
+.tool {
+  display: grid;
+  place-items: center;
+}
+.mask {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 420px;
+  height: 160px;
+  overflow: hidden;
+}
+.wordmark {
+  position: absolute;
+  top: 20px;
+  font-size: 112px;
+  line-height: 120px;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+.wordmark span {
+  display: inline-block;
+}

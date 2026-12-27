@@ -14,6 +14,7 @@ import {
   parseShareToken,
   renameItem,
   requireItem,
+  resolveFolderId,
   searchItems,
 } from "./board-ops"
 import { ToolError } from "./tool-error"
@@ -81,6 +82,25 @@ describe("addBookmark", () => {
     ).toThrow(ToolError)
     expect(() =>
       addBookmark(state, { folderId, url: "javascript:alert(1)" })
+    ).toThrow(ToolError)
+  })
+})
+
+describe("resolveFolderId", () => {
+  it("uses the folder argument in the user's own workspace", () => {
+    const { state } = withFolder()
+    expect(resolveFolderId(state, {})).toBeNull()
+    expect(resolveFolderId(state, { folder_id: "f" })).toBe("f")
+  })
+
+  it("always uses the board's folder on a shared board", () => {
+    const { state, folderId } = withFolder()
+    expect(resolveFolderId(state, { board_id: "b" })).toBe(folderId)
+    expect(() =>
+      resolveFolderId(state, { board_id: "b", folder_id: "other" })
+    ).toThrow(ToolError)
+    expect(() =>
+      resolveFolderId(createEmptyState(), { board_id: "b" })
     ).toThrow(ToolError)
   })
 })

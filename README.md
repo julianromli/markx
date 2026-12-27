@@ -58,13 +58,34 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 - **Domains.** `wrangler.jsonc` lists every custom domain of the Worker,
   because a deploy detaches the ones it does not list. The consent page stays on
   `markx.app`, where the session cookie is.
-- **Storage.** Grants and tokens live in the `OAUTH_KV` namespace, which
-  production and branch previews share. Tokens only work on the host that
-  issued them.
+- **Storage.** Grants and tokens live in the `OAUTH_KV` namespace. Tokens only
+  work on the host that issued them.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
+
+## Branch previews
+
+Workers Builds deploys `main` to production and uploads every other branch as a
+preview. `vite.config.ts` selects `env.preview` from `wrangler.jsonc` for those
+builds, so a preview never touches production data:
+
+| | Production | Preview |
+| --- | --- | --- |
+| Database and sign-in | Neon branch `production` | Neon branch `preview` (starts empty) |
+| Images | R2 `markx` | R2 `markx-preview` |
+| MCP grants | KV `markx-oauth-kv` | KV `markx-preview-oauth-kv` |
+| Billing | on | off |
+
+- All previews share one database. If your branch adds a migration, run its SQL
+  on the Neon branch `preview` before testing, and on `production` before
+  merging.
+- Sign in to a preview with any email; accounts there are separate.
+- Never give a variable in `env.preview` the name of a Worker secret. A deploy
+  takes its secrets from the latest uploaded version, which may be a preview, so
+  that would delete the secret from production.
+- Bindings are not inherited: add a new one to both places in `wrangler.jsonc`.
 
 ## Adding shadcn components
 

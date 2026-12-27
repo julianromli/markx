@@ -1,4 +1,12 @@
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import {
+  and,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm"
 import type { SQL } from "drizzle-orm"
 import { customAlphabet } from "nanoid"
 
@@ -83,6 +91,19 @@ export async function withFreshShareToken(
     }
   }
 }
+
+/**
+ * A shared board goes by its folder's current name, so a rename shows up for
+ * everyone at once. `sharedBoards.title` is the name at the time of sharing,
+ * kept for a board whose folder is gone.
+ */
+const currentTitle = sql<string>`coalesce((
+  select folder->>'name'
+  from ${workspaces}, jsonb_array_elements(${workspaces.state}->'folders') folder
+  where ${workspaces.userId} = ${sharedBoards.ownerUserId}
+    and folder->>'id' = ${sharedBoards.folderId}
+  limit 1
+), ${sharedBoards.title})`
 
 export function extractSlice(state: MarkxState, folderId: string): MarkxState {
   return {
@@ -306,7 +327,7 @@ export async function loadSharedBoardSnapshotForCaller(
 
   return {
     boardId: board.id,
-    title: board.title,
+    title: slice.slice.folders.at(0)?.name ?? board.title,
     state: slice.slice,
     version: board.version,
     updatedAt: slice.updatedAt,
@@ -346,7 +367,7 @@ export async function loadSharedBoardByIdForCaller(
 
   return {
     boardId: board.id,
-    title: board.title,
+    title: slice.slice.folders.at(0)?.name ?? board.title,
     state: slice.slice,
     version: board.version,
     updatedAt: slice.updatedAt,
@@ -654,7 +675,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
     const nextZ = state.zCounter + 1
     const newFolder = {
       id: newFolderId,
-      name: loaded.board.title || sourceFolder?.name || "Shared board",
+      name: sourceFolder?.name ?? loaded.board.title,
       x: 0,
       y: 0,
       z: nextZ,
@@ -836,7 +857,7 @@ export async function getSharedBoardAccessForUser(
   return withDb(async ({ db }) => {
     if (!(await requireBoardOwner(db, userId, boardId))) return null
     const boardRows = await db
-      .select()
+      .select({ ...getTableColumns(sharedBoards), title: currentTitle })
       .from(sharedBoards)
       .where(eq(sharedBoards.id, boardId))
       .limit(1)
@@ -888,7 +909,7 @@ export async function listSharedWithMeForUser(
     const rows = await db
       .select({
         boardId: sharedBoardMembers.boardId,
-        title: sharedBoards.title,
+        title: currentTitle,
         ownerEmail: sharedBoards.ownerEmail,
         role: sharedBoardMembers.role,
         updatedAt: sharedBoards.updatedAt,
@@ -1018,7 +1039,7 @@ export async function listMySharedBoardsForUser(
       .select({
         boardId: sharedBoards.id,
         folderId: sharedBoards.folderId,
-        title: sharedBoards.title,
+        title: currentTitle,
       })
       .from(sharedBoards)
       .where(eq(sharedBoards.ownerUserId, userId))

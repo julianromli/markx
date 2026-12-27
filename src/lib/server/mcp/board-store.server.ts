@@ -66,9 +66,11 @@ async function requireBoardAccess(
   return board
 }
 
-export async function loadBoard(
-  target: BoardTarget
-): Promise<{ state: MarkxState }> {
+export async function loadBoard(target: BoardTarget): Promise<{
+  state: MarkxState
+  /** Who the board, its items, and its image files belong to. */
+  ownerUserId: string
+}> {
   return withDb(async ({ db }) => {
     const board = target.boardId
       ? await requireBoardAccess(db, target.userId, target.boardId)
@@ -82,21 +84,27 @@ export async function loadBoard(
         .limit(1)
     ).at(0)
     const state = row ? parseWorkspaceState(row.state) : createEmptyState()
-    return { state: board ? extractSlice(state, board.folderId) : state }
+    return {
+      ownerUserId,
+      state: board ? extractSlice(state, board.folderId) : state,
+    }
   })
 }
 
 function assertRoomToGrow(
   entitlements: UserEntitlements,
   before: MarkxState,
-  after: MarkxState
+  after: MarkxState,
+  ownWorkspace: boolean
 ): void {
   // Someone over the cap (an expired Pro plan) can still edit and clean up.
   if (countMarkxEntities(after) <= countMarkxEntities(before)) return
   const limit = assertWorkspaceEntityLimit(entitlements, after)
   if (limit.ok) return
   throw new ToolError(
-    `Nothing was saved: the free plan is limited to ${limit.limit} items and this would make ${limit.count}. Remove items or upgrade to Pro (see get_account).`
+    ownWorkspace
+      ? `Nothing was saved: the free plan is limited to ${limit.limit} items and this would make ${limit.count}. Remove items or upgrade to Pro (see get_account).`
+      : "Nothing was saved: this would exceed the board owner's plan limit. Remove enough items from the board, or ask the owner to make room or upgrade."
   )
 }
 
@@ -163,7 +171,12 @@ export async function mutateBoard<T>(
       const after = board
         ? applySliceToOwner(before, board.folderId, state)
         : state
-      assertRoomToGrow(entitlements, before, after)
+      assertRoomToGrow(
+        entitlements,
+        before,
+        after,
+        ownerUserId === target.userId
+      )
 
       await tx
         .update(workspaces)

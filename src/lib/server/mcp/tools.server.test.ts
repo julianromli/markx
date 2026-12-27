@@ -7,7 +7,7 @@ import type { Mutation } from "./board-store.server"
 import { createMarkxMcpServer } from "./tools.server"
 
 let state: MarkxState
-const loadBoard = vi.fn(async () => ({ state }))
+const loadBoard = vi.fn(async () => ({ state, ownerUserId: "u1" }))
 
 vi.mock("./board-store.server", () => ({
   loadBoard: () => loadBoard(),
@@ -19,6 +19,13 @@ vi.mock("./board-store.server", () => ({
     state = mutation.state
     return mutation.result
   },
+}))
+
+const uploadImageAssetForUser = vi.fn(async () => ({ ok: true }))
+vi.mock("@/lib/server/assets.server", () => ({
+  fetchImageAssetForUser: vi.fn(),
+  uploadImageAssetForUser: (...args: unknown[]) =>
+    uploadImageAssetForUser(...(args as [])),
 }))
 
 const deleteSharedBoardForUser = vi.fn(async () => ({ ok: true }))
@@ -141,6 +148,25 @@ describe("markx MCP server", () => {
       arguments: { ids: [note.id, note.id], folder_id: "f" },
     })
     expect(JSON.parse(text(moved))).toMatchObject({ moved: 1 })
+  })
+
+  it("stores an editor's image under the board owner", async () => {
+    state.folders = [{ id: "shared", name: "Shared", x: 0, y: 0, z: 1 }]
+    loadBoard.mockResolvedValueOnce({ state, ownerUserId: "owner" })
+    const client = await connect(true)
+    const added = await client.callTool({
+      name: "add_image",
+      arguments: {
+        board_id: "board",
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+      },
+    })
+    expect(added.isError).toBeFalsy()
+    expect(uploadImageAssetForUser).toHaveBeenCalledWith(
+      "owner",
+      expect.objectContaining({ pending: true })
+    )
+    expect(state.images[0].folderId).toBe("shared")
   })
 
   it("hides internal errors from the client", async () => {

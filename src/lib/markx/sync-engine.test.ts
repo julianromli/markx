@@ -217,24 +217,32 @@ describe("SyncEngine optimistic sync", () => {
   })
 
   it("adopts a newer cloud version on its own only without unsaved edits", async () => {
-    const newer = () => {
-      const setup = createDependencies()
-      setup.dependencies.workspace.getVersion = vi.fn(async () => 7)
-      return setup.dependencies
-    }
-
-    const clean = newer()
+    const clean = createDependencies().dependencies
     const cleanEngine = await SyncEngine.createFromCache("user-1", clean)
-    await cleanEngine.adoptNewerCloudIfClean()
-    expect(clean.workspace.load).toHaveBeenCalledTimes(1)
+    expect(await cleanEngine.adoptNewerCloudIfClean()).toBe(true)
+    expect(cleanEngine.getLoadedState()?.folders[0]?.id).toBe("cloud")
     cleanEngine.destroy()
 
-    const edited = newer()
+    const edited = createDependencies().dependencies
     const editedEngine = await SyncEngine.createFromCache("user-1", edited)
     editedEngine.onStateChange(stateWithFolder("mine"))
-    await editedEngine.adoptNewerCloudIfClean()
+    expect(await editedEngine.adoptNewerCloudIfClean()).toBe(false)
     expect(edited.workspace.load).not.toHaveBeenCalled()
     editedEngine.destroy()
+  })
+
+  it("keeps an edit made while the newer cloud version is loading", async () => {
+    const { dependencies } = createDependencies()
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    const load = dependencies.workspace.load
+    dependencies.workspace.load = vi.fn(async () => {
+      engine.onStateChange(stateWithFolder("mine"))
+      return load()
+    })
+
+    expect(await engine.adoptNewerCloudIfClean()).toBe(false)
+    expect(engine.getLoadedState()?.folders[0]?.id).toBe("mine")
+    engine.destroy()
   })
 
   it("probes version on the poll interval without full load when unchanged", async () => {

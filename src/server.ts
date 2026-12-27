@@ -109,9 +109,8 @@ export default {
     // (env) are accessed inside server functions via `cloudflare:workers`,
     // and `ctx` is used here only for `waitUntil` on the scheduled path.
     const response = await handler.fetch(request)
-    return new URL(request.url).pathname === MCP_AUTHORIZE_PATH
-      ? forbidFraming(response)
-      : response
+    const path = new URL(request.url).pathname.replace(/\/+$/, "")
+    return path === MCP_AUTHORIZE_PATH ? forbidFraming(response) : response
   },
 
   async scheduled(

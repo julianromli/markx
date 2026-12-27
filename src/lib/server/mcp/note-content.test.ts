@@ -57,4 +57,10 @@ describe("noteHtmlToText", () => {
       noteHtmlToText("<h1>A &amp; B</h1><ul><li>x</li></ul><p>&amp;lt;</p>")
     ).toBe("A & B\n- x\n&lt;")
   })
+
+  it("separates nested list items", () => {
+    expect(noteHtmlToText(markdownToNoteHtml("- one\n  - nested\n- two"))).toBe(
+      "- one\n- nested\n- two"
+    )
+  })
 })

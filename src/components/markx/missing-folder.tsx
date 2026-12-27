@@ -14,29 +14,53 @@ import { useMarkxStore } from "@/lib/markx/store"
 export function MissingFolder() {
   const navigate = useNavigate()
   const engine = useMarkxStore().getSyncEngine()
-  const [checking, setChecking] = useState(engine != null)
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<"checking" | "missing" | "unknown">(
+    "checking"
+  )
 
   useEffect(() => {
     if (!engine) return
     let cancelled = false
-    void engine.adoptNewerCloudIfClean().finally(() => {
-      if (!cancelled) setChecking(false)
-    })
+    setResult("checking")
+    engine
+      .adoptNewerCloudIfClean()
+      .catch(() => false)
+      .then((checked) => {
+        if (!cancelled) setResult(checked ? "missing" : "unknown")
+      })
     return () => {
       cancelled = true
     }
-  }, [engine])
+  }, [engine, attempt])
+
+  // Guests have no cloud copy to check.
+  const status = engine ? result : "missing"
 
   return (
     <div className="markx-dot-bg flex h-svh items-center justify-center">
-      {checking ? (
+      {status === "checking" ? (
         <Spinner />
       ) : (
         <div className="space-y-3 text-center">
-          <p className="text-sm text-black/60">Folder not found</p>
-          <Button onClick={() => void navigate({ to: "/" })}>
-            Back to markx
-          </Button>
+          <p className="text-sm text-black/60">
+            {status === "missing"
+              ? "Folder not found"
+              : "Could not check for this folder"}
+          </p>
+          <div className="flex justify-center gap-2">
+            {status === "unknown" ? (
+              <Button
+                variant="outline"
+                onClick={() => setAttempt((count) => count + 1)}
+              >
+                Try again
+              </Button>
+            ) : null}
+            <Button onClick={() => void navigate({ to: "/" })}>
+              Back to markx
+            </Button>
+          </div>
         </div>
       )}
     </div>

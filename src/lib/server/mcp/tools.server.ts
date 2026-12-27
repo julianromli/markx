@@ -44,11 +44,7 @@ import {
   searchItems,
   toLocation,
 } from "@/lib/server/mcp/board-ops"
-import {
-  discardImageAsset,
-  loadBoard,
-  mutateBoard,
-} from "@/lib/server/mcp/board-store.server"
+import { loadBoard, mutateBoard } from "@/lib/server/mcp/board-store.server"
 import {
   loadImageFromBase64,
   loadImageFromUrl,
@@ -71,7 +67,6 @@ import {
 import {
   BillingError,
   getEntitlementsForUser,
-  refreshSubscriptionFromMayar,
   startProCheckout,
   validateProCouponCode,
 } from "@/lib/server/subscription.server"
@@ -251,12 +246,11 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
     {
       title: "Get account",
       description:
-        "The signed-in markx account: plan, item usage and limit, and what this connection may do. Set refresh to re-check a payment the user just made.",
-      inputSchema: z.object({ refresh: z.boolean().optional() }),
+        "The signed-in markx account: plan, item usage and limit, and what this connection may do.",
+      inputSchema: z.object({}),
       annotations: { ...READ, openWorldHint: true },
     },
-    guarded("get_account", async ({ refresh }: { refresh?: boolean }) => {
-      if (refresh) await refreshSubscriptionFromMayar(user.id)
+    guarded("get_account", async () => {
       const { state } = await loadBoard({ userId: user.id })
       const plan = await getEntitlementsForUser(user.id, state)
       return json({
@@ -506,6 +500,24 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
       )
     )
   )
+}
+
+/**
+ * Drop the links and editors of deleted folders. The web app leaves them so
+ * Undo can bring the board back; there is no undo here. The folders are
+ * already gone, so a failure is logged rather than reported as a failed delete.
+ */
+async function unshareDeleted(caller: McpCaller, ids: string[]): Promise<void> {
+  try {
+    const boards = await listMySharedBoardsForUser(caller.user.id)
+    for (const board of boards) {
+      if (ids.includes(board.folderId)) {
+        await deleteSharedBoardForUser(caller.user.id, board.boardId)
+      }
+    }
+  } catch (error) {
+    console.error("[markx mcp] unshare after delete failed", error)
+  }
 }
 
 function registerItemTools(server: McpServer, caller: McpCaller): void {
@@ -773,30 +785,27 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
         imageId,
         mime: source.mime,
         bytes: source.bytes,
+        pending: true,
       })
       if (!stored.ok) throw new ToolError("Could not store the image.")
-      try {
-        return json(
-          await mutateBoard(own, (state) => {
-            const added = addImage(state, {
-              folderId: folder,
-              imageId,
-              mime: source.mime,
-              naturalWidth: source.width,
-              naturalHeight: source.height,
-              x: args.x,
-              y: args.y,
-            })
-            return {
-              state: added.state,
-              result: show(added.state, added.image.id, origin),
-            }
+      return json(
+        await mutateBoard(own, (state) => {
+          const added = addImage(state, {
+            folderId: folder,
+            imageId,
+            mime: source.mime,
+            naturalWidth: source.width,
+            naturalHeight: source.height,
+            x: args.x,
+            y: args.y,
           })
-        )
-      } catch (error) {
-        await discardImageAsset(user.id, imageId)
-        throw error
-      }
+          return {
+            state: added.state,
+            result: show(added.state, added.image.id, origin),
+            addedImageIds: [imageId],
+          }
+        })
+      )
     })
   )
 
@@ -817,14 +826,15 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
       json(
         await mutateBoard(own, (state) => {
           if (args.folder_id != null) requireFolder(state, args.folder_id)
-          for (const itemId of args.ids) requireItem(state, itemId)
-          const moved = moveItems(state, args.ids, toLocation(args.folder_id))
+          const ids = [...new Set(args.ids)]
+          for (const itemId of ids) requireItem(state, itemId)
+          const moved = moveItems(state, ids, toLocation(args.folder_id))
           return {
             state: moved.state,
             result: {
               moved: moved.moved,
               not_allowed_there: moved.skipped,
-              already_there: args.ids.length - moved.moved - moved.skipped,
+              already_there: ids.length - moved.moved - moved.skipped,
             },
           }
         })
@@ -907,38 +917,38 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
       inputSchema: deleteSchema,
       annotations: DESTROY,
     },
-    guarded("delete_items", async (args: z.output<typeof deleteSchema>) =>
-      json(
-        await mutateBoard(
-          { userId: user.id, boardId: args.board_id },
-          (state) => {
-            const kinds = new Set<ItemKind>()
-            for (const itemId of args.ids) {
-              const item = requireItem(state, itemId)
-              kinds.add(item.kind)
-              if (item.kind !== "folder") continue
-              const contents = folderContents(state, itemId)
-              if (!args.delete_folder_contents && hasContents(contents)) {
-                throw new ToolError(
-                  `Nothing was deleted: folder "${item.data.name}" contains ${describeContentsSentence(contents)}. Confirm with the user, then pass delete_folder_contents: true.`
-                )
-              }
-            }
-            if (args.board_id && kinds.has("folder")) {
+    guarded("delete_items", async (args: z.output<typeof deleteSchema>) => {
+      const result = await mutateBoard(
+        { userId: user.id, boardId: args.board_id },
+        (state) => {
+          const kinds = new Set<ItemKind>()
+          for (const itemId of args.ids) {
+            const item = requireItem(state, itemId)
+            kinds.add(item.kind)
+            if (item.kind !== "folder") continue
+            const contents = folderContents(state, itemId)
+            if (!args.delete_folder_contents && hasContents(contents)) {
               throw new ToolError(
-                "Only the owner can delete a shared board's folder."
+                `Nothing was deleted: folder "${item.data.name}" contains ${describeContentsSentence(contents)}. Confirm with the user, then pass delete_folder_contents: true.`
               )
             }
-            const removed = deleteItems(state, args.ids)
-            return {
-              state: removed.state,
-              result: { deleted: removed.counts },
-              removedImageIds: removed.removedImageIds,
-            }
           }
-        )
+          if (args.board_id && kinds.has("folder")) {
+            throw new ToolError(
+              "Only the owner can delete a shared board's folder."
+            )
+          }
+          const removed = deleteItems(state, args.ids)
+          return {
+            state: removed.state,
+            result: { deleted: removed.counts },
+            removedImageIds: removed.removedImageIds,
+          }
+        }
       )
-    )
+      if (result.deleted.folders > 0) await unshareDeleted(caller, args.ids)
+      return json(result)
+    })
   )
 }
 
@@ -967,6 +977,7 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
       const created = await createSharedBoardForUser(user.id, user.email, {
         folderId: folder.id,
         title: folder.name,
+        allowEdit: args.allow_edit,
       })
       if (!created.ok) {
         throw new ToolError(
@@ -974,9 +985,6 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
             ? "That folder is already shared. Use get_folder_sharing or update_folder_sharing."
             : "Could not share that folder."
         )
-      }
-      if (args.allow_edit) {
-        await updateLinkTogglesForUser(user.id, created.boardId, true, true)
       }
       return json(await describeSharing(caller, created.boardId))
     })
@@ -1178,7 +1186,7 @@ function registerBillingTools(server: McpServer, caller: McpCaller): void {
     {
       title: "Start Pro checkout",
       description:
-        "Create a QRIS invoice for one 30-day period of markx Pro. Nothing is charged until the user scans the code and pays. A new invoice replaces the previous one, so do not call this again while the user is paying. Afterwards call get_account with refresh.",
+        "Create a QRIS invoice for one 30-day period of markx Pro. Nothing is charged until the user scans the code and pays. A new invoice replaces the previous one, so do not call this again while the user is paying. Afterwards call get_account; it re-checks the payment at most once a minute.",
       inputSchema: checkoutSchema,
       annotations: { ...ADD, openWorldHint: true },
     },

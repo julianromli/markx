@@ -7,7 +7,10 @@ import { countMarkxEntities } from "@/lib/markx/entity-count"
 import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
 import { createEmptyState } from "@/lib/markx/seed"
 import type { MarkxState } from "@/lib/markx/types"
-import { softDeleteAssetRows } from "@/lib/server/assets.server"
+import {
+  activateAssetRows,
+  softDeleteAssetRows,
+} from "@/lib/server/assets.server"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 import {
   applySliceToOwner,
@@ -33,6 +36,8 @@ export type Mutation<T> = {
   state: MarkxState
   result: T
   removedImageIds?: string[]
+  /** Assets stored as pending that this change puts on the board. */
+  addedImageIds?: string[]
 }
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0]
@@ -44,18 +49,21 @@ const NO_BOARD_ACCESS =
 async function requireBoardAccess(
   db: Pick<Database, "select">,
   userId: string,
-  boardId: string
+  boardId: string,
+  /** Inside a transaction: hold both rows, so access cannot change under it. */
+  options?: { lock: true }
 ): Promise<typeof sharedBoards.$inferSelect> {
+  const boardQuery = db
+    .select()
+    .from(sharedBoards)
+    .where(eq(sharedBoards.id, boardId))
+    .limit(1)
   const board = (
-    await db
-      .select()
-      .from(sharedBoards)
-      .where(eq(sharedBoards.id, boardId))
-      .limit(1)
+    await (options?.lock ? boardQuery.for("update") : boardQuery)
   ).at(0)
   if (!board) throw new ToolError(NO_BOARD_ACCESS)
   if (board.ownerUserId === userId) return board
-  const member = await db
+  const query = db
     .select({ userId: sharedBoardMembers.userId })
     .from(sharedBoardMembers)
     .where(
@@ -65,6 +73,7 @@ async function requireBoardAccess(
       )
     )
     .limit(1)
+  const member = await (options?.lock ? query.for("update") : query)
   if (member.length === 0) throw new ToolError(NO_BOARD_ACCESS)
   return board
 }
@@ -154,22 +163,14 @@ export async function mutateBoard<T>(
 
     return db.transaction(async (tx) => {
       // Same lock order as saveSharedBoardForUser: board, then workspace.
+      // Checked again under lock: the editor may have been removed since.
       const board = boardId
-        ? (
-            await tx
-              .select()
-              .from(sharedBoards)
-              .where(eq(sharedBoards.id, boardId))
-              .limit(1)
-              .for("update")
-          ).at(0)
+        ? await requireBoardAccess(tx, target.userId, boardId, { lock: true })
         : null
-      if (boardId && !board) throw new ToolError(NO_BOARD_ACCESS)
-
       const workspace = await lockWorkspace(tx, ownerUserId)
       const before = parseWorkspaceState(workspace.state)
       const visible = board ? extractSlice(before, board.folderId) : before
-      const { state, result, removedImageIds } = mutate(visible)
+      const { state, result, removedImageIds, addedImageIds } = mutate(visible)
       if (state === visible) return result
 
       const after = board
@@ -196,15 +197,10 @@ export async function mutateBoard<T>(
         ownerUserId,
         filterDeletedImageIdsForState(removedImageIds, after)
       )
+      if (addedImageIds) {
+        await activateAssetRows(tx, ownerUserId, addedImageIds)
+      }
       return result
     })
   })
-}
-
-/** Retire an uploaded image that never made it onto a board. */
-export async function discardImageAsset(
-  userId: string,
-  imageId: string
-): Promise<void> {
-  await withDb(({ db }) => softDeleteAssetRows(db, userId, [imageId]))
 }

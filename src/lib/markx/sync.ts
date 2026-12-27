@@ -434,18 +434,26 @@ export class SyncEngine {
   }
 
   /**
-   * Load a newer cloud version without asking, but only when this tab has no
+   * Load a newer cloud version without asking, but only while this tab has no
    * unsaved edits to lose. Used when a link points at something the cached
-   * workspace does not have yet.
+   * workspace does not have yet. Returns false when unsaved edits prevented
+   * the check; rejects when the cloud could not be reached.
    */
-  async adoptNewerCloudIfClean(): Promise<void> {
-    await this.checkRemoteVersion()
-    if (!this.stale) return
+  async adoptNewerCloudIfClean(): Promise<boolean> {
     const pending = await this.dependencies.storage.getPendingSnapshot(
       this.userId
     )
-    if (pending || this.localEditsSinceLoad || this.isSyncing) return
-    await this.refreshFromCloud()
+    const isDirty = () => this.localEditsSinceLoad || this.isSyncing
+    if (pending || isDirty()) return false
+    const generation = this.editGeneration
+    const snapshot = await this.dependencies.workspace.load()
+    if (this.isDestroyed()) return false
+    // The user may have edited while the request was in flight.
+    if (isDirty() || this.editGeneration !== generation) return false
+    if (snapshot && snapshot.version > this.cloudVersion) {
+      await this.adoptCloudSnapshot(snapshot)
+    }
+    return true
   }
 
   private async adoptCloudSnapshot(

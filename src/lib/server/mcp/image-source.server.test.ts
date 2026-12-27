@@ -19,6 +19,21 @@ describe("image sources", () => {
     expect(() => loadImageFromBase64(svg)).toThrow(/Only PNG/)
   })
 
+  it("refuses images too thin to show", () => {
+    const gif = (width: number, height: number) =>
+      btoa(
+        "GIF89a" +
+          String.fromCharCode(
+            width & 255,
+            width >> 8,
+            height & 255,
+            height >> 8
+          )
+      )
+    expect(loadImageFromBase64(gif(500, 100))).toMatchObject({ width: 500 })
+    expect(() => loadImageFromBase64(gif(5000, 1))).toThrow(/too long and thin/)
+  })
+
   it("refuses non-images and broken base64", () => {
     expect(() => loadImageFromBase64(btoa("hello"))).toThrow(/not a readable/)
     expect(() => loadImageFromBase64("***")).toThrow(/base64/)

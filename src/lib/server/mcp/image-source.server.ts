@@ -4,6 +4,8 @@ import { ToolError } from "@/lib/server/mcp/tool-error"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
 
 export const MAX_MCP_IMAGE_BYTES = 10 * 1024 * 1024
+/** Beyond this, one side of the card would shrink to a few pixels. */
+const MAX_ASPECT_RATIO = 50
 const TOO_LARGE = "The image is larger than 10 MB."
 
 /**
@@ -39,6 +41,10 @@ export function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
   }
   if (!size.width || !size.height) {
     throw new ToolError("Could not read the image's dimensions.")
+  }
+  const ratio = size.width / size.height
+  if (ratio > MAX_ASPECT_RATIO || ratio < 1 / MAX_ASPECT_RATIO) {
+    throw new ToolError("The image is too long and thin to show on a board.")
   }
   // EXIF orientations 5-8 are rotated a quarter turn when displayed.
   const rotated = (size.orientation ?? 1) >= 5

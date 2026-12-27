@@ -74,36 +74,28 @@ const GRID_GAP = 24
 
 /**
  * First free cell of a loose three-column grid. An agent has no viewport to
- * aim at, and one long column gets unwieldy after a few items.
+ * aim at, and one long column gets unwieldy after a few items. A given `x` or
+ * `y` is kept, and the search runs along the other axis.
  */
-export function findFreeSpot(
+function place(
   state: MarkxState,
   location: WorkspaceLocation,
-  size: Size
+  size: Size,
+  { x, y }: Point
 ): { x: number; y: number } {
+  if (x != null && y != null) return { x, y }
   const occupied = selectWorkspaceItems(state, location).map(getBoardItemRect)
+  const stepX = size.width + GRID_GAP
+  const stepY = size.height + GRID_GAP
+  const columns = y != null ? Infinity : x != null ? 1 : GRID_COLUMNS
   for (let row = 0; ; row += 1) {
-    for (let column = 0; column < GRID_COLUMNS; column += 1) {
-      const spot = {
-        x: column * (size.width + GRID_GAP),
-        y: row * (size.height + GRID_GAP),
-      }
+    for (let column = 0; column < columns; column += 1) {
+      const spot = { x: x ?? column * stepX, y: y ?? row * stepY }
       if (!occupied.some((rect) => intersects({ ...spot, ...size }, rect))) {
         return spot
       }
     }
   }
-}
-
-function place(
-  state: MarkxState,
-  location: WorkspaceLocation,
-  size: Size,
-  point: Point
-): { x: number; y: number } {
-  if (point.x != null && point.y != null) return { x: point.x, y: point.y }
-  const spot = findFreeSpot(state, location, size)
-  return { x: point.x ?? spot.x, y: point.y ?? spot.y }
 }
 
 export function addFolder(

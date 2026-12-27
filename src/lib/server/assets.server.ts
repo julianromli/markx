@@ -26,6 +26,17 @@ export async function softDeleteAssetRows(
     .where(and(eq(assets.userId, userId), inArray(assets.id, imageIds)))
 }
 
+export async function activateAssetRows(
+  db: AssetMutationDb,
+  userId: string,
+  imageIds: string[]
+): Promise<void> {
+  await db
+    .update(assets)
+    .set({ deletedAt: null })
+    .where(and(eq(assets.userId, userId), inArray(assets.id, imageIds)))
+}
+
 export async function cleanupExpiredAssets(): Promise<void> {
   const { env } = await import("cloudflare:workers")
 
@@ -91,11 +102,22 @@ export async function uploadImageAssetForUser(
   })
 }
 
-/** Write image bytes to the user's private R2 prefix and record the row. */
+/**
+ * Write image bytes to the user's private R2 prefix and record the row.
+ *
+ * A `pending` asset is stored as soft-deleted, so the daily cleanup reclaims
+ * it unless the board change that uses it activates it.
+ */
 export async function storeImageAssetForUser(
   userId: string,
-  input: { imageId: string; mime: string; bytes: Uint8Array<ArrayBuffer> }
+  input: {
+    imageId: string
+    mime: string
+    bytes: Uint8Array<ArrayBuffer>
+    pending?: boolean
+  }
 ) {
+  const deletedAt = input.pending ? new Date() : null
   const objectKey = assetKey(userId, input.imageId)
   const { env } = await import("cloudflare:workers")
 
@@ -108,6 +130,7 @@ export async function storeImageAssetForUser(
           userId,
           objectKey,
           mime: input.mime,
+          deletedAt,
         })
         .onConflictDoNothing()
         .returning({ id: assets.id })
@@ -138,7 +161,7 @@ export async function storeImageAssetForUser(
 
         await tx
           .update(assets)
-          .set({ mime: input.mime, deletedAt: null })
+          .set({ mime: input.mime, deletedAt })
           .where(and(eq(assets.id, input.imageId), eq(assets.userId, userId)))
 
         return { ok: true as const, imageId: input.imageId, objectKey }

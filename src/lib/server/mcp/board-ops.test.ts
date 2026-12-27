@@ -46,6 +46,21 @@ describe("placement", () => {
     ])
   })
 
+  it.each([{ x: 0 }, { y: 0 }])(
+    "keeps one given coordinate and still avoids overlaps: %o",
+    (point) => {
+      const { state, folderId } = withFolder()
+      const first = addBookmark(state, { folderId, url: "https://a.test" })
+      const { bookmark } = addBookmark(first.state, {
+        folderId,
+        url: "https://b.test",
+        ...point,
+      })
+      expect(bookmark).toMatchObject(point)
+      expect([bookmark.x, bookmark.y]).not.toEqual([0, 0])
+    }
+  )
+
   it("uses given coordinates as they are", () => {
     const { note } = addNote(createEmptyState(), {
       folderId: null,
@@ -170,6 +185,7 @@ describe("reading", () => {
     const item = requireItem(state, note.id)
     const options = { origin: "https://markx.app" }
     expect(describeItem(state, item, options)).toMatchObject({
+      text: `${"a".repeat(280)}…`,
       truncated: true,
     })
     expect(describeItem(state, item, { ...options, full: true })).toMatchObject(

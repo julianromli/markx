@@ -175,7 +175,7 @@ export type CreateSharedBoardResult =
 export async function createSharedBoardForUser(
   userId: string,
   ownerEmail: string,
-  input: { folderId: string; title: string }
+  input: { folderId: string; title: string; allowEdit?: boolean }
 ): Promise<CreateSharedBoardResult> {
   const boardId = crypto.randomUUID()
   const token = generateShareToken()
@@ -221,7 +221,7 @@ export async function createSharedBoardForUser(
       boardId,
       token,
       allowRead: true,
-      allowEdit: false,
+      allowEdit: input.allowEdit ?? false,
     })
     return { ok: true, boardId, token }
   })

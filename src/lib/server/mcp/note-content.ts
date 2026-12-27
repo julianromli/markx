@@ -85,7 +85,7 @@ const ENTITIES: Record<string, string> = {
 /** Plain text of a note, one line per block. Workers have no DOMParser. */
 export function noteHtmlToText(html: string): string {
   return html
-    .replace(/<(br|hr)\s*\/?>/gi, "\n")
+    .replace(/<(br|hr|ul|ol)(\s[^>]*)?\/?>/gi, "\n")
     .replace(/<li[^>]*>/gi, "- ")
     .replace(/<\/(p|li|h[1-6]|blockquote|pre)>/gi, "\n")
     .replace(/<[^>]*>/g, "")

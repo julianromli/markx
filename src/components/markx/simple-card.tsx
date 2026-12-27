@@ -1,9 +1,14 @@
 import { useState } from "react"
 
+import { BookmarkFallback } from "@/components/markx/bookmark-card"
 import { cardFrame, cardFrameSelected } from "@/components/markx/card-frame"
 import { usePreviewUrl } from "@/components/markx/image-card"
 import { NOTE_COLORS } from "@/components/markx/note-color-choices"
-import { NOTE_FONTS, NOTE_FONT_SIZES } from "@/components/markx/note-card"
+import {
+  EmptyNoteHint,
+  NOTE_FONTS,
+  NOTE_FONT_SIZES,
+} from "@/components/markx/note-card"
 import { getBoardItemRect } from "@/lib/markx/geometry"
 import type { BoardItemModel } from "@/lib/markx/geometry"
 import type { BoardImage, Bookmark, Note } from "@/lib/markx/types"
@@ -38,20 +43,24 @@ export function SimpleCard({
 }
 
 function SimpleNote({ data: note, size, selected }: CardProps<Note>) {
-  return (
-    <div
-      className={cn(
-        "overflow-hidden rounded-[12px] border-16 border-transparent leading-snug text-ink shadow-[3px_3px_8px_rgba(0,0,0,0.08),11px_10px_15px_rgba(0,0,0,0.06)] [&_p]:my-0 [&_p+p]:mt-2 [&_strong]:font-semibold",
-        selected && "ring-2 ring-black/80 ring-offset-2 ring-offset-transparent"
-      )}
-      style={{
-        ...size,
-        backgroundColor: NOTE_COLORS[note.color],
-        fontFamily: NOTE_FONTS[note.font],
-        fontSize: NOTE_FONT_SIZES[note.fontSize],
-      }}
-      dangerouslySetInnerHTML={{ __html: note.content }}
-    />
+  const shared = {
+    className: cn(
+      "overflow-hidden rounded-[12px] border-16 border-transparent leading-snug text-ink shadow-[3px_3px_8px_rgba(0,0,0,0.08),11px_10px_15px_rgba(0,0,0,0.06)] [&_p]:my-0 [&_p+p]:mt-2 [&_strong]:font-semibold",
+      selected && "ring-2 ring-black/80 ring-offset-2 ring-offset-transparent"
+    ),
+    style: {
+      ...size,
+      backgroundColor: NOTE_COLORS[note.color],
+      fontFamily: NOTE_FONTS[note.font],
+      fontSize: NOTE_FONT_SIZES[note.fontSize],
+    },
+  }
+  return note.content ? (
+    <div {...shared} dangerouslySetInnerHTML={{ __html: note.content }} />
+  ) : (
+    <div {...shared}>
+      <EmptyNoteHint />
+    </div>
   )
 }
 
@@ -104,13 +113,13 @@ function SimpleBookmark({
   return (
     <div
       className={cn(
-        "flex items-center justify-center bg-ink px-8 text-center text-[22px] font-semibold tracking-tight text-balance text-white",
+        "overflow-hidden bg-ink",
         cardFrame,
         selected && cardFrameSelected
       )}
       style={size}
     >
-      {bookmark.title}
+      <BookmarkFallback bookmark={bookmark} />
     </div>
   )
 }

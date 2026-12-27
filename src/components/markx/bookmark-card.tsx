@@ -32,6 +32,42 @@ type BookmarkCardProps = {
   className?: string
 }
 
+/** What a bookmark shows when it has no preview image that loads. */
+export function BookmarkFallback({ bookmark }: { bookmark: Bookmark }) {
+  const [failedFavicon, setFailedFavicon] = useState<string | null>(null)
+  const hasFavicon =
+    Boolean(bookmark.faviconUrl) && failedFavicon !== bookmark.faviconUrl
+  return (
+    <div className="flex size-full animate-in flex-col items-center justify-center gap-3 px-8 text-center text-white transition-opacity duration-300 ease-[var(--ease-out-strong)] fade-in">
+      {hasFavicon ? (
+        <img
+          src={bookmark.faviconUrl}
+          alt=""
+          className="size-12 rounded-xl outline outline-1 outline-white/15"
+          draggable={false}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedFavicon(bookmark.faviconUrl ?? null)}
+        />
+      ) : (
+        <span className="text-3xl font-semibold tracking-tight">
+          {bookmark.title.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+      <div className="space-y-1">
+        <p className="text-[22px] font-semibold tracking-tight text-balance">
+          {bookmark.title}
+        </p>{" "}
+        {bookmark.description ? (
+          <p className="line-clamp-2 text-[13px] text-pretty text-white/65">
+            {bookmark.description}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 export const BookmarkCard = memo(function BookmarkCard({
   bookmark,
   selected,
@@ -42,7 +78,6 @@ export const BookmarkCard = memo(function BookmarkCard({
   // or start blocking hotlinks long after the URL was cached. Remember which URL
   // failed rather than a bare flag, so a later enrichment gets a fresh attempt.
   const [failedPreview, setFailedPreview] = useState<string | null>(null)
-  const [failedFavicon, setFailedFavicon] = useState<string | null>(null)
   const [urlOpen, setUrlOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const longPressCleanupRef = useRef<(() => void) | null>(null)
@@ -51,8 +86,6 @@ export const BookmarkCard = memo(function BookmarkCard({
 
   const hasImage =
     Boolean(bookmark.imageUrl) && failedPreview !== bookmark.imageUrl
-  const hasFavicon =
-    Boolean(bookmark.faviconUrl) && failedFavicon !== bookmark.faviconUrl
   const isEnriching = bookmark.enrichStatus === "pending" && !hasImage
   const brandFallback = !hasImage
   const width = bookmark.width ?? BOOKMARK_SIZE.width
@@ -228,35 +261,7 @@ export const BookmarkCard = memo(function BookmarkCard({
                   <div className="absolute inset-0 -translate-x-full animate-[bookmark-shimmer_1.4s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/10 to-transparent" />
                 </div>
               ) : (
-                <div className="flex size-full animate-in flex-col items-center justify-center gap-3 px-8 text-center text-white transition-opacity duration-300 ease-[var(--ease-out-strong)] fade-in">
-                  {hasFavicon ? (
-                    <img
-                      src={bookmark.faviconUrl}
-                      alt=""
-                      className="size-12 rounded-xl outline outline-1 outline-white/15"
-                      draggable={false}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setFailedFavicon(bookmark.faviconUrl ?? null)
-                      }
-                    />
-                  ) : (
-                    <span className="text-3xl font-semibold tracking-tight">
-                      {bookmark.title.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <div className="space-y-1">
-                    <p className="text-[22px] font-semibold tracking-tight text-balance">
-                      {bookmark.title}
-                    </p>{" "}
-                    {bookmark.description ? (
-                      <p className="line-clamp-2 text-[13px] text-pretty text-white/65">
-                        {bookmark.description}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
+                <BookmarkFallback bookmark={bookmark} />
               )}
 
               <ResizeHandle selected={selected} />

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createEmptyState } from "@/lib/markx/seed"
 import { cleanupExpiredAssetsIfDue } from "@/lib/server/assets.server"
+import { noteAssetPurgeDue } from "@/lib/server/edge-kv.server"
 import {
   getWorkspaceVersionForUser,
   saveWorkspaceForUser,
@@ -185,6 +186,19 @@ describe("cleanupExpiredAssetsIfDue", () => {
     expect(Math.abs(Number(fake.kv.get(PURGE_KEY)) - inAWeek)).toBeLessThan(
       5000
     )
+  })
+
+  it("keeps the earliest due time, and rechecks when it is unknown", async () => {
+    const stored = () => fake.kv.get(PURGE_KEY)
+    await noteAssetPurgeDue(100)
+    await vi.waitFor(() => expect(stored()).toBe("100"))
+    fake.kvDown = true
+    await noteAssetPurgeDue(200)
+    await vi.waitFor(() => expect(stored()).toBe("0"))
+    fake.kvDown = false
+    fake.results.push([], [[null]])
+    await cleanupExpiredAssetsIfDue(monday)
+    expect(fake.queries).toHaveLength(2)
   })
 
   it("runs when KV cannot say whether anything is due", async () => {

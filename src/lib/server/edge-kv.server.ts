@@ -99,11 +99,14 @@ export function readAssetPurgeDue(): Promise<number | null> {
   return readNumber(PURGE_DUE_KEY).catch(() => 0)
 }
 
-/** Note that an asset was soft-deleted. An earlier due time is kept. */
+/**
+ * Note that an asset was soft-deleted. An earlier due time is kept. If KV could
+ * not be read, that time is unknown, so the next cron runs and works it out.
+ */
 export function noteAssetPurgeDue(dueAt: number): Promise<void> {
   return inBackground(() =>
     readAssetPurgeDue().then((known) =>
-      known === null ? writeNumber(PURGE_DUE_KEY, dueAt) : undefined
+      known ? undefined : writeNumber(PURGE_DUE_KEY, known ?? dueAt)
     )
   )
 }

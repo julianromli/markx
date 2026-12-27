@@ -8,7 +8,10 @@ const move = () => window.dispatchEvent(new Event("pointermove"))
 
 describe("startActivePoll", () => {
   beforeEach(() => vi.useFakeTimers())
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
   it("polls on the interval while there is input", () => {
     const poll = vi.fn()
@@ -40,6 +43,14 @@ describe("startActivePoll", () => {
     const poll = vi.fn()
     const stop = startActivePoll(poll, 1000)
     vi.advanceTimersByTime(1000)
+    const visibility = vi.spyOn(document, "visibilityState", "get")
+    visibility.mockReturnValue("hidden")
+    document.dispatchEvent(new Event("visibilitychange"))
+    move()
+    vi.advanceTimersByTime(5000)
+    expect(poll).not.toHaveBeenCalled()
+
+    visibility.mockReturnValue("visible")
     document.dispatchEvent(new Event("visibilitychange"))
     move()
     expect(poll).not.toHaveBeenCalled()

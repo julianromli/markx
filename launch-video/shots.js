@@ -67,7 +67,8 @@ const logo = (size) =>
 
 const lockup = `<div class="row lockup">${logo(124)}<b>markx</b></div>`
 
-const NOTE_TEXT = "Steal this hover state"
+// The line break is fixed, so no word jumps to the next line while it is typed.
+const NOTE_TEXT = "Steal this\nhover state"
 
 const SCENES = [
   {

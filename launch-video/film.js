@@ -435,7 +435,7 @@ const FILM = (() => {
       background: color(BLUE, GREEN, span(t, 6.55, 6.9)),
       "box-shadow": `3px 3px 8px rgb(0 0 0 / ${p2 * 0.1}), 11px 10px 15px rgb(0 0 0 / ${p2 * 0.09})`,
     })
-    css(el.gemPhoto, { opacity: span(t, 7.58, 7.82) })
+    css(el.gemPhoto, { opacity: span(t, 7.64, 7.76) })
     css(el.tick, {
       opacity: 1 - span(t, 7.5, 7.62),
       transform: `scale(${pop(t, 6.93)})`,
@@ -465,7 +465,7 @@ const FILM = (() => {
   /** Falls onto the canvas and touches it exactly on `at`. */
   const fall = (t, at) => ({
     s: mix(1.34, 1, span(t, at - 0.26, at, leave)) - knock(t, at) * 0.05,
-    o: span(t, at - 0.26, at - 0.1),
+    o: span(t, at - 0.26, at - 0.19),
   })
 
   function board(t) {
@@ -579,7 +579,7 @@ const FILM = (() => {
   // ---------- Scenes 5 to 7: folders, AI, logo ----------
   function folders(t) {
     css(el.home, { visibility: t >= 15.55 ? "visible" : "hidden" })
-    const live = t > 16.2 && t < 27
+    const live = t > 16.2 && t < 26.94
     // Two dives share one camera: into the blue at 20.3, back out at 23.5.
     const inP = span(t, 20.3, 20.92, leave)
     const outP = span(t, 23.5, 24.05, glide)
@@ -597,7 +597,7 @@ const FILM = (() => {
       })
 
     // Everything folds into one point before the logo.
-    const fold = span(t, 26.5, 26.95, leave)
+    const fold = span(t, 26.5, 26.9, leave)
 
     FOLDERS.forEach((_, i) => {
       const side = i - 1
@@ -620,6 +620,11 @@ const FILM = (() => {
         name = 1
         label = 1 - span(t, 26.45, 26.6)
       }
+      // A slow breath while words are being read, so the picture never freezes.
+      const rest = second
+        ? span(t, 25.5, 25.9) * (1 - span(t, 26.3, 26.5))
+        : span(t, 18.2, 18.9) * (1 - span(t, 19.9, 20.3))
+      y += Math.sin(t * 2.6 + i * 1.3) * 1.8 * rest
       const hit = second ? LOOSE[i][5] : i === 1 ? 17 : 99
       const k = knock(t, hit)
       const force = second ? 0.13 : 0.2
@@ -726,7 +731,7 @@ const FILM = (() => {
   }
 
   function logoScene(t) {
-    const live = t > 26.85
+    const live = t > 26.88
     // size, centre x, y
     const lockW = 124 + 24 + wordWidth
     const lockX = 320 - lockW / 2 + 62
@@ -739,7 +744,7 @@ const FILM = (() => {
       [29.45, 111.6, lockX, 180],
       [29.88, 111.6, lockX, 147],
     ])
-    const s = paper(t, 26.87)
+    const s = paper(t, 26.88)
     const slim = span(t, 28.25, 28.65, glide)
     const hits = TOOLS.reduce((sum, x) => sum + knock(t, x[5]), 0)
     put(el.tile, {

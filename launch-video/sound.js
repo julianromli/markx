@@ -18,7 +18,7 @@ const CUES = (() => {
   /** One key per letter, in step with the letters film.js draws. */
   const typing = (from, to, text) => {
     for (let i = 0; i < text.length; i++)
-      if (text[i] !== " ")
+      if (text[i].trim())
         paper(
           from + ((i + 0.5) / text.length) * (to - from),
           "key",
@@ -99,6 +99,33 @@ const CUES = (() => {
   return cues.sort((a, b) => a.at - b.at)
 })()
 
+// "Digital Lemonade" by Kevin MacLeod, CC BY 4.0 (assets/sound/CREDITS.md).
+// 120 BPM. It opens up exactly 16 seconds in, so starting it at 1 s puts that
+// on the folder moment at 17 s. `level`: [second, decibels]; it dips just
+// before a big hit so the hit stands out.
+const MUSIC = {
+  file: "music",
+  at: 1,
+  level: [
+    [1, -9],
+    [4.2, -9],
+    [4.42, -13],
+    [4.65, -9],
+    [16.5, -9],
+    [16.9, -18],
+    [17, -7],
+    [19, -9],
+    [23.3, -9],
+    [23.46, -13],
+    [23.75, -9],
+    [28.65, -9],
+    [28.95, -16],
+    [29.4, -11],
+    [30, -13],
+    [31.6, -60],
+  ],
+}
+
 const SOUND = (() => {
   const MASTER = 0.9
   const LOUD = 0.13 // each file's loudest 40 ms is brought here
@@ -125,29 +152,61 @@ const SOUND = (() => {
     }
     const fine = loudest(5)
     const hit = fine.parts.findIndex((x) => x > fine.max * 0.5)
-    return { buffer, hit: hit * 0.005, gain: LOUD / loudest(40).max }
+    const first = data.findIndex((x) => Math.abs(x) > 0.01)
+    return {
+      buffer,
+      hit: hit * 0.005,
+      first: first / buffer.sampleRate,
+      gain: LOUD / loudest(40).max,
+    }
   }
 
   /** Fetches and decodes every file once. Works for live and offline audio. */
   const load = (context) =>
     (loading ??= Promise.all(
-      [...new Set(CUES.map((c) => c.file))].map(async (name) => {
-        const reply = await fetch(`assets/sound/${name}.mp3`)
-        if (!reply.ok) throw new Error(`${name}.mp3: ${reply.status}`)
-        files[name] = measure(
-          await context.decodeAudioData(await reply.arrayBuffer())
-        )
-      })
+      [...new Set([...CUES.map((c) => c.file), MUSIC.file])].map(
+        async (name) => {
+          const reply = await fetch(`assets/sound/${name}.mp3`)
+          if (!reply.ok) throw new Error(`${name}.mp3: ${reply.status}`)
+          files[name] = measure(
+            await context.decodeAudioData(await reply.arrayBuffer())
+          )
+        }
+      )
     ).catch((error) => {
       loading = undefined
       throw error
     }))
 
+  /** The music, joined at any moment. Decoders pad files differently, so the
+   *  first audible sample is what counts as its start. */
+  function playMusic(context, out, from, when) {
+    const file = files[MUSIC.file]
+    if (!file) return
+    const source = context.createBufferSource()
+    const gain = context.createGain()
+    const loud = (db) => 10 ** (db / 20)
+    const after = MUSIC.level.findIndex(([at]) => at > from)
+    if (after < 0) return
+    const [a, b] = [MUSIC.level[Math.max(0, after - 1)], MUSIC.level[after]]
+    const p = Math.min(1, Math.max(0, (from - a[0]) / (b[0] - a[0] || 1)))
+    const begin = Math.max(from, MUSIC.at)
+    gain.gain.setValueAtTime(loud(a[1]) * (1 - p) + loud(b[1]) * p, when)
+    for (const [at, db] of MUSIC.level.slice(after))
+      gain.gain.linearRampToValueAtTime(loud(db), when + at - from)
+    source.buffer = file.buffer
+    source.connect(gain).connect(out)
+    source.start(when + begin - from, file.first + begin - MUSIC.at)
+    source.stop(when + DURATION - from)
+  }
+
   /** Queues every cue after `from`, so that `from` plays at `when`. */
-  function play(context, from, when, rate = 1) {
+  function play(context, from, when, rate = 1, music = true) {
     const out = context.createGain()
     out.gain.value = MASTER
     out.connect(context.destination)
+    // Slowed down, the music would change key: leave it out.
+    if (music && rate === 1) playMusic(context, out, from, when)
     for (const cue of CUES) {
       const file = files[cue.file]
       if (!file || cue.at < from) continue
@@ -165,14 +224,14 @@ const SOUND = (() => {
   }
 
   /** The whole soundtrack as one buffer, for the video file. */
-  async function render(sampleRate = 48000) {
+  async function render(sampleRate = 48000, music = true) {
     const context = new OfflineAudioContext(
       2,
       DURATION * sampleRate,
       sampleRate
     )
     await load(context)
-    play(context, 0, 0)
+    play(context, 0, 0, 1, music)
     return context.startRendering()
   }
 

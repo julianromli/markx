@@ -1,7 +1,7 @@
 # markx launch video
 
 A 32 second, 1920 × 1080 motion graphic, built as a web page. It moves
-and has sound effects; there is no music yet.
+and has music and sound effects.
 
 Open it with any static server, for example `npx serve launch-video`.
 
@@ -14,7 +14,7 @@ Open it with any static server, for example `npx serve launch-video`.
 | `player.js` | Slider, playback, beat. `window.seek(t)` shows any moment |
 | `icons.js` | Phosphor icon paths (MIT) |
 | `assets/` | Geist, the app's pixel folder, three made-up previews |
-| `assets/sound/` | Tonette's Paper and Reel sounds (MIT, licence inside) |
+| `assets/sound/` | Tonette sounds (MIT) and music (CC BY 4.0): see `CREDITS.md` |
 | `art/` | Source of those previews; `node art/render.mjs` redraws them |
 
 Not part of the app build.

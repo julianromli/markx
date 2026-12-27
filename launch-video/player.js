@@ -71,6 +71,7 @@
   // its clock, minus the delay of the speakers (wireless ones are late).
   let audio
   let soundOn = true
+  let musicOn = true
   let stopSound = () => {}
   const now = () =>
     audio?.state === "running"
@@ -95,7 +96,13 @@
     const lead = 0.06
     startedAt += lead
     const late = audio.outputLatency || audio.baseLatency || 0
-    stopSound = SOUND.play(audio, time, startedAt + time / rate + late, rate)
+    stopSound = SOUND.play(
+      audio,
+      time,
+      startedAt + time / rate + late,
+      rate,
+      musicOn
+    )
   }
 
   // The beat, scheduled on the same clock.
@@ -156,6 +163,7 @@
   $("next").innerHTML = svg("next")
   $("beat").innerHTML = `${svg("beat")}Beat`
   $("sound").innerHTML = `${svg("sound")}Suara`
+  $("music").innerHTML = `${svg("music")}Musik`
   const copyLabel = `${svg("copy")}Salin posisi`
   $("copy").innerHTML = copyLabel
 
@@ -176,6 +184,11 @@
   $("slow").onclick = () => {
     rate = rate === 1 ? 0.5 : 1
     $("slow").setAttribute("aria-pressed", rate !== 1)
+    if (playing) sync()
+  }
+  $("music").onclick = () => {
+    musicOn = !musicOn
+    $("music").setAttribute("aria-pressed", musicOn)
     if (playing) sync()
   }
   $("beat").onclick = () => {

@@ -263,6 +263,7 @@ export function Board({
   const dirtyRef = useRef({ camera: false, offsets: false, marquee: false })
 
   const { cull, updateCulling } = useBoardCulling({
+    itemCount: items.length,
     cameraRef,
     sizeRef,
     itemsRef,

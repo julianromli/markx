@@ -459,6 +459,8 @@ describe("gridPlacement", () => {
       // The grid starts at or before the viewport's top-left corner.
       expect(x).toBeLessThanOrEqual(0)
       expect(x).toBeGreaterThanOrEqual(-spacing)
+      expect(y).toBeLessThanOrEqual(0)
+      expect(y).toBeGreaterThanOrEqual(-spacing)
     }
   })
 })

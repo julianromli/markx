@@ -21,11 +21,13 @@ const NOTHING: CullState = { visible: new Set(), mounted: new Set() }
  * Returns `cull: null` when the board is small enough to render in full.
  */
 export function useBoardCulling({
+  itemCount,
   cameraRef,
   sizeRef,
   itemsRef,
   offsetsRef,
 }: {
+  itemCount: number
   cameraRef: RefObject<Camera>
   sizeRef: RefObject<{ width: number; height: number }>
   itemsRef: RefObject<readonly BoardItemModel[]>
@@ -93,5 +95,13 @@ export function useBoardCulling({
     []
   )
 
-  return { cull, updateCulling }
+  // The board just grew past the limit (often from empty, when the workspace
+  // loads). The first pass runs after this render, so until then only cards
+  // that were already on the board count as mounted.
+  const effective =
+    cull === null && itemCount > CULL_MIN_ITEMS
+      ? { visible: knownIdsRef.current, mounted: knownIdsRef.current }
+      : cull
+
+  return { cull: effective, updateCulling }
 }

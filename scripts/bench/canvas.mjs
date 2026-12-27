@@ -235,7 +235,7 @@ for (const size of sizes) {
   results.push({
     size,
     kind: "load",
-    busy: round(load.TaskDuration * 1000),
+    totalMs: round(load.TaskDuration * 1000),
     nodes: load.Nodes,
     heapMB: round(load.JSHeapUsedSize / 1e6),
   })

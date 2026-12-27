@@ -216,7 +216,7 @@ function SyncSection() {
     },
     {
       icon: <CloudWarningIcon className="size-4" weight="regular" />,
-      text: "Sync issue. Last sync failed. Your changes are saved on this device. Reload the page to try again.",
+      text: "Sync issue. Last sync failed. Your changes are saved on this device. Select the badge to try again.",
     },
   ]
   return (

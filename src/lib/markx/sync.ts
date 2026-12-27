@@ -992,6 +992,11 @@ export class SyncEngine {
     this.setStatus("offline")
   }
 
+  /** Send the current board again after a failed save. Nothing is reloaded. */
+  async retryFailedSave(): Promise<void> {
+    if (this.status === "error") await this.sync()
+  }
+
   /** Push a pending debounced edit now (page hide). */
   flushPending(): void {
     if (this.destroyed || !this.online) return

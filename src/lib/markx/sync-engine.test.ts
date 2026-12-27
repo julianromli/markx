@@ -286,6 +286,32 @@ describe("SyncEngine optimistic sync", () => {
     engine.destroy()
   })
 
+  it("sends the same edits again when a failed save is retried", async () => {
+    vi.useFakeTimers()
+    const local = stateWithFolder("laptop-folder")
+    const { dependencies, save } = createDependencies()
+    save.mockResolvedValueOnce({
+      ok: false,
+      reason: "error",
+      message: "Workspace not found",
+    } as never)
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+
+    engine.onStateChange(local)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(engine.getStatus()).toBe("error")
+
+    await engine.retryFailedSave()
+
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: local })
+    )
+    expect(engine.getStatus()).toBe("saved")
+    expect(dependencies.workspace.load).not.toHaveBeenCalled()
+    engine.destroy()
+  })
+
   it("merges local and cloud additions when save returns conflict", async () => {
     vi.useFakeTimers()
     const local = stateWithFolder("laptop-folder")

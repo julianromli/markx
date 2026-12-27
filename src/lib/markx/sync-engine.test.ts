@@ -97,7 +97,9 @@ function createDependencies(opts?: {
       isGuestImported: vi.fn(async () => guestImported),
       markGuestImported,
       getPendingSnapshot: vi.fn(async () => pending),
-      getPendingBase: vi.fn(async () => pendingBase),
+      getPendingEdits: vi.fn(async () =>
+        pending ? { state: pending, base: pendingBase } : null
+      ),
       setPendingSnapshot: vi.fn(async (_userId, state, base) => {
         pending = state
         pendingBase = state && base ? base : null
@@ -498,6 +500,7 @@ describe("SyncEngine unsent edits after a reload", () => {
 
     expect(folderIds(engine.getLoadedState())).toEqual(["current"])
     expect(save).not.toHaveBeenCalled()
+    expect(await dependencies.storage.getPendingSnapshot("user-1")).toBeNull()
     engine.destroy()
   })
 
@@ -514,6 +517,51 @@ describe("SyncEngine unsent edits after a reload", () => {
     expect(folderIds(engine.getLoadedState())).toEqual(["mine"])
     expect(engine.getStatus()).toBe("error")
     engine.destroy()
+  })
+
+  it("finishes a save in progress before signing out", async () => {
+    const { dependencies, save } = createDependencies({
+      cached: withFolders("mine"),
+      pending: withFolders("mine"),
+      pendingBase: { state: createEmptyState(), version: 1 },
+    })
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    const resend = engine.resendUnsentEdits()
+
+    expect(await engine.flushAndDestroy()).toBe(true)
+    await resend
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ state: withFolders("mine") })
+    )
+    expect(await dependencies.storage.getPendingSnapshot("user-1")).toBeNull()
+  })
+
+  it("does not save after the user signed out during an upload", async () => {
+    const { dependencies, save } = createDependencies({
+      cached: withFolders("mine"),
+      pending: withFolders("mine"),
+      pendingBase: { state: createEmptyState(), version: 1 },
+    })
+    let finishQueueRead = () => {}
+    dependencies.storage.getDeletedImageIds = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          finishQueueRead = () => resolve([])
+        })
+    )
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    const resend = engine.resendUnsentEdits()
+    await vi.waitFor(() =>
+      expect(dependencies.storage.getDeletedImageIds).toHaveBeenCalled()
+    )
+    engine.destroy()
+    finishQueueRead()
+    await resend
+
+    expect(save).not.toHaveBeenCalled()
+    expect(
+      folderIds(await dependencies.storage.getPendingSnapshot("user-1"))
+    ).toEqual(["mine"])
   })
 
   it("queues edits before the save finishes, in case the page closes", async () => {

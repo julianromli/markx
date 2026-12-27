@@ -23,9 +23,10 @@ export function refreshEngineInBackground(
 ): void {
   void (async () => {
     try {
-      // Last-writer-wins: do not auto-adopt cloud on revisit. Only mark stale.
+      if (cancelled() || store.getSyncEngine() !== engine) return
       await engine.resendUnsentEdits()
       if (cancelled() || store.getSyncEngine() !== engine) return
+      // Last-writer-wins: do not auto-adopt cloud on revisit. Only mark stale.
       await engine.checkRemoteVersion()
       if (cancelled() || store.getSyncEngine() !== engine) return
       console.info("[markx init] checked remote version")

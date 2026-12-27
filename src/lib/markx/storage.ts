@@ -168,10 +168,10 @@ export function readGuestBackup(): MarkxState | null {
  */
 export function clearGuestBackup(savedState?: MarkxState): void {
   try {
-    if (
-      savedState === undefined ||
-      localStorage.getItem(GUEST_BACKUP_KEY) === JSON.stringify(savedState)
-    ) {
+    const backup = localStorage.getItem(GUEST_BACKUP_KEY)
+    // Runs after every save; serialize the board only when there is a backup.
+    if (backup === null) return
+    if (savedState === undefined || backup === JSON.stringify(savedState)) {
       localStorage.removeItem(GUEST_BACKUP_KEY)
     }
   } catch {

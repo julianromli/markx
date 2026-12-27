@@ -26,6 +26,8 @@ bun run test
 npx playwright install chromium webkit  # once, browser binaries
 bun run test:e2e # Playwright phone, tablet, and desktop flows; starts
                  # `bun run dev` itself (needs .dev.vars) unless MARKX_URL is set
+node scripts/bench/canvas.mjs --url http://localhost:4173 --sizes 100,1000
+                 # canvas frame cost against a running `bun run preview`
 ```
 
 ## MCP server

@@ -8,7 +8,7 @@ import {
 } from "./board-items"
 import { enrichLink } from "./enrich"
 import { REUPLOAD_AFTER_MS } from "./image-limits"
-import { cloneState, createEmptyState, nextZ } from "./state"
+import { createEmptyState, nextZ } from "./state"
 import { localMarkxStorage, sweepOrphanImageBlobs } from "./storage"
 import type { MarkxStorage } from "./storage"
 import type { SyncEngine } from "./sync"
@@ -224,6 +224,8 @@ export function createMarkxStore(
   dependencies: MarkxStoreDependencies = defaultDependencies
 ): MarkxStore {
   let state: MarkxState = createEmptyState()
+  // Updates never mutate, so a snapshot is just the previous state object.
+  // Undo then brings back the same entities, and only real changes render.
   type HistoryEntry = { id: number; snapshot: MarkxState }
   let past: HistoryEntry[] = []
   let future: HistoryEntry[] = []
@@ -375,7 +377,7 @@ export function createMarkxStore(
   /** Apply a change and push the previous snapshot onto the undo stack. */
   const commit = (updater: (prev: MarkxState) => MarkxState) => {
     coalesceKey = null
-    past.push({ id: nextEntryId++, snapshot: cloneState(state) })
+    past.push({ id: nextEntryId++, snapshot: state })
     if (past.length > MAX_HISTORY) past.shift()
     future = []
     state = updater(state)
@@ -456,7 +458,7 @@ export function createMarkxStore(
       coalesceKey = null
       const previous = past.pop()
       if (!previous) return
-      future.push({ id: previous.id, snapshot: cloneState(state) })
+      future.push({ id: previous.id, snapshot: state })
       travelTo(previous.snapshot)
     },
 
@@ -464,7 +466,7 @@ export function createMarkxStore(
       coalesceKey = null
       const next = future.pop()
       if (!next) return
-      past.push({ id: next.id, snapshot: cloneState(state) })
+      past.push({ id: next.id, snapshot: state })
       travelTo(next.snapshot)
     },
 

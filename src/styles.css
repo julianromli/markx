@@ -233,6 +233,16 @@
     }
   }
 
+  /* Large boards mount cards as they come into view. A running fade gives
+   * each image its own compositor layer, and dozens at once cost more than
+   * drawing the cards, so there previews just appear. */
+  .board-large .animate-in {
+    animation: none;
+  }
+  .board-large .image-preview-in {
+    transition: none;
+  }
+
   .workspace-empty-state {
     opacity: 1;
     scale: 1;

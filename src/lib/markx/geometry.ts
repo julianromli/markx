@@ -178,11 +178,12 @@ export function hitTestBoardItems(
   boardX: number,
   boardY: number
 ): BoardItemModel | null {
-  const sorted = [...items].sort((a, b) => b.data.z - a.data.z)
-  for (const item of sorted) {
-    if (pointInRect(boardX, boardY, getBoardItemRect(item))) return item
+  let top: BoardItemModel | null = null
+  for (const item of items) {
+    if (top && item.data.z <= top.data.z) continue
+    if (pointInRect(boardX, boardY, getBoardItemRect(item))) top = item
   }
-  return null
+  return top
 }
 
 export function isInBottomRightResizeZone(
@@ -335,19 +336,9 @@ export function pointerDistance(
   return Math.hypot(b.x - a.x, b.y - a.y)
 }
 
-/**
- * Frame all items in the viewport with padding. Empty boards fall back to a
- * comfortable default camera.
- */
-export function cameraFitContent(
-  items: readonly BoardItemModel[],
-  viewport: Pick<DOMRect, "width" | "height">,
-  padding = 48
-): Camera {
-  if (items.length === 0 || viewport.width <= 0 || viewport.height <= 0) {
-    return { x: 80, y: 40, zoom: 0.85 }
-  }
-
+/** Smallest rect around every item, or null for an empty board. */
+export function boardBounds(items: readonly BoardItemModel[]): Rect | null {
+  if (items.length === 0) return null
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -359,17 +350,33 @@ export function cameraFitContent(
     maxX = Math.max(maxX, r.x + r.width)
     maxY = Math.max(maxY, r.y + r.height)
   }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+}
 
-  const contentW = Math.max(1, maxX - minX)
-  const contentH = Math.max(1, maxY - minY)
+/**
+ * Frame all items in the viewport with padding. Empty boards fall back to a
+ * comfortable default camera.
+ */
+export function cameraFitContent(
+  items: readonly BoardItemModel[],
+  viewport: Pick<DOMRect, "width" | "height">,
+  padding = 48
+): Camera {
+  const bounds = boardBounds(items)
+  if (!bounds || viewport.width <= 0 || viewport.height <= 0) {
+    return { x: 80, y: 40, zoom: 0.85 }
+  }
+
+  const contentW = Math.max(1, bounds.width)
+  const contentH = Math.max(1, bounds.height)
   const availW = Math.max(1, viewport.width - padding * 2)
   const availH = Math.max(1, viewport.height - padding * 2)
   const zoom = Math.min(
     MAX_ZOOM,
     Math.max(MIN_ZOOM, Math.min(availW / contentW, availH / contentH))
   )
-  const contentCx = (minX + maxX) / 2
-  const contentCy = (minY + maxY) / 2
+  const contentCx = bounds.x + bounds.width / 2
+  const contentCy = bounds.y + bounds.height / 2
   return {
     zoom,
     x: viewport.width / 2 - contentCx * zoom,

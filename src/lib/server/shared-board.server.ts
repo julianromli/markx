@@ -146,7 +146,7 @@ export async function recordSharedBoardView(
       .set({
         viewCount: sql`${sharedBoards.viewCount} + 1`,
         recentViewerSeeds: sql`jsonb_path_query_array(
-          jsonb_build_array(${viewerSeed}) || coalesce(${sharedBoards.recentViewerSeeds}, '[]'::jsonb),
+          jsonb_build_array(${viewerSeed}::text) || coalesce(${sharedBoards.recentViewerSeeds}, '[]'::jsonb),
           '$[0 to 5]'
         )`,
       })

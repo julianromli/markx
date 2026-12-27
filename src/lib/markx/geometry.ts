@@ -302,6 +302,48 @@ export function cameraFromTouchPinchPan(
   }
 }
 
+/**
+ * The camera a fraction `t` (0..1) of the way between two others. Zoom moves
+ * by equal ratios, which looks steady, and the pan follows it so the point
+ * both cameras agree on stays still, as in a pinch.
+ */
+export function cameraBetween(from: Camera, to: Camera, t: number): Camera {
+  if (t >= 1) return to
+  const zoom = from.zoom * (to.zoom / from.zoom) ** t
+  const progress =
+    Math.abs(to.zoom - from.zoom) < 1e-6
+      ? t
+      : (zoom - from.zoom) / (to.zoom - from.zoom)
+  return {
+    zoom,
+    x: from.x + (to.x - from.x) * progress,
+    y: from.y + (to.y - from.y) * progress,
+  }
+}
+
+/** Dot spacing in board units; the CSS tile in `.markx-dot-grid` matches. */
+export const GRID_SIZE = 20
+/** Below this many screen px between dots, every other dot is dropped. */
+const GRID_MIN_SPACING = 14
+
+/**
+ * Where to draw one screenful of the repeating dot grid so it looks attached
+ * to the board: a scale for the tile, and an offset within a single tile.
+ */
+export function gridPlacement({ x, y, zoom }: Camera): {
+  x: number
+  y: number
+  scale: number
+} {
+  let scale = zoom
+  while (GRID_SIZE * scale < GRID_MIN_SPACING) scale *= 2
+  while (GRID_SIZE * scale >= GRID_MIN_SPACING * 2) scale /= 2
+  const spacing = GRID_SIZE * scale
+  const offset = (value: number) =>
+    (((value % spacing) + spacing) % spacing) - spacing
+  return { x: offset(x), y: offset(y), scale }
+}
+
 /** Average of active pointer screen positions. */
 export function pointerCentroid(
   pointers: Iterable<{ x: number; y: number }>

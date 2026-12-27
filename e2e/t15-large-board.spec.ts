@@ -95,3 +95,66 @@ test("a deleted card stays painted until its exit animation @desktop", async ({
   expect(hidden.length).toBeGreaterThan(0)
   expect(hidden).not.toContain(true)
 })
+
+test("the dot grid moves with the board @desktop", async ({ page }) => {
+  await openLargeBoard(page)
+  const grid = () =>
+    page.locator(".markx-dot-grid").evaluate((el) => {
+      const { x, y } = el.getBoundingClientRect()
+      return { x, y }
+    })
+  const before = {
+    grid: await grid(),
+    card: (await card(page, "n0").boundingBox())!,
+  }
+  await page.mouse.move(600, 400)
+  await page.mouse.wheel(5, 3)
+  await page.waitForTimeout(100)
+  const after = {
+    grid: await grid(),
+    card: (await card(page, "n0").boundingBox())!,
+  }
+  expect(after.card.x - before.card.x).toBeCloseTo(-5, 0)
+  // Offsets wrap at one tile: 20 board units at the default 85% zoom.
+  const wrap = (d: number) => ((d % 17) + 17) % 17
+  expect(wrap(after.grid.x - before.grid.x)).toBeCloseTo(12, 0)
+  expect(wrap(after.grid.y - before.grid.y)).toBeCloseTo(14, 0)
+})
+
+test("a wheel during the Fit animation takes over @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  const zoom = page.getByRole("button", { name: /^Zoom \d+%/ })
+  await zoom.click()
+  await page.getByRole("menuitemradio", { name: "200%" }).click()
+  await expect(zoom).toHaveAccessibleName("Zoom 200%")
+  await zoom.click()
+  // Interrupt in the page: the animation is shorter than a test round trip.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const item = [
+          ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
+        ]
+        item.find((el) => el.textContent === "Fit")!.click()
+        setTimeout(() => {
+          document
+            .querySelector('[aria-label="Board"]')!
+            .dispatchEvent(
+              new WheelEvent("wheel", {
+                deltaX: 1,
+                bubbles: true,
+                cancelable: true,
+              })
+            )
+          resolve()
+        }, 80)
+      })
+  )
+  await page.waitForTimeout(500)
+  const name = (await zoom.getAttribute("aria-label"))!
+  const percent = Number(/\d+/.exec(name)![0])
+  expect(percent).toBeLessThan(200)
+  expect(percent).toBeGreaterThan(25)
+})

@@ -33,6 +33,7 @@ import {
   MIN_ZOOM,
   RESIZE_HANDLE_SIZE,
   boardBounds,
+  cameraBetween,
   cameraCenterOn,
   cameraFitContent,
   cameraFitContentAtMost,
@@ -40,6 +41,7 @@ import {
   cameraZoomAroundViewportCenter,
   findNearestInDirection,
   getBoardItemRect,
+  gridPlacement,
   hitTestBoardItems,
   screenToBoard,
   withLiveResize,
@@ -125,6 +127,8 @@ const NO_RESIZES: Resizes = new Map()
 
 /** How long the camera must rest before the board is redrawn sharp. */
 const CAMERA_IDLE_MS = 150
+/** Fit and the zoom presets glide to their target. */
+const CAMERA_GLIDE_MS = 280
 /** Room for card shadows around the outermost items. */
 const SHEET_MARGIN = 80
 /** Give dragged items their own layer, up to this many (each costs memory). */
@@ -136,6 +140,11 @@ const MAX_DRAG_LAYERS = 24
  */
 function cameraTransform({ x, y, zoom }: Camera): string {
   return `translate3d(${x}px, ${y}px, 0) scale(${zoom})`
+}
+
+function gridTransform(camera: Camera): string {
+  const { x, y, scale } = gridPlacement(camera)
+  return `translate3d(${x}px, ${y}px, 0) scale(${scale})`
 }
 
 function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -204,6 +213,8 @@ export function Board({
   const lastNotifiedZoomRef = useRef(Math.round(initialCamera.zoom * 100))
   const sizeRef = useRef({ width: 0, height: 0 })
   const layerRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const glideFrameRef = useRef<number | null>(null)
   const marqueeElRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef(new Map<string, HTMLElement>())
   const cameraIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -277,10 +288,12 @@ export function Board({
       clearTimeout(cameraIdleTimerRef.current)
     } else {
       layerRef.current?.style.setProperty("will-change", "transform")
+      gridRef.current?.style.setProperty("will-change", "transform")
     }
     cameraIdleTimerRef.current = setTimeout(() => {
       cameraIdleTimerRef.current = null
       layerRef.current?.style.removeProperty("will-change")
+      gridRef.current?.style.removeProperty("will-change")
     }, CAMERA_IDLE_MS)
   }, [])
 
@@ -302,6 +315,7 @@ export function Board({
     if (!layer) return
     const { current: camera } = cameraRef
     layer.style.transform = cameraTransform(camera)
+    if (gridRef.current) gridRef.current.style.transform = gridTransform(camera)
     updateCulling()
     const percent = Math.round(camera.zoom * 100)
     if (percent !== lastNotifiedZoomRef.current) {
@@ -370,13 +384,43 @@ export function Board({
     el.style.height = `${rect.height}px`
   }, [])
 
+  const stopGlide = useCallback(() => {
+    if (glideFrameRef.current != null)
+      cancelAnimationFrame(glideFrameRef.current)
+    glideFrameRef.current = null
+  }, [])
+
   const commitCamera = useCallback(
     (next: Camera) => {
+      stopGlide()
       cameraRef.current = next
       dirtyRef.current.camera = false
       paintCamera()
     },
-    [paintCamera]
+    [paintCamera, stopGlide]
+  )
+
+  /** Animate to a camera. Any pan, zoom, or press takes over from there. */
+  const glideTo = useCallback(
+    (target: Camera) => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        commitCamera(target)
+        return
+      }
+      stopGlide()
+      const from = cameraRef.current
+      let start: number | null = null
+      const step = (now: number) => {
+        start ??= now
+        const t = Math.min(1, (now - start) / CAMERA_GLIDE_MS)
+        cameraRef.current = cameraBetween(from, target, 1 - (1 - t) ** 3)
+        markCameraMoving()
+        paintCamera()
+        glideFrameRef.current = t < 1 ? requestAnimationFrame(step) : null
+      }
+      glideFrameRef.current = requestAnimationFrame(step)
+    },
+    [commitCamera, markCameraMoving, paintCamera, stopGlide]
   )
 
   const setTrashArmedState = useCallback((next: boolean) => {
@@ -429,14 +473,14 @@ export function Board({
           percent / 100,
           rect
         )
-        commitCamera(next)
+        glideTo(next)
       },
       fitToContent: () => {
         const viewport = viewportRef.current
         if (!viewport) return
         const rect = viewport.getBoundingClientRect()
         const next = cameraFitContent(itemsRef.current, rect)
-        commitCamera(next)
+        glideTo(next)
       },
       centerOn: (id: string) => {
         const viewport = viewportRef.current
@@ -481,8 +525,9 @@ export function Board({
       if (armTimerRef.current) clearTimeout(armTimerRef.current)
       if (cameraIdleTimerRef.current) clearTimeout(cameraIdleTimerRef.current)
       cameraIdleTimerRef.current = null
+      stopGlide()
     }
-  }, [])
+  }, [stopGlide])
 
   const hitTest = useCallback(
     (boardX: number, boardY: number) =>
@@ -846,6 +891,7 @@ export function Board({
   })
 
   const moveCamera = (next: Camera) => {
+    stopGlide()
     cameraRef.current = next
     dirtyRef.current.camera = true
     markCameraMoving()
@@ -965,6 +1011,7 @@ export function Board({
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!viewportRef.current) return
+    stopGlide()
     runQueuedMoves()
     modalityRef.current = "pointer"
     lastPointerTypeRef.current = e.pointerType
@@ -1204,7 +1251,7 @@ export function Board({
       role="group"
       aria-label="Board"
       className={cn(
-        "markx-dot-bg relative h-full w-full cursor-default touch-none overflow-hidden select-none",
+        "relative h-full w-full cursor-default touch-none overflow-hidden bg-canvas select-none",
         className
       )}
       onKeyDown={onKeyDown}
@@ -1246,6 +1293,19 @@ export function Board({
         }
       }}
     >
+      {/* The grid is larger than the view. Clip it here, or it would make the
+          board scrollable and focusing a card would shift the camera. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 overflow-clip"
+      >
+        <div
+          ref={gridRef}
+          className="markx-dot-grid"
+          suppressHydrationWarning
+          style={{ transform: gridTransform(initialCamera) }}
+        />
+      </div>
       <div
         ref={layerRef}
         className={cn(

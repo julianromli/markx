@@ -246,7 +246,7 @@ for (const size of sizes) {
       .getByRole("menuitem", { name: label })
       .or(page.getByRole("menuitemradio", { name: label }))
       .click()
-    await page.waitForTimeout(100)
+    await page.waitForTimeout(350)
   }
   const run = async (kind, name = kind) => {
     const stopTrace = args.trace?.split(",").includes(name.replace(/\W+/g, ""))

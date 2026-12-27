@@ -116,6 +116,36 @@ describe("store persistence with a sync engine", () => {
     expect(lastPushed.folders[0]?.name).toBe("Reading list")
   })
 
+  it("retires an image's assets on every step that removes it", () => {
+    const { store } = makeStore()
+    const onStateChange = vi.fn()
+    store.attachSync({
+      onStateChange,
+      subscribe: () => () => {},
+    } as unknown as SyncEngine)
+    const image = store.actions.createImage({
+      id: "img",
+      folderId: null,
+      imageId: "original",
+      thumbId: "preview",
+      mime: "image/png",
+      naturalWidth: 10,
+      naturalHeight: 10,
+      x: 0,
+      y: 0,
+    })
+    const lastDeleted = () => onStateChange.mock.calls.at(-1)?.[1]
+
+    store.actions.deleteItems([image.id])
+    expect(lastDeleted()).toEqual(["original", "preview"])
+    store.actions.undo()
+    expect(store.getState().images).toHaveLength(1)
+    expect(lastDeleted()).toEqual([])
+    store.actions.redo()
+    expect(store.getState().images).toHaveLength(0)
+    expect(lastDeleted()).toEqual(["original", "preview"])
+  })
+
   it("MX-02 a successful cloud save keeps the local undo history", async () => {
     vi.useFakeTimers()
     const { store } = makeStore()

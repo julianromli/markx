@@ -8,10 +8,7 @@ import {
   sharedBoards,
   workspaces,
 } from "@/lib/db/schema"
-import {
-  filterDeletedImageIdsForState,
-  mergeWorkspaceStates,
-} from "@/lib/markx/merge-workspace"
+import { mergeWorkspaceStates } from "@/lib/markx/merge-workspace"
 import type { MarkxState } from "@/lib/markx/types"
 import type {
   SharedBoardAccess,
@@ -23,7 +20,7 @@ import type {
   SharedBoardSnapshot,
   SharedWithMeBoard,
 } from "@/lib/markx/shared-board"
-import { softDeleteAssetRows } from "@/lib/server/assets.server"
+import { reconcileAssetRows } from "@/lib/server/assets.server"
 import {
   assertWorkspaceEntityLimit,
   getEntitlementsForUser,
@@ -426,10 +423,11 @@ export async function saveSharedBoardForUser(
 
       if (boardUpdated.length === 0) return { kind: "race" as const }
 
-      await softDeleteAssetRows(
+      await reconcileAssetRows(
         tx,
         lockedBoard.ownerUserId,
-        filterDeletedImageIdsForState(input.deletedImageIds, newState)
+        newState,
+        input.deletedImageIds
       )
 
       return {

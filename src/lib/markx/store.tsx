@@ -420,15 +420,29 @@ export function createMarkxStore(
     }
   }
 
+  /**
+   * Adopt an undo/redo snapshot. A step can remove images (redo a delete,
+   * undo an add), so their assets are retired like any other delete. Steps
+   * that bring images back need nothing here: the save restores them.
+   */
+  function travelTo(snapshot: MarkxState) {
+    const next = reconcileEnrich(snapshot)
+    const kept = new Set(next.images.flatMap(imageAssetIds))
+    for (const id of state.images.flatMap(imageAssetIds)) {
+      if (!kept.has(id)) pendingDeletedImageIds.add(id)
+    }
+    state = next
+    emit()
+    persist()
+  }
+
   const actions: MarkxActions = {
     undo() {
       coalesceKey = null
       const previous = past.pop()
       if (!previous) return
       future.push({ id: previous.id, snapshot: cloneState(state) })
-      state = reconcileEnrich(previous.snapshot)
-      emit()
-      persist()
+      travelTo(previous.snapshot)
     },
 
     redo() {
@@ -436,9 +450,7 @@ export function createMarkxStore(
       const next = future.pop()
       if (!next) return
       past.push({ id: next.id, snapshot: cloneState(state) })
-      state = reconcileEnrich(next.snapshot)
-      emit()
-      persist()
+      travelTo(next.snapshot)
     },
 
     deleteItems(ids) {

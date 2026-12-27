@@ -2,10 +2,9 @@ import { and, eq, sql } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import { workspaces } from "@/lib/db/schema"
-import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
 import { createEmptyState } from "@/lib/markx/seed"
 import type { MarkxState } from "@/lib/markx/types"
-import { softDeleteAssetRows } from "@/lib/server/assets.server"
+import { reconcileAssetRows } from "@/lib/server/assets.server"
 import {
   assertWorkspaceEntityLimit,
   getEntitlementsForUser,
@@ -150,11 +149,7 @@ export async function saveWorkspaceForUser(
         return { kind: "race" as const }
       }
 
-      await softDeleteAssetRows(
-        tx,
-        userId,
-        filterDeletedImageIdsForState(input.deletedImageIds, stateToWrite)
-      )
+      await reconcileAssetRows(tx, userId, stateToWrite, input.deletedImageIds)
       return {
         kind: "saved" as const,
         version: rows[0].version,
@@ -303,7 +298,7 @@ export async function overwriteWorkspaceForUser(
         })
 
       if (rows.length === 0) return null
-      await softDeleteAssetRows(tx, userId, input.deletedImageIds)
+      await reconcileAssetRows(tx, userId, input.state, input.deletedImageIds)
       return rows[0]
     })
 

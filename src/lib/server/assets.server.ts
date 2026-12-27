@@ -4,6 +4,9 @@ import { mapWithConcurrency } from "@/lib/concurrency"
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
 import { assets } from "@/lib/db/schema"
+import { imageAssetIds } from "@/lib/markx/board-items"
+import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
+import type { MarkxState } from "@/lib/markx/types"
 import {
   ASSET_CLEANUP_CONCURRENCY,
   ASSET_RETENTION_DAYS,
@@ -12,17 +15,39 @@ import {
 
 type AssetMutationDb = Pick<Database, "update">
 
-export async function softDeleteAssetRows(
+/**
+ * Match asset rows to the workspace state being written, in the same
+ * transaction: soft-delete the removed images, and restore any the state
+ * still refers to. Undoing a delete brings an image back after its assets
+ * were marked, and without the restore the cleanup cron would remove them.
+ */
+export async function reconcileAssetRows(
   db: AssetMutationDb,
   userId: string,
-  imageIds: string[] | undefined
+  state: MarkxState,
+  deletedImageIds: string[] | undefined
 ): Promise<void> {
-  if (!imageIds || imageIds.length === 0) return
+  const removed = filterDeletedImageIdsForState(deletedImageIds, state)
+  if (removed.length > 0) {
+    await db
+      .update(assets)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(assets.userId, userId), inArray(assets.id, removed)))
+  }
 
-  await db
-    .update(assets)
-    .set({ deletedAt: new Date() })
-    .where(and(eq(assets.userId, userId), inArray(assets.id, imageIds)))
+  const referenced = state.images.flatMap(imageAssetIds)
+  if (referenced.length > 0) {
+    await db
+      .update(assets)
+      .set({ deletedAt: null })
+      .where(
+        and(
+          eq(assets.userId, userId),
+          isNotNull(assets.deletedAt),
+          inArray(assets.id, referenced)
+        )
+      )
+  }
 }
 
 export async function cleanupExpiredAssets(): Promise<void> {

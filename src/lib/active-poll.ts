@@ -20,21 +20,35 @@ export function startActivePoll(
 ): () => void {
   let sawInput = false
   let due = false
+  let timer: ReturnType<typeof setInterval> | undefined
 
   const run = () => {
     sawInput = false
     due = false
+    // A held-back run starts a new interval, so the next tick is not too soon.
+    schedule()
     poll()
   }
   const handleInput = () => {
     sawInput = true
     if (due) run()
   }
-  const timer = setInterval(() => {
-    if (document.visibilityState === "hidden") return
-    if (sawInput) run()
-    else due = true
-  }, intervalMs)
+  const schedule = () => {
+    clearInterval(timer)
+    timer = setInterval(() => {
+      if (document.visibilityState === "hidden") return
+      if (sawInput) run()
+      else due = true
+    }, intervalMs)
+  }
+  // Callers check on their own when the tab becomes visible again.
+  const handleVisibility = () => {
+    sawInput = false
+    due = false
+    schedule()
+  }
+  schedule()
+  document.addEventListener("visibilitychange", handleVisibility)
   const options = { capture: true, passive: true }
   for (const name of INPUT_EVENTS) {
     window.addEventListener(name, handleInput, options)
@@ -42,6 +56,7 @@ export function startActivePoll(
 
   return () => {
     clearInterval(timer)
+    document.removeEventListener("visibilitychange", handleVisibility)
     for (const name of INPUT_EVENTS) {
       window.removeEventListener(name, handleInput, options)
     }

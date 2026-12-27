@@ -82,7 +82,7 @@ export async function saveWorkspaceForUser(
     // Optimistic version check: a stale baseVersion must not replace
     // concurrent additions (e.g. an extension bookmark). The check is part of
     // the update itself, so a normal save never reads the old state back.
-    const saved = await db.transaction(async (tx) => {
+    const { saved, current } = await db.transaction(async (tx) => {
       const rows = await tx
         .update(workspaces)
         .set({
@@ -101,10 +101,20 @@ export async function saveWorkspaceForUser(
           updatedAt: workspaces.updatedAt,
         })
       const row = rows.at(0)
-      if (!row) return null
-      await reconcileAssetRows(tx, userId, input.state, input.deletedImageIds)
-      return row
+      if (row) {
+        await reconcileAssetRows(tx, userId, input.state, input.deletedImageIds)
+        return { saved: row }
+      }
+      // The client merges with this snapshot and overwrites the cloud, so an
+      // old one would lose edits. Hyperdrive never caches in a transaction.
+      const currentRows = await tx
+        .select()
+        .from(workspaces)
+        .where(eq(workspaces.userId, userId))
+        .limit(1)
+      return { current: currentRows.at(0) }
     })
+
     if (saved) {
       await publishWorkspaceVersion(userId, saved.version)
       return {
@@ -114,15 +124,6 @@ export async function saveWorkspaceForUser(
         state: input.state,
       }
     }
-
-    // Not saved. The client 3-way-merges against this snapshot and retries.
-    const current = (
-      await db
-        .select()
-        .from(workspaces)
-        .where(eq(workspaces.userId, userId))
-        .limit(1)
-    ).at(0)
     return current
       ? toConflictResult(current)
       : { ok: false, reason: "error", message: "Workspace not found" }

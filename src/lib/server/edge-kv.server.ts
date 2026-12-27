@@ -15,20 +15,22 @@ const PURGE_DUE_KEY = "markx:asset-purge-due"
 
 /** The shortest KV allows, so another location sees a new version soon. */
 const VERSION_CACHE_TTL_S = 30
-/** Bounds how long a marker can be wrong after a failed write. */
-const VERSION_EXPIRATION_TTL_S = 24 * 60 * 60
+/**
+ * Bounds how long a marker can be wrong, after a failed write or when two
+ * writes land out of order. Short costs little: by then the 15-minute JWT has
+ * usually expired too, and renewing it wakes the database anyway.
+ */
+const VERSION_EXPIRATION_TTL_S = 60 * 60
+/** KV accepts one write per second for each key. */
+const WRITE_RETRY_MS = 1100
 
 async function readNumber(
   key: string,
   options?: { cacheTtl: number }
 ): Promise<number | null> {
-  try {
-    const { env } = await import("cloudflare:workers")
-    const value = Number((await env.OAUTH_KV.get(key, options)) ?? Number.NaN)
-    return Number.isFinite(value) ? value : null
-  } catch {
-    return null
-  }
+  const { env } = await import("cloudflare:workers")
+  const value = Number((await env.OAUTH_KV.get(key, options)) ?? Number.NaN)
+  return Number.isFinite(value) ? value : null
 }
 
 async function writeNumber(
@@ -38,7 +40,13 @@ async function writeNumber(
 ): Promise<void> {
   try {
     const { env } = await import("cloudflare:workers")
-    await env.OAUTH_KV.put(key, String(value), options)
+    const put = () => env.OAUTH_KV.put(key, String(value), options)
+    try {
+      await put()
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, WRITE_RETRY_MS))
+      await put()
+    }
   } catch (error) {
     console.warn(
       `[markx kv] could not write ${key.split(":", 2).join(":")}`,
@@ -48,19 +56,17 @@ async function writeNumber(
 }
 
 /** Finish KV work after the response, so it adds no latency to a save. */
-async function inBackground(work: Promise<void>): Promise<void> {
-  try {
-    const { waitUntil } = await import("cloudflare:workers")
-    waitUntil(work)
-  } catch {
-    await work
-  }
+async function inBackground(work: () => Promise<void>): Promise<void> {
+  const { waitUntil } = await import("cloudflare:workers")
+  waitUntil(work())
 }
 
 export function readWorkspaceVersionMarker(
   userId: string
 ): Promise<number | null> {
-  return readNumber(versionKey(userId), { cacheTtl: VERSION_CACHE_TTL_S })
+  return readNumber(versionKey(userId), {
+    cacheTtl: VERSION_CACHE_TTL_S,
+  }).catch(() => null)
 }
 
 /**
@@ -71,34 +77,31 @@ export function publishWorkspaceVersion(
   userId: string,
   version: number
 ): Promise<void> {
-  return inBackground(
+  return inBackground(() =>
     writeNumber(versionKey(userId), version, {
       expirationTtl: VERSION_EXPIRATION_TTL_S,
     })
   )
 }
 
-/** When the oldest soft-deleted asset becomes due, or null if none is known. */
+/**
+ * When the oldest soft-deleted asset becomes due, or null if none is known.
+ * Reads as already due while KV is unavailable, so the cleanup still runs.
+ */
 export function readAssetPurgeDue(): Promise<number | null> {
-  return readNumber(PURGE_DUE_KEY)
+  return readNumber(PURGE_DUE_KEY).catch(() => 0)
 }
 
 /** Note that an asset was soft-deleted. An earlier due time is kept. */
 export function noteAssetPurgeDue(dueAt: number): Promise<void> {
-  return inBackground(
+  return inBackground(() =>
     readAssetPurgeDue().then((known) =>
       known === null ? writeNumber(PURGE_DUE_KEY, dueAt) : undefined
     )
   )
 }
 
-/** Replace the due time after a purge, or clear it when nothing is left. */
-export async function resetAssetPurgeDue(dueAt: number | null): Promise<void> {
-  if (dueAt !== null) return writeNumber(PURGE_DUE_KEY, dueAt)
-  try {
-    const { env } = await import("cloudflare:workers")
-    await env.OAUTH_KV.delete(PURGE_DUE_KEY)
-  } catch (error) {
-    console.warn("[markx kv] could not clear the asset purge time", error)
-  }
+/** Replace the due time after a purge. */
+export function resetAssetPurgeDue(dueAt: number): Promise<void> {
+  return writeNumber(PURGE_DUE_KEY, dueAt)
 }

@@ -131,10 +131,10 @@ export default {
   },
 
   async scheduled(
-    event: ScheduledEvent,
+    _event: ScheduledEvent,
     _env: Env,
     ctx: ExecutionContext
   ): Promise<void> {
-    ctx.waitUntil(cleanupExpiredAssetsIfDue(new Date(event.scheduledTime)))
+    ctx.waitUntil(cleanupExpiredAssetsIfDue(new Date()))
   },
 }

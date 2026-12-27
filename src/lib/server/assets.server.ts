@@ -114,8 +114,10 @@ export async function cleanupExpiredAssets(): Promise<void> {
     const [next] = await db
       .select({ deletedAt: min(assets.deletedAt) })
       .from(assets)
+    // With nothing left, still look again in a week: a save that is committing
+    // a delete right now is not visible here, and relies on this time.
     await resetAssetPurgeDue(
-      next.deletedAt ? next.deletedAt.getTime() + ASSET_RETENTION_MS : null
+      (next.deletedAt?.getTime() ?? Date.now()) + ASSET_RETENTION_MS
     )
   })
 }

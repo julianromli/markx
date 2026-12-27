@@ -37,7 +37,8 @@ describe("auth proxy helpers", () => {
       } as Request)
 
     expect(check({})).toBe(true)
-    expect(check({ cookie: "theme=dark" })).toBe(true)
+    expect(check({ cookie: "theme=dark; from=/oauth/authorize" })).toBe(true)
+    expect(check({ cookie: "a=1; neon-auth.session_data=b" })).toBe(false)
     expect(check({}, "get-session?disableCookieCache=true")).toBe(true)
 
     expect(check({ cookie: "__Secure-neon-auth.session_token=a" })).toBe(false)

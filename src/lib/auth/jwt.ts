@@ -49,12 +49,16 @@ async function getKeySet(env: JwtEnv, issuer: string): Promise<KeySet> {
 /** Only after a token verified, so forged tokens cannot cause KV writes. */
 async function storeFetchedKeys(env: JwtEnv, keys: KeySet): Promise<void> {
   if (keys.cache.uat === undefined || keys.cache.uat === keys.storedAt) return
+  const previous = keys.storedAt
   keys.storedAt = keys.cache.uat
   await env.OAUTH_KV?.put(
     `markx:jwks:${keys.issuer}`,
     JSON.stringify(keys.cache),
     { expirationTtl: JWKS_MAX_AGE_S }
-  ).catch(() => undefined)
+  ).catch(() => {
+    // Let a later request try again.
+    keys.storedAt = previous
+  })
 }
 
 /**

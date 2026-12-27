@@ -41,8 +41,9 @@ export async function getDb() {
   const sql = postgres(connectionString, {
     // Hyperdrive already pools; a small local max keeps Workers memory lean.
     max: 5,
-    // Keeps Hyperdrive's query cache out of the way: it could serve a
-    // workspace from before the caller's last save for up to a minute.
+    // drizzle runs `sql.unsafe`, which never prepares. Note that Hyperdrive may
+    // still answer a plain SELECT from its cache, up to 75 seconds old, unless
+    // caching is off in its config. Read inside a transaction to be sure.
     prepare: false,
     // No array columns, so skip the pg_type query on every new connection.
     fetch_types: false,

@@ -44,8 +44,8 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 ## Keeping the database asleep
 
 Neon bills compute for as long as it is awake, and on the Launch plan it only
-suspends after 5 idle minutes. The number of wakes sets the bill, not how heavy
-the queries are, so checks that run often must not reach Postgres. Neon Auth
+suspends after 5 idle minutes. Our queries take milliseconds, so the number of
+wakes drives the bill, and checks that run often must not reach Postgres. Neon Auth
 counts too: its endpoints, the JWKS one included, read from the same database.
 
 - `server.ts` answers a session check without a session cookie itself.

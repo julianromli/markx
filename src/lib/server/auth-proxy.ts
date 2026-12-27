@@ -28,7 +28,8 @@ export function isAnonymousSessionCheck(request: Request): boolean {
   if (url.pathname !== "/api/auth/get-session") return false
   if (url.searchParams.has("neon_auth_session_verifier")) return false
   if (request.headers.has("authorization")) return false
-  return !/auth|session/i.test(request.headers.get("cookie") ?? "")
+  const cookies = (request.headers.get("cookie") ?? "").split(";")
+  return !cookies.some((cookie) => /auth|session/i.test(cookie.split("=")[0]))
 }
 
 export function buildAuthTargetUrl(

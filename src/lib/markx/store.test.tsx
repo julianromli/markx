@@ -34,7 +34,7 @@ type EngineStub = {
   getLoadedState: () => MarkxState
   hasCachedState: () => boolean
   refreshFromCloud: ReturnType<typeof vi.fn>
-  checkRemoteVersion: ReturnType<typeof vi.fn>
+  pullRemoteChanges: ReturnType<typeof vi.fn>
   resendUnsentEdits: ReturnType<typeof vi.fn>
   destroy: ReturnType<typeof vi.fn>
   subscribe: ReturnType<typeof vi.fn>
@@ -67,7 +67,7 @@ async function setupProvider(opts: {
       getLoadedState: () => opts.cachedState ?? emptyState,
       hasCachedState: () => Boolean(opts.cachedState),
       refreshFromCloud: vi.fn(async () => emptyState),
-      checkRemoteVersion: vi.fn(async () => {}),
+      pullRemoteChanges: vi.fn(async () => {}),
       resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),
@@ -165,7 +165,7 @@ describe("MarkxProvider authenticated bootstrap", () => {
       getLoadedState: () => populatedState,
       hasCachedState: () => false,
       refreshFromCloud: vi.fn(async () => populatedState),
-      checkRemoteVersion: vi.fn(async () => {}),
+      pullRemoteChanges: vi.fn(async () => {}),
       resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),
@@ -245,7 +245,7 @@ describe("MarkxProvider authenticated bootstrap", () => {
       getLoadedState: () => emptyState,
       hasCachedState: () => false,
       refreshFromCloud: vi.fn(() => cloudState.promise),
-      checkRemoteVersion: vi.fn(async () => {}),
+      pullRemoteChanges: vi.fn(async () => {}),
       resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),
@@ -301,7 +301,7 @@ describe("MarkxProvider authenticated bootstrap", () => {
 
     expect(createFromCache).toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
-    expect(engine.checkRemoteVersion).toHaveBeenCalledTimes(1)
+    expect(engine.pullRemoteChanges).toHaveBeenCalledTimes(1)
   })
 
   it("loads cloud when authenticated cache is empty", async () => {
@@ -334,7 +334,7 @@ describe("MarkxProvider authenticated bootstrap", () => {
       getLoadedState: () => emptyState,
       hasCachedState: () => false,
       refreshFromCloud: vi.fn(() => cloudState.promise),
-      checkRemoteVersion: vi.fn(async () => {}),
+      pullRemoteChanges: vi.fn(async () => {}),
       resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),

@@ -8,6 +8,7 @@ import {
 } from "./board-items"
 import { enrichLink } from "./enrich"
 import { REUPLOAD_AFTER_MS } from "./image-limits"
+import { threeWayMergeWorkspaceStates } from "./merge-workspace"
 import { createEmptyState, nextZ } from "./state"
 import { localMarkxStorage, sweepOrphanImageBlobs } from "./storage"
 import type { MarkxStorage } from "./storage"
@@ -277,6 +278,11 @@ export function createMarkxStore(
    */
   let syncEngine: SyncEngine | null = null
   let syncUnsub: (() => void) | null = null
+  /**
+   * What the engine last got from or gave to this store. The store can be
+   * ahead of it: link previews are filled in here without a save.
+   */
+  let engineState: MarkxState | null = null
 
   /**
    * Image IDs removed since the last sync. Accumulated across multiple
@@ -327,6 +333,7 @@ export function createMarkxStore(
       if (opts?.sync === false) return
       const deleted = [...pendingDeletedImageIds]
       pendingDeletedImageIds.clear()
+      engineState = state
       syncEngine.onStateChange(state, deleted)
       return
     }
@@ -420,6 +427,7 @@ export function createMarkxStore(
 
   function replaceState(newState: MarkxState, opts?: { persist?: boolean }) {
     state = settleStaleEnrichStatus(newState)
+    engineState = newState
     past = []
     future = []
     emit()
@@ -428,6 +436,26 @@ export function createMarkxStore(
     if (opts?.persist !== false) {
       persist()
     }
+  }
+
+  /**
+   * Take over a board the engine got from the cloud. Undo steps get the same
+   * remote changes, so undoing keeps working and never takes back something
+   * another device did.
+   */
+  function adoptRemoteState(next: MarkxState) {
+    const previous = engineState ?? state
+    const rebase = (local: MarkxState) =>
+      threeWayMergeWorkspaceStates(previous, local, next)
+    const rebaseEntry = (entry: HistoryEntry): HistoryEntry => ({
+      id: entry.id,
+      snapshot: rebase(entry.snapshot),
+    })
+    state = rebase(state)
+    engineState = next
+    past = past.map(rebaseEntry)
+    future = future.map(rebaseEntry)
+    emit()
   }
 
   /**
@@ -895,21 +923,19 @@ export function createMarkxStore(
       saveTimer = null
       pendingSave = null
       syncEngine = engine
-      // Adopt authoritative state only for explicit cloud adopts (bootstrap
-      // load, stale-banner reload, shared-board lift). Save acks never emit
-      // state, so they cannot overwrite newer local edits or undo history.
+      engineState = null
+      // Only sent when the board changed outside this tab. Plain save acks
+      // never carry a state.
       syncUnsub = engine.subscribe((_status, _conflict, authoritativeState) => {
         if (!authoritativeState || syncEngine !== engine) return
-        state = authoritativeState
-        past = []
-        future = []
-        emit()
+        adoptRemoteState(authoritativeState)
       })
     },
     detachSync() {
       syncUnsub?.()
       syncUnsub = null
       syncEngine = null
+      engineState = null
       pendingDeletedImageIds.clear()
     },
     flush,

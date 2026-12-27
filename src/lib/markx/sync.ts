@@ -220,6 +220,18 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
   },
 }
 
+/** Other writers can win a few times in a row before the save gives up. */
+const MAX_MERGE_ATTEMPTS = 5
+
+function isTypingText(): boolean {
+  if (typeof document === "undefined") return false
+  return Boolean(
+    document.activeElement?.closest(
+      'input, textarea, [contenteditable]:not([contenteditable="false"])'
+    )
+  )
+}
+
 /**
  * SyncEngine orchestrates local ↔ cloud sync for one logged-in user.
  * It is created on login and destroyed on sign-out.
@@ -227,9 +239,8 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
  * Personal sync uses optimistic versioning. On conflict the engine
  * 3-way-merges against the last adopted snapshot (keeps concurrent
  * additions such as an extension bookmark, honors local and remote
- * deletes) and writes the result. No conflict dialog. When another
- * device moves the cloud version ahead, a stale banner can prompt a
- * full reload.
+ * deletes) and writes the result. No conflict dialog, and no reload
+ * needed: newer cloud copies are adopted as they are noticed.
  *
  * Responsibilities:
  *  1. Hydrate from the per-user IndexedDB cache for instant revisit paint.
@@ -237,8 +248,8 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
  *  3. Debounce local edits and push coalesced snapshots; 3-way merge
  *     then overwrite on optimistic-version conflict.
  *  4. Queue writes when offline and flush them on reconnect.
- *  5. Cheap version poll while visible; surface a dismissible stale banner
- *     when remote version is ahead (Reload adopts cloud via reloadFromCloud).
+ *  5. Check the version when the app opens, returns, or reconnects, and now
+ *     and then while in use. A newer cloud copy is adopted without asking.
  *  6. Upload queued image assets to R2.
  */
 export class SyncEngine {
@@ -273,10 +284,9 @@ export class SyncEngine {
    * mid-save user edits.
    */
   private editGeneration = 0
-  /** Cloud version is ahead of this tab's last confirmed version. */
-  private stale = false
-  /** User dismissed the stale banner until remote moves ahead again. */
-  private staleBannerDismissed = false
+  private pulling: Promise<void> | null = null
+  /** Set while a newer cloud copy waits for the user to stop typing. */
+  private stopWaitingToPull: (() => void) | null = null
   private dependencies: SyncEngineDependencies
 
   private constructor(userId: string, dependencies: SyncEngineDependencies) {
@@ -333,30 +343,6 @@ export class SyncEngine {
 
   getUserId(): string {
     return this.userId
-  }
-
-  isStale(): boolean {
-    return this.stale
-  }
-
-  /** Stale and the user has not dismissed the banner. */
-  isStaleBannerVisible(): boolean {
-    return this.stale && !this.staleBannerDismissed
-  }
-
-  dismissStaleBanner(): void {
-    if (!this.stale || this.staleBannerDismissed) return
-    this.staleBannerDismissed = true
-    this.emitStatus()
-  }
-
-  private clearStale(notify = true): void {
-    const wasVisible = this.isStaleBannerVisible()
-    this.stale = false
-    this.staleBannerDismissed = false
-    if (notify && wasVisible) {
-      this.emitStatus()
-    }
   }
 
   private async initFromCache(): Promise<void> {
@@ -437,39 +423,61 @@ export class SyncEngine {
     await this.dependencies.storage.resetGuestState()
   }
 
+  /** Edits here are not in the cloud yet, or are on their way. */
+  private isDirty(): boolean {
+    return this.localEditsSinceLoad || this.isSyncing
+  }
+
   private isDestroyed(): boolean {
     return this.destroyed
   }
 
   /**
-   * Cheap version probe: if remote is ahead, mark stale (and re-show a
-   * dismissed banner). Does not load the full snapshot.
+   * Bring in what another device, the extension, or an AI app saved. Only
+   * the version is fetched when nothing changed.
+   *
+   * With unsaved edits here nothing is loaded: saving them runs into the
+   * newer version and merges both sides (see {@link runSync}).
    */
-  async checkRemoteVersion(): Promise<void> {
-    if (this.isDestroyed()) return
-    if (this.cloudVersion <= 0) return
+  pullRemoteChanges(): Promise<void> {
+    this.pulling ??= this.runPull()
+      .catch((err: unknown) => {
+        console.error("[markx sync] could not check for remote changes", err)
+      })
+      .finally(() => {
+        this.pulling = null
+      })
+    return this.pulling
+  }
 
-    try {
-      const remote = await this.dependencies.workspace.getVersion()
-      if (this.isDestroyed() || remote === null) return
+  private async runPull(): Promise<void> {
+    if (this.destroyed || !this.online || this.cloudVersion <= 0) return
+    const remote = await this.dependencies.workspace.getVersion()
+    if (this.isDestroyed() || remote === null) return
+    if (remote <= this.cloudVersion) return
+    if (isTypingText()) return this.pullAfterTyping()
+    await this.adoptNewerCloudIfClean(() => {
+      if (!isTypingText()) return true
+      this.pullAfterTyping()
+      return false
+    })
+  }
 
-      const wasVisible = this.isStaleBannerVisible()
-
-      if (remote > this.cloudVersion) {
-        this.stale = true
-        if (this.staleBannerDismissed) {
-          this.staleBannerDismissed = false
-        }
-      } else if (remote === this.cloudVersion) {
-        this.stale = false
-        this.staleBannerDismissed = false
-      }
-
-      if (this.isStaleBannerVisible() !== wasVisible) {
-        this.emitStatus()
-      }
-    } catch (err) {
-      console.error("[markx sync] checkRemoteVersion failed", err)
+  /**
+   * An open note editor does not follow the store, so text arriving under it
+   * would be overwritten by the next keystroke. Wait until it closes.
+   */
+  private pullAfterTyping(): void {
+    if (this.stopWaitingToPull) return
+    const handleFocusOut = () => {
+      this.stopWaitingToPull?.()
+      // After the editor has committed its text and focus has settled.
+      setTimeout(() => void this.pullRemoteChanges(), 0)
+    }
+    document.addEventListener("focusout", handleFocusOut)
+    this.stopWaitingToPull = () => {
+      document.removeEventListener("focusout", handleFocusOut)
+      this.stopWaitingToPull = null
     }
   }
 
@@ -504,53 +512,25 @@ export class SyncEngine {
   }
 
   /**
-   * Full-load + adopt for the stale banner Reload action.
-   * Clears pending local queue and treats cloud as source of truth.
-   */
-  async reloadFromCloud(): Promise<MarkxState | null> {
-    if (this.isDestroyed()) return null
-
-    await this.dependencies.storage.setPendingSnapshot(this.userId, null)
-    this.localEditsSinceLoad = false
-
-    try {
-      console.info("[markx sync] reloading workspace from cloud")
-      const snapshot = await this.dependencies.workspace.load()
-      if (this.isDestroyed()) return null
-
-      if (!snapshot) {
-        this.clearStale()
-        this.setStatus(this.online ? "saved" : "offline")
-        return null
-      }
-
-      return await this.adoptCloudSnapshot(snapshot)
-    } catch (err) {
-      console.error("[markx sync] reloadFromCloud failed", err)
-      if (this.isDestroyed()) return null
-      this.setStatus(this.online ? "saved" : "offline")
-      return null
-    }
-  }
-
-  /**
    * Load a newer cloud version without asking, but only while this tab has no
    * unsaved edits to lose. Used when a link points at something the cached
    * workspace does not have yet. Returns false when unsaved edits prevented
-   * the check; rejects when the cloud could not be reached.
+   * the check; rejects when the cloud could not be reached. `mayAdopt` gets a
+   * last say once the cloud copy has arrived.
    */
-  async adoptNewerCloudIfClean(): Promise<boolean> {
+  async adoptNewerCloudIfClean(
+    mayAdopt: () => boolean = () => true
+  ): Promise<boolean> {
     const pending = await this.dependencies.storage.getPendingSnapshot(
       this.userId
     )
-    const isDirty = () => this.localEditsSinceLoad || this.isSyncing
-    if (pending || isDirty()) return false
+    if (pending || this.isDirty()) return false
     const generation = this.editGeneration
     const snapshot = await this.dependencies.workspace.load()
     if (this.isDestroyed()) return false
     // The user may have edited while the request was in flight.
-    if (isDirty() || this.editGeneration !== generation) return false
-    if (snapshot && snapshot.version > this.cloudVersion) {
+    if (this.isDirty() || this.editGeneration !== generation) return false
+    if (snapshot && snapshot.version > this.cloudVersion && mayAdopt()) {
       await this.adoptCloudSnapshot(snapshot)
     }
     return true
@@ -559,20 +539,20 @@ export class SyncEngine {
   private async adoptCloudSnapshot(
     snapshot: WorkspaceSnapshot
   ): Promise<MarkxState> {
+    // Hand over the board before anything is awaited: an edit made in between
+    // would still be based on the old one.
     this.cloudVersion = snapshot.version
-    await this.dependencies.storage.setCloudVersion(
-      this.userId,
-      snapshot.version
-    )
     this.currentState = snapshot.state
     this.lastAdoptedState = cloneState(snapshot.state)
-    await this.dependencies.storage.saveUserState(this.userId, snapshot.state)
-    await this.finalizeFirstLoginBootstrap()
-    // The cloud copy replaced the local one, so nothing is waiting any more.
-    await this.dependencies.storage.setPendingSnapshot(this.userId, null)
     this.localEditsSinceLoad = false
-    this.clearStale(false)
     this.setStatus("saved", snapshot.state)
+
+    const { storage } = this.dependencies
+    await storage.setCloudVersion(this.userId, snapshot.version)
+    await storage.saveUserState(this.userId, this.currentState)
+    await this.finalizeFirstLoginBootstrap()
+    // The cloud copy replaced the local one, so nothing older is waiting.
+    if (!this.isDirty()) await storage.setPendingSnapshot(this.userId, null)
     // Resume uploads a closed tab left behind.
     void this.uploadRemainingAssets()
     void this.dropAbandonedAssets().catch((err: unknown) => {
@@ -621,8 +601,8 @@ export class SyncEngine {
   }
 
   /**
-   * Push the current state to the cloud. On optimistic conflict, 3-way
-   * merge and overwrite. Never sets status `conflict`.
+   * Push the current state to the cloud. When the cloud has moved on, merge
+   * both sides and save again. Never sets status `conflict`.
    */
   private async sync(): Promise<void> {
     if (this.isSyncing || this.destroyed) return
@@ -649,9 +629,8 @@ export class SyncEngine {
         PREVIEW_UPLOAD_CONCURRENCY
       )
 
-      const sentState = this.currentState
-      const generationAtStart = this.editGeneration
-      const baseVersion = this.cloudVersion
+      let sentState = this.currentState
+      let generationAtStart = this.editGeneration
       const deletedImageIds =
         await this.dependencies.storage.getDeletedImageIds(this.userId)
 
@@ -661,54 +640,72 @@ export class SyncEngine {
 
       let result = await this.dependencies.workspace.save({
         state: sentState,
-        baseVersion,
+        baseVersion: this.cloudVersion,
         deletedImageIds,
       })
 
       // 3-way merge on conflict so an open tab does not wipe additions
       // made elsewhere (chrome extension, another device).
-      let adoptedMerged: MarkxState | undefined
-      if (!result.ok && result.reason === "conflict") {
+      // Each try is based on the version it merged with, so a third writer
+      // cannot be overwritten either.
+      let merged: MarkxState | undefined
+      for (
+        let attempt = 0;
+        !result.ok &&
+        result.reason === "conflict" &&
+        attempt < MAX_MERGE_ATTEMPTS;
+        attempt += 1
+      ) {
         if (this.isDestroyed()) return
-        const localState = this.currentState
+        // Includes edits made while the last try was on its way.
+        sentState = this.currentState
+        generationAtStart = this.editGeneration
         // Without a known base, keep everything from both sides.
-        const merged = this.lastAdoptedState
+        merged = this.lastAdoptedState
           ? threeWayMergeWorkspaceStates(
               this.lastAdoptedState,
-              localState,
+              sentState,
               result.cloudState
             )
-          : mergeWorkspaceStates(localState, result.cloudState)
-        const mergedDeletes = filterDeletedImageIdsForState(
-          deletedImageIds,
-          merged
-        )
-        result = await this.dependencies.workspace.overwrite({
+          : mergeWorkspaceStates(sentState, result.cloudState)
+        result = await this.dependencies.workspace.save({
           state: merged,
-          deletedImageIds: mergedDeletes,
+          baseVersion: result.cloudVersion,
+          deletedImageIds: filterDeletedImageIdsForState(
+            deletedImageIds,
+            merged
+          ),
         })
-        if (result.ok) {
-          this.currentState = merged
-          adoptedMerged = merged
-          await this.dependencies.storage.saveUserState(this.userId, merged)
-        }
       }
 
       await queued
       if (result.ok) {
-        const written = adoptedMerged ?? sentState
-        this.lastAdoptedState = cloneState(written)
+        this.cloudVersion = result.version
+        this.lastAdoptedState = cloneState(merged ?? sentState)
+        if (merged) {
+          // Put edits made during the save on top of the merged board, and
+          // hand it over before anything is awaited (see adoptCloudSnapshot).
+          this.currentState = threeWayMergeWorkspaceStates(
+            sentState,
+            this.currentState,
+            merged
+          )
+          this.emitStatus(this.currentState)
+          await this.dependencies.storage.saveUserState(
+            this.userId,
+            this.currentState
+          )
+        }
         await this.applySuccessfulSave(
           result,
           generationAtStart,
-          deletedImageIds,
-          adoptedMerged
+          deletedImageIds
         )
         void this.uploadRemainingAssets()
       } else {
         // Generic error — keep the pending snapshot and mark as error
         // so the UI shows a retry indicator instead of "saved".
-        await this.queuePending(sentState)
+        await this.queuePending(this.currentState)
         this.setStatus("error")
       }
     } catch {
@@ -723,20 +720,15 @@ export class SyncEngine {
   private async applySuccessfulSave(
     result: Extract<SaveResult, { ok: true }>,
     generationAtStart: number,
-    deletedImageIds: string[],
-    authoritativeState?: MarkxState
+    deletedImageIds: string[]
   ): Promise<void> {
-    this.cloudVersion = result.version
     await this.dependencies.storage.setCloudVersion(this.userId, result.version)
     await this.retireDeletedImageIds(deletedImageIds)
-    this.clearStale(false)
 
-    // The ack only confirms the version unless a conflict merge produced a
-    // new snapshot the store must adopt (so an extension card appears).
     if (this.editGeneration === generationAtStart) {
       await this.dependencies.storage.setPendingSnapshot(this.userId, null)
       this.localEditsSinceLoad = false
-      this.setStatus("saved", authoritativeState)
+      this.setStatus("saved")
     } else {
       // Mid-save edits: keep local state, re-queue, and flush again.
       await this.queuePending(this.currentState)
@@ -952,7 +944,6 @@ export class SyncEngine {
     this.lastAdoptedState = cloneState(state)
     await this.dependencies.storage.saveUserState(this.userId, state)
     this.conflict = undefined
-    this.clearStale(false)
     this.setStatus("saved")
     return state
   }
@@ -981,7 +972,6 @@ export class SyncEngine {
       await this.dependencies.storage.clearDeletedImageIds(this.userId)
       await this.dependencies.storage.setPendingSnapshot(this.userId, null)
       this.conflict = undefined
-      this.clearStale(false)
       this.setStatus("saved")
     }
   }
@@ -1013,7 +1003,6 @@ export class SyncEngine {
     await this.dependencies.storage.setCloudVersion(this.userId, newVersion)
     await this.dependencies.storage.saveUserState(this.userId, newState)
     await this.dependencies.storage.setPendingSnapshot(this.userId, null)
-    this.clearStale(false)
     this.setStatus("saved", newState)
   }
 
@@ -1050,6 +1039,7 @@ export class SyncEngine {
     } else {
       this.setStatus("saved")
       void this.uploadRemainingAssets()
+      void this.pullRemoteChanges()
     }
   }
 
@@ -1089,18 +1079,17 @@ export class SyncEngine {
   private handleVisibilityChange = () => {
     if (typeof document === "undefined") return
     if (document.visibilityState !== "visible") return
-    void this.checkRemoteVersion()
+    void this.pullRemoteChanges()
   }
 
   /**
    * Version poll while the tab is in use, far apart so Neon can suspend.
-   * Returning to the tab also probes. Full reload is user-driven via the
-   * stale banner ({@link reloadFromCloud}).
+   * Returning to the tab also checks.
    */
   private startRealtimeRefresh(): void {
     if (typeof window === "undefined" || this.stopRefresh) return
     this.stopRefresh = startActivePoll(
-      () => void this.checkRemoteVersion(),
+      () => void this.pullRemoteChanges(),
       SYNC_VERSION_POLL_MS
     )
     document.addEventListener("visibilitychange", this.handleVisibilityChange)
@@ -1129,7 +1118,6 @@ export class SyncEngine {
     }
   }
 
-  /** Notify listeners even when status is unchanged (e.g. stale banner). */
   private emitStatus(authoritativeState?: MarkxState): void {
     for (const listener of this.listeners) {
       listener(this.status, this.conflict, authoritativeState)
@@ -1183,6 +1171,7 @@ export class SyncEngine {
     if (this.flushTimer) clearTimeout(this.flushTimer)
     if (this.uploadRetryTimer) clearTimeout(this.uploadRetryTimer)
     this.stopRefresh?.()
+    this.stopWaitingToPull?.()
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline)
       window.removeEventListener("offline", this.handleOffline)

@@ -41,6 +41,23 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
 
+## Workspace sync
+
+A signed-in board opens from the browser's own copy, then `SyncEngine` catches
+up. Users never have to reload or resolve anything.
+
+- **Pull.** When the app opens, returns, or reconnects, the engine compares
+  versions and adopts a newer cloud copy. It waits while the user is typing.
+- **Push.** Edits are saved with the version they are based on. If the cloud has
+  moved on, both sides are merged (`merge-workspace.ts`) and saved again.
+- **Merge.** Compares with the last common copy, field by field. If both sides
+  changed the same field, the device that saves last wins. Deletes win.
+- **Undo.** Remote changes are applied to the undo steps too, so undo only takes
+  back what was done on this device.
+
+`sync-devices.test.ts` runs real stores against a fake cloud. Add a case there
+when changing any of this.
+
 ## Keeping the database asleep
 
 Neon bills compute for as long as it is awake, and on the Launch plan it only

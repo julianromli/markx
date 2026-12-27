@@ -14,6 +14,11 @@ function stateWithFolder(id: string): MarkxState {
   }
 }
 
+/** The board sent by the last save. */
+function savedState(save: { mock: { calls: unknown[][] } }): MarkxState {
+  return (save.mock.calls.at(-1)?.[0] as { state: MarkxState }).state
+}
+
 function createDependencies(opts?: {
   cached?: MarkxState | null
   pending?: MarkxState | null
@@ -165,64 +170,6 @@ describe("SyncEngine optimistic sync", () => {
 
     expect(refreshed).toBe(remote)
     expect(engine.getCloudVersion()).toBe(5)
-    expect(engine.isStale()).toBe(false)
-    engine.destroy()
-  })
-
-  it("marks stale when remote version is ahead without loading state", async () => {
-    const { dependencies } = createDependencies({
-      cached: stateWithFolder("local"),
-    })
-    dependencies.storage.getCloudVersion = vi.fn(async () => 4)
-    dependencies.workspace.getVersion = vi.fn(async () => 7)
-
-    const engine = await SyncEngine.createFromCache("user-1", dependencies)
-    await engine.checkRemoteVersion()
-
-    expect(engine.isStale()).toBe(true)
-    expect(engine.isStaleBannerVisible()).toBe(true)
-    expect(dependencies.workspace.load).not.toHaveBeenCalled()
-    engine.destroy()
-  })
-
-  it("re-shows stale banner on the next version check after dismiss", async () => {
-    const { dependencies } = createDependencies()
-    dependencies.storage.getCloudVersion = vi.fn(async () => 4)
-    dependencies.workspace.getVersion = vi.fn(async () => 7)
-
-    const engine = await SyncEngine.createFromCache("user-1", dependencies)
-    await engine.checkRemoteVersion()
-    engine.dismissStaleBanner()
-    expect(engine.isStaleBannerVisible()).toBe(false)
-
-    await engine.checkRemoteVersion()
-    expect(engine.isStaleBannerVisible()).toBe(true)
-    engine.destroy()
-  })
-
-  it("reloadFromCloud adopts cloud and clears stale", async () => {
-    const remote = stateWithFolder("fresh-cloud")
-    const { dependencies } = createDependencies({
-      cached: stateWithFolder("stale-local"),
-    })
-    dependencies.storage.getCloudVersion = vi.fn(async () => 4)
-    dependencies.workspace.getVersion = vi.fn(async () => 7)
-    dependencies.workspace.load = vi.fn(async () => ({
-      id: "workspace",
-      userId: "user-1",
-      state: remote,
-      version: 7,
-      updatedAt: "later",
-    }))
-
-    const engine = await SyncEngine.createFromCache("user-1", dependencies)
-    await engine.checkRemoteVersion()
-    expect(engine.isStaleBannerVisible()).toBe(true)
-
-    const reloaded = await engine.reloadFromCloud()
-    expect(reloaded).toBe(remote)
-    expect(engine.isStale()).toBe(false)
-    expect(engine.getCloudVersion()).toBe(7)
     engine.destroy()
   })
 
@@ -268,7 +215,6 @@ describe("SyncEngine optimistic sync", () => {
     window.dispatchEvent(new Event("pointermove"))
     expect(dependencies.workspace.getVersion).toHaveBeenCalledTimes(1)
     expect(dependencies.workspace.load).not.toHaveBeenCalled()
-    expect(engine.isStale()).toBe(false)
     engine.destroy()
   })
 
@@ -291,7 +237,6 @@ describe("SyncEngine optimistic sync", () => {
     expect(engine.getStatus()).toBe("saved")
     expect(engine.getLoadedState()?.folders[0]?.id).toBe("laptop-folder")
     expect(save).toHaveBeenCalledTimes(1)
-    expect(engine.isStale()).toBe(false)
     engine.destroy()
   })
 
@@ -325,7 +270,7 @@ describe("SyncEngine optimistic sync", () => {
     vi.useFakeTimers()
     const local = stateWithFolder("laptop-folder")
     const cloud = stateWithFolder("extension-folder")
-    const { dependencies, save, overwrite } = createDependencies()
+    const { dependencies, save } = createDependencies()
     save.mockResolvedValueOnce({
       ok: false,
       reason: "conflict",
@@ -338,8 +283,11 @@ describe("SyncEngine optimistic sync", () => {
     engine.onStateChange(local)
     await vi.advanceTimersByTimeAsync(1500)
 
-    expect(overwrite).toHaveBeenCalledTimes(1)
-    const written = overwrite.mock.calls[0][0].state
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseVersion: 4 })
+    )
+    const written = savedState(save)
     expect(written.folders.map((folder) => folder.id)).toEqual([
       "extension-folder",
       "laptop-folder",
@@ -349,7 +297,7 @@ describe("SyncEngine optimistic sync", () => {
     expect(engine.getLoadedState()?.folders.map((folder) => folder.id)).toEqual(
       ["extension-folder", "laptop-folder"]
     )
-    expect(engine.getCloudVersion()).toBe(3)
+    expect(engine.getCloudVersion()).toBe(2)
     engine.destroy()
   })
 
@@ -459,36 +407,31 @@ describe("SyncEngine unsent edits after a reload", () => {
   })
 
   it("merges with the base from before the reload when the cloud moved", async () => {
-    const { dependencies, overwrite } = createDependencies({
+    const { dependencies, save } = createDependencies({
       cached: withFolders("kept", "mine"),
       pending: withFolders("kept", "mine"),
       pendingBase: { state: withFolders("kept", "deleted-here"), version: 4 },
-      saveResult: movedOn(withFolders("kept", "deleted-here", "theirs")),
     })
+    save.mockResolvedValueOnce(
+      movedOn(withFolders("kept", "deleted-here", "theirs"))
+    )
     const engine = await SyncEngine.createFromCache("user-1", dependencies)
     await engine.resendUnsentEdits()
 
-    expect(folderIds(overwrite.mock.calls[0][0].state)).toEqual([
-      "kept",
-      "mine",
-      "theirs",
-    ])
+    expect(folderIds(savedState(save))).toEqual(["kept", "mine", "theirs"])
     engine.destroy()
   })
 
   it("keeps both sides for edits queued by an older app version", async () => {
-    const { dependencies, overwrite } = createDependencies({
+    const { dependencies, save } = createDependencies({
       cached: withFolders("mine"),
       pending: withFolders("mine"),
-      saveResult: movedOn(withFolders("theirs")),
     })
+    save.mockResolvedValueOnce(movedOn(withFolders("theirs")))
     const engine = await SyncEngine.createFromCache("user-1", dependencies)
     await engine.resendUnsentEdits()
 
-    expect(folderIds(overwrite.mock.calls[0][0].state)).toEqual([
-      "mine",
-      "theirs",
-    ])
+    expect(folderIds(savedState(save))).toEqual(["mine", "theirs"])
     engine.destroy()
   })
 

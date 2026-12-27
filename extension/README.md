@@ -40,8 +40,9 @@ The extension instead uses the existing Bearer JWT path:
   The Worker verifies it with the Neon Auth JWKS, the same way
   server functions already do.
 - The session is kept in `chrome.storage.session`, so it is never written to
-  disk and is gone after a browser restart. The next popup open restores it
-  through the same refresh path as an expired token.
+  disk and is gone after a browser restart. The next popup open tries to
+  restore it through the same refresh path as an expired token, and asks the
+  user to sign in if that fails.
 - The JWT is short-lived (~15 minutes). On a 401 the popup asks the
   background to refresh once: it tries `/api/auth/token` from the
   service worker, then asks any open markx tab to recapture same-origin.
@@ -59,7 +60,7 @@ Run one command from the repository root to build the store bundle and zip archi
 bun run extension:build:store
 ```
 
-This command builds `extension/dist` with the store manifest (`MARKX_EXTENSION_TARGET=store`), verifies that no `localhost` hosts or remote scripts are present, and creates `extension/markx-extension-0.3.1.zip` with `manifest.json` at the zip root.
+This command builds `extension/dist` with the store manifest (`MARKX_EXTENSION_TARGET=store`), verifies that no `localhost` hosts or remote scripts are present, and creates `extension/markx-extension-0.3.2.zip` with `manifest.json` at the zip root.
 
 To return to a local dev build (with `localhost` host permissions and the Options base-URL override), run `bun run extension:build`.
 

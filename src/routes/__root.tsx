@@ -19,7 +19,7 @@ import {
 import appCss from "../styles.css?url"
 
 export const Route = createRootRoute({
-  head: () => ({
+  head: ({ matches }) => ({
     meta: [
       {
         charSet: "utf-8",
@@ -83,7 +83,10 @@ export const Route = createRootRoute({
     links: [
       {
         rel: "canonical",
-        href: SITE_URL,
+        href:
+          matches.at(-1)?.pathname.replace(/\/+$/, "") === PRIVACY_PATH
+            ? SITE_URL + PRIVACY_PATH
+            : SITE_URL,
       },
       {
         rel: "icon",

@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
+import { PRIVACY_PATH, SITE_URL } from "@/lib/site-meta"
+
 const LAST_UPDATED = "December 27, 2026"
 const DESCRIPTION =
   "What markx and the markx Chrome extension collect, why, and who processes it."
@@ -18,6 +20,7 @@ export const Route = createFileRoute("/privacy")({
     meta: [
       { title: "Privacy policy · markx" },
       { name: "description", content: DESCRIPTION },
+      { property: "og:url", content: SITE_URL + PRIVACY_PATH },
     ],
   }),
 })

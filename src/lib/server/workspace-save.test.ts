@@ -192,6 +192,11 @@ describe("cleanupExpiredAssetsIfDue", () => {
     const stored = () => fake.kv.get(PURGE_KEY)
     await noteAssetPurgeDue(100)
     await vi.waitFor(() => expect(stored()).toBe("100"))
+    await noteAssetPurgeDue(200)
+    // Long enough for a wrong background write to land.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(stored()).toBe("100")
+
     fake.kvDown = true
     await noteAssetPurgeDue(200)
     await vi.waitFor(() => expect(stored()).toBe("0"))

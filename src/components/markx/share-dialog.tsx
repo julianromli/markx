@@ -6,6 +6,7 @@ import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy"
 import { CheckCircleIcon } from "@phosphor-icons/react/dist/csr/CheckCircle"
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning"
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise"
+import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple"
 import { EyeIcon } from "@phosphor-icons/react/dist/csr/Eye"
 import { Avatar as OreoAvatar } from "@oreo-design/avatar/react"
 
@@ -19,6 +20,11 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -29,8 +35,15 @@ import {
   getSharedBoardAccess,
   regenerateSharedBoardLink,
   removeSharedBoardMember,
+  updateSharedBoardLinkSlug,
   updateSharedBoardLinkToggles,
 } from "@/lib/server/shared-board"
+import {
+  SHARE_SLUG_MIN,
+  cleanShareSlugInput,
+  isValidShareSlug,
+  toShareSlug,
+} from "@/lib/markx/share-slug"
 import type {
   SharedBoardAccessView,
   SharedBoardMemberInfo,
@@ -54,6 +67,125 @@ function shareUrl(token: string): string {
   return `${window.location.origin}/s/${token}`
 }
 
+/** Share URL as people read it: no protocol. */
+function displayUrl(token: string): string {
+  return shareUrl(token).replace(/^https?:\/\//, "")
+}
+
+/** Inline form that replaces the share link row while renaming the link. */
+function ShareLinkEditor({
+  boardId,
+  token,
+  folderName,
+  onSaved,
+  onCancel,
+}: {
+  boardId: string
+  token: string
+  folderName: string
+  onSaved: (token: string) => void
+  onCancel: () => void
+}) {
+  // Start from the current name, or from the folder name while the link is
+  // still a random code.
+  const [slug, setSlug] = useState(() =>
+    isValidShareSlug(token) ? token : toShareSlug(folderName)
+  )
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function save() {
+    const next = toShareSlug(slug)
+    if (!isValidShareSlug(next)) {
+      setError(`Use at least ${SHARE_SLUG_MIN} letters or numbers.`)
+      return
+    }
+    if (next === token) {
+      onCancel()
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      const result = await updateSharedBoardLinkSlug({
+        data: { boardId, slug: next },
+      })
+      if (result.ok) {
+        onSaved(result.token)
+        return
+      }
+      setError(
+        result.reason === "taken"
+          ? "That link is already taken. Try another one."
+          : "Could not update the link."
+      )
+    } catch {
+      setError("Could not update the link.")
+    }
+    setSaving(false)
+  }
+
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <InputGroup>
+        <InputGroupAddon className="max-w-[55%] min-w-0">
+          <span className="truncate font-normal">{displayUrl("")}</span>
+        </InputGroupAddon>
+        <InputGroupInput
+          id="share-link-slug"
+          autoFocus
+          autoCapitalize="none"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          value={slug}
+          placeholder="my-board"
+          aria-invalid={error !== null}
+          aria-describedby="share-link-slug-hint"
+          onChange={(e) => {
+            setSlug(cleanShareSlugInput(e.target.value))
+            setError(null)
+          }}
+        />
+      </InputGroup>
+      <div className="flex items-start justify-between gap-3">
+        <p
+          id="share-link-slug-hint"
+          aria-live="polite"
+          className={cn(
+            "text-xs text-pretty",
+            error ? "text-destructive" : "text-ink-muted"
+          )}
+        >
+          {error ??
+            "The current link stops working when you save. A simple name is easier for others to guess."}
+        </p>
+        <div className="flex shrink-0 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={saving}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" disabled={saving || !slug}>
+            {saving ? <Spinner /> : null}
+            Save
+          </Button>
+        </div>
+      </div>
+    </form>
+  )
+}
+
 function initials(email: string): string {
   const name = email.split("@")[0]
   const parts = name.split(/[._-]/).filter(Boolean)
@@ -75,6 +207,7 @@ export function ShareDialog({
   const [creating, setCreating] = useState(false)
   const [busyToken, setBusyToken] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [editingLink, setEditingLink] = useState(false)
   /** userId of the member row currently animating out before removal. */
   const [removingId, setRemovingId] = useState<string | null>(null)
   /** Which warning is shown. Kept mounted (clipped) while collapsing so the
@@ -86,6 +219,7 @@ export function ShareDialog({
 
   // Load the manage-access view when the folder is already shared.
   useEffect(() => {
+    setEditingLink(false)
     if (!open || !boardId) {
       setAccess(null)
       return
@@ -305,41 +439,74 @@ export function ShareDialog({
           <div className="space-y-5">
             {/* Share link */}
             <div className="space-y-1.5">
-              <Label>Share link</Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  readOnly
-                  value={link ? shareUrl(link.token) : "No active link"}
+              <Label htmlFor={editingLink ? "share-link-slug" : "share-link"}>
+                Share link
+              </Label>
+              {editingLink && link ? (
+                <ShareLinkEditor
+                  boardId={access.boardId}
+                  token={link.token}
+                  folderName={folder.name}
+                  onCancel={() => setEditingLink(false)}
+                  onSaved={(token) => {
+                    setAccess((prev) =>
+                      prev?.link
+                        ? { ...prev, link: { ...prev.link, token } }
+                        : prev
+                    )
+                    setEditingLink(false)
+                    toast.success("Link updated.")
+                  }}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="active:scale-[0.97]"
-                  disabled={!link}
-                  onClick={() => link && copyLink(link.token)}
-                  aria-label="Copy link"
-                >
-                  {copied ? (
-                    <CheckCircleIcon
-                      weight="fill"
-                      className="size-4 animate-[copy-pop_200ms_var(--ease-out-strong)] text-green-600"
-                    />
-                  ) : (
-                    <CopyIcon weight="regular" />
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  disabled={busyToken === "regen"}
-                  onClick={regenerate}
-                  aria-label="Regenerate link"
-                >
-                  <ArrowClockwiseIcon weight="regular" />
-                </Button>
-              </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
+                  <Input
+                    id="share-link"
+                    // Own row on phones, so the end of the link stays visible.
+                    className="basis-full sm:basis-auto"
+                    readOnly
+                    value={link ? displayUrl(link.token) : "No active link"}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="active:scale-[0.97]"
+                    disabled={!link}
+                    onClick={() => link && copyLink(link.token)}
+                    aria-label="Copy link"
+                  >
+                    {copied ? (
+                      <CheckCircleIcon
+                        weight="fill"
+                        className="size-4 animate-[copy-pop_200ms_var(--ease-out-strong)] text-green-600"
+                      />
+                    ) : (
+                      <CopyIcon weight="regular" />
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    disabled={!link || busyToken === "regen"}
+                    onClick={() => setEditingLink(true)}
+                    aria-label="Customize link"
+                  >
+                    <PencilSimpleIcon weight="regular" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    disabled={busyToken === "regen"}
+                    onClick={regenerate}
+                    aria-label="Regenerate link"
+                  >
+                    <ArrowClockwiseIcon weight="regular" />
+                  </Button>
+                </div>
+              )}
             </div>
 
             {/* Lightweight analytics */}

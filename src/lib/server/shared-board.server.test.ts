@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest"
 
-import { generateShareToken } from "@/lib/server/shared-board.server"
+import {
+  generateShareToken,
+  isUniqueViolation,
+  withFreshShareToken,
+} from "@/lib/server/shared-board.server"
 import { parseSharedBoardAssetPath } from "@/lib/server/shared-board-asset"
 
 describe("generateShareToken", () => {
-  it("produces URL-safe tokens of ~22 chars", () => {
-    const token = generateShareToken()
-    expect(token).toMatch(/^[A-Za-z0-9_-]+$/)
-    expect(token.length).toBeGreaterThanOrEqual(20)
-    expect(token.length).toBeLessThanOrEqual(24)
+  it("produces short tokens without look-alike characters", () => {
+    for (let i = 0; i < 200; i++) {
+      expect(generateShareToken()).toMatch(/^[2-9a-km-zA-HJKMNP-Z]{8}$/)
+    }
   })
 
   it("does not collide across many generations", () => {
@@ -19,8 +22,47 @@ describe("generateShareToken", () => {
       if (seen.has(t)) collisions += 1
       seen.add(t)
     }
-    // 16 bytes of entropy → collisions should be effectively zero.
+    // ~46 bits of entropy → collisions should be effectively zero.
     expect(collisions).toBe(0)
+  })
+})
+
+/** The shape drizzle throws: its own error with the Postgres one as cause. */
+function pgError(code: string): Error {
+  return new Error("Failed query", {
+    cause: Object.assign(new Error("pg"), { code }),
+  })
+}
+
+describe("withFreshShareToken", () => {
+  it("retries with a new token when the first one is in use", async () => {
+    const tried: string[] = []
+    const token = await withFreshShareToken((candidate) => {
+      tried.push(candidate)
+      return tried.length === 1
+        ? Promise.reject(pgError("23505"))
+        : Promise.resolve()
+    })
+    expect(tried).toHaveLength(2)
+    expect(token).toBe(tried[1])
+    expect(tried[0]).not.toBe(tried[1])
+  })
+
+  it("does not retry other database errors", async () => {
+    let calls = 0
+    await expect(
+      withFreshShareToken(() => {
+        calls += 1
+        return Promise.reject(pgError("42P01"))
+      })
+    ).rejects.toThrow("Failed query")
+    expect(calls).toBe(1)
+  })
+
+  it("recognises wrapped and bare unique violations only", () => {
+    expect(isUniqueViolation(pgError("23505"))).toBe(true)
+    expect(isUniqueViolation(pgError("23503"))).toBe(false)
+    expect(isUniqueViolation("23505")).toBe(false)
   })
 })
 

@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm"
+import { customAlphabet } from "nanoid"
 
 import { withDb } from "@/lib/db/client"
 import {
@@ -12,6 +13,7 @@ import {
   filterDeletedImageIdsForState,
   mergeWorkspaceStates,
 } from "@/lib/markx/merge-workspace"
+import { isValidShareSlug } from "@/lib/markx/share-slug"
 import type { MarkxState } from "@/lib/markx/types"
 import type {
   SharedBoardAccess,
@@ -22,6 +24,7 @@ import type {
   SharedBoardSaveResult,
   SharedBoardSnapshot,
   SharedWithMeBoard,
+  UpdateShareSlugResult,
 } from "@/lib/markx/shared-board"
 import { softDeleteAssetRows } from "@/lib/server/assets.server"
 import {
@@ -35,12 +38,36 @@ import {
 } from "@/lib/server/workspace-helpers"
 import type { SaveResult } from "@/lib/server/workspace-helpers"
 
-export function generateShareToken(): string {
-  const bytes = new Uint8Array(16)
-  crypto.getRandomValues(bytes)
-  let binary = ""
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+/**
+ * Random part of a share link. 8 characters from 55 (no look-alikes such as
+ * 0/O or 1/l/I) is about 46 bits: short enough to read out, still far too
+ * many to guess. Links created before this used 22 characters and stay valid.
+ */
+export const generateShareToken = customAlphabet(
+  "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ",
+  8
+)
+
+/** True for a Postgres unique violation, including one wrapped by drizzle. */
+export function isUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  if ("code" in error && error.code === "23505") return true
+  return isUniqueViolation(error.cause)
+}
+
+/** Write with a fresh random token, retrying when the token is in use. */
+export async function withFreshShareToken(
+  write: (token: string) => Promise<unknown>
+): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    const token = generateShareToken()
+    try {
+      await write(token)
+      return token
+    } catch (error) {
+      if (attempt === 5 || !isUniqueViolation(error)) throw error
+    }
+  }
 }
 
 function extractSlice(state: MarkxState, folderId: string): MarkxState {
@@ -178,7 +205,6 @@ export async function createSharedBoardForUser(
   input: { folderId: string; title: string }
 ): Promise<CreateSharedBoardResult> {
   const boardId = crypto.randomUUID()
-  const token = generateShareToken()
 
   return withDb(async ({ db }) => {
     const wsRows = await db
@@ -216,13 +242,15 @@ export async function createSharedBoardForUser(
       title: input.title,
       version: 1,
     })
-    await db.insert(sharedBoardLinks).values({
-      id: crypto.randomUUID(),
-      boardId,
-      token,
-      allowRead: true,
-      allowEdit: false,
-    })
+    const token = await withFreshShareToken((candidate) =>
+      db.insert(sharedBoardLinks).values({
+        id: crypto.randomUUID(),
+        boardId,
+        token: candidate,
+        allowRead: true,
+        allowEdit: false,
+      })
+    )
     return { ok: true, boardId, token }
   })
 }
@@ -793,12 +821,44 @@ export async function regenerateLinkForUser(
 ): Promise<{ token: string } | null> {
   return withDb(async ({ db }) => {
     if (!(await requireBoardOwner(db, userId, boardId))) return null
-    const token = generateShareToken()
-    await db
-      .update(sharedBoardLinks)
-      .set({ token })
-      .where(eq(sharedBoardLinks.boardId, boardId))
+    const token = await withFreshShareToken((candidate) =>
+      db
+        .update(sharedBoardLinks)
+        .set({ token: candidate })
+        .where(eq(sharedBoardLinks.boardId, boardId))
+    )
     return { token }
+  })
+}
+
+/**
+ * Replace the share link's token with a slug the owner picked. The previous
+ * link stops working, the same as regenerating it. The unique index on
+ * `token` decides who gets a slug, so two owners cannot race for one.
+ */
+export async function updateLinkSlugForUser(
+  userId: string,
+  boardId: string,
+  slug: string
+): Promise<UpdateShareSlugResult> {
+  if (!isValidShareSlug(slug)) return { ok: false, reason: "invalid" }
+  return withDb(async ({ db }) => {
+    if (!(await requireBoardOwner(db, userId, boardId))) {
+      return { ok: false, reason: "not_found" }
+    }
+    try {
+      const rows = await db
+        .update(sharedBoardLinks)
+        .set({ token: slug })
+        .where(eq(sharedBoardLinks.boardId, boardId))
+        .returning({ token: sharedBoardLinks.token })
+      return rows.length > 0
+        ? { ok: true, token: rows[0].token }
+        : { ok: false, reason: "not_found" }
+    } catch (error) {
+      if (isUniqueViolation(error)) return { ok: false, reason: "taken" }
+      throw error
+    }
   })
 }
 

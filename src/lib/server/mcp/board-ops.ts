@@ -59,6 +59,27 @@ export function requireFolder(state: MarkxState, folderId: string): Folder {
   return folder
 }
 
+/**
+ * The canvas a tool call is about: null for Home. A shared board is a single
+ * folder, so there the board decides and `folder_id` is not needed.
+ */
+export function resolveFolderId(
+  state: MarkxState,
+  args: { folder_id?: string | null; board_id?: string }
+): string | null {
+  if (!args.board_id) return args.folder_id ?? null
+  const folder = state.folders.at(0)
+  if (!folder) {
+    throw new ToolError("The owner deleted the folder behind this board.")
+  }
+  if (args.folder_id && args.folder_id !== folder.id) {
+    throw new ToolError(
+      "A shared board is a single folder. Leave folder_id out when using board_id."
+    )
+  }
+  return folder.id
+}
+
 export function requireItem(state: MarkxState, id: string): BoardItemModel {
   const item = findItem(state, id)
   if (!item) {

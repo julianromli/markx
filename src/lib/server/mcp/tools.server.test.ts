@@ -7,7 +7,7 @@ import type { Mutation } from "./board-store.server"
 import { createMarkxMcpServer } from "./tools.server"
 
 let state: MarkxState
-const loadBoard = vi.fn(async () => ({ state }))
+const loadBoard = vi.fn(async () => ({ state, ownerUserId: "u1" }))
 
 vi.mock("./board-store.server", () => ({
   loadBoard: () => loadBoard(),

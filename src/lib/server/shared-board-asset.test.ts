@@ -10,9 +10,11 @@ type Fake = {
   rows: { current: unknown[][] }
 }
 
-const { db, queries, rows } = vi.hoisted(
-  (): Fake => ({ db: {}, queries: [], rows: { current: [] } })
-)
+const { db, queries, rows } = vi.hoisted((): Fake => ({
+  db: {},
+  queries: [],
+  rows: { current: [] },
+}))
 vi.mock("@/lib/db/client", () => ({
   withDb: (run: (connection: unknown) => unknown) => run({ db: db.current }),
 }))

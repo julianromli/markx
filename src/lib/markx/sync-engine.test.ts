@@ -4,6 +4,7 @@ import { createDemoState, createEmptyState } from "@/lib/markx/seed"
 import { SyncEngine } from "@/lib/markx/sync"
 import type { SyncEngineDependencies } from "@/lib/markx/sync"
 import { SYNC_VERSION_POLL_MS } from "@/lib/markx/sync-timings"
+import type { PendingBase } from "@/lib/markx/storage"
 import type { MarkxState } from "@/lib/markx/types"
 
 function stateWithFolder(id: string): MarkxState {
@@ -16,6 +17,7 @@ function stateWithFolder(id: string): MarkxState {
 function createDependencies(opts?: {
   cached?: MarkxState | null
   pending?: MarkxState | null
+  pendingBase?: PendingBase | null
   cloud?: MarkxState
   guestState?: MarkxState
   guestImported?: boolean
@@ -26,6 +28,7 @@ function createDependencies(opts?: {
   importGuestImpl?: SyncEngineDependencies["workspace"]["importGuest"]
 }) {
   let pending = opts?.pending ?? null
+  let pendingBase = opts?.pendingBase ?? null
   let guestImported = opts?.guestImported ?? true
   const cachedState =
     opts && "cached" in opts ? (opts.cached ?? null) : createEmptyState()
@@ -94,8 +97,10 @@ function createDependencies(opts?: {
       isGuestImported: vi.fn(async () => guestImported),
       markGuestImported,
       getPendingSnapshot: vi.fn(async () => pending),
-      setPendingSnapshot: vi.fn(async (_userId, state) => {
+      getPendingBase: vi.fn(async () => pendingBase),
+      setPendingSnapshot: vi.fn(async (_userId, state, base) => {
         pending = state
+        pendingBase = state && base ? base : null
       }),
       addDeletedImageIds: vi.fn(async () => []),
       getDeletedImageIds: vi.fn(async () => []),
@@ -401,6 +406,128 @@ describe("SyncEngine optimistic sync", () => {
 
     expect(canClearCache).toBe(false)
     expect(dependencies.storage.setPendingSnapshot).toHaveBeenCalled()
+  })
+})
+
+describe("SyncEngine unsent edits after a reload", () => {
+  const withFolders = (...ids: string[]): MarkxState => ({
+    ...createEmptyState(),
+    folders: ids.map((id) => ({ id, name: id, x: 0, y: 0, z: 1 })),
+  })
+  const folderIds = (state: MarkxState | null | undefined) =>
+    state?.folders.map((folder) => folder.id).sort()
+  const failed = { ok: false as const, reason: "error" as const, message: "x" }
+  const movedOn = (cloudState: MarkxState) => ({
+    ok: false as const,
+    reason: "conflict" as const,
+    cloudVersion: 9,
+    cloudState,
+    cloudUpdatedAt: "now",
+  })
+
+  it("sends a failed save again once the next page has a session", async () => {
+    vi.useFakeTimers()
+    const edited = withFolders("old", "new")
+    const { dependencies, save } = createDependencies({
+      cached: withFolders("old"),
+    })
+    save.mockResolvedValueOnce(failed)
+    const first = await SyncEngine.createFromCache("user-1", dependencies)
+    first.onStateChange(edited)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(first.getStatus()).toBe("error")
+    first.destroy()
+
+    const second = await SyncEngine.createFromCache("user-1", dependencies)
+    expect(folderIds(second.getLoadedState())).toEqual(["new", "old"])
+    expect(save).toHaveBeenCalledTimes(1)
+
+    await second.resendUnsentEdits()
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: edited, baseVersion: 1 })
+    )
+    expect(second.getStatus()).toBe("saved")
+    expect(await dependencies.storage.getPendingSnapshot("user-1")).toBeNull()
+
+    await second.resendUnsentEdits()
+    expect(save).toHaveBeenCalledTimes(2)
+    second.destroy()
+  })
+
+  it("merges with the base from before the reload when the cloud moved", async () => {
+    const { dependencies, overwrite } = createDependencies({
+      cached: withFolders("kept", "mine"),
+      pending: withFolders("kept", "mine"),
+      pendingBase: { state: withFolders("kept", "deleted-here"), version: 4 },
+      saveResult: movedOn(withFolders("kept", "deleted-here", "theirs")),
+    })
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    await engine.resendUnsentEdits()
+
+    expect(folderIds(overwrite.mock.calls[0][0].state)).toEqual([
+      "kept",
+      "mine",
+      "theirs",
+    ])
+    engine.destroy()
+  })
+
+  it("keeps both sides for edits queued by an older app version", async () => {
+    const { dependencies, overwrite } = createDependencies({
+      cached: withFolders("mine"),
+      pending: withFolders("mine"),
+      saveResult: movedOn(withFolders("theirs")),
+    })
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    await engine.resendUnsentEdits()
+
+    expect(folderIds(overwrite.mock.calls[0][0].state)).toEqual([
+      "mine",
+      "theirs",
+    ])
+    engine.destroy()
+  })
+
+  it("ignores an outdated snapshot from an older app version", async () => {
+    const { dependencies, save } = createDependencies({
+      cached: withFolders("current"),
+      pending: withFolders("outdated"),
+    })
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    await engine.resendUnsentEdits()
+
+    expect(folderIds(engine.getLoadedState())).toEqual(["current"])
+    expect(save).not.toHaveBeenCalled()
+    engine.destroy()
+  })
+
+  it("does not replace edits it still cannot send at login", async () => {
+    const { dependencies } = createDependencies({
+      cached: withFolders("mine"),
+      pending: withFolders("mine"),
+      pendingBase: { state: createEmptyState(), version: 1 },
+      saveResult: failed,
+    })
+    const engine = await SyncEngine.create("user-1", dependencies)
+
+    expect(dependencies.workspace.load).not.toHaveBeenCalled()
+    expect(folderIds(engine.getLoadedState())).toEqual(["mine"])
+    expect(engine.getStatus()).toBe("error")
+    engine.destroy()
+  })
+
+  it("queues edits before the save finishes, in case the page closes", async () => {
+    vi.useFakeTimers()
+    const { dependencies, save } = createDependencies()
+    save.mockReturnValueOnce(new Promise(() => {}) as never)
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    engine.onStateChange(withFolders("mine"))
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(
+      folderIds(await dependencies.storage.getPendingSnapshot("user-1"))
+    ).toEqual(["mine"])
+    engine.destroy()
   })
 })
 

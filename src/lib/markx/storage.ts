@@ -33,6 +33,8 @@ const userStateKey = (userId: string) => `user:${userId}:state`
  *   load / cloud-wins resolved). Prevents re-importing on later logins.
  * - `pendingSnapshot:{userId}` — coalesced latest state awaiting sync.
  *   `null`/absent means no pending write.
+ * - `pendingBase:{userId}` — the cloud state and version the pending snapshot
+ *   was edited from, so it can be merged after a reload.
  * - `pendingDeletedImageIds:{userId}` — accumulated image IDs removed since
  *   the last successful sync, so the server can soft-delete them.
  * - `assetQueue:{userId}:{imageId}` — one record per image waiting to be
@@ -47,6 +49,7 @@ const userStateKey = (userId: string) => `user:${userId}:state`
 const cloudVersionKey = (userId: string) => `cloudVersion:${userId}`
 const guestImportedKey = (userId: string) => `guestImported:${userId}`
 const pendingSnapshotKey = (userId: string) => `pendingSnapshot:${userId}`
+const pendingBaseKey = (userId: string) => `pendingBase:${userId}`
 const pendingDeletedKey = (userId: string) => `pendingDeletedImageIds:${userId}`
 const ASSET_QUEUE_PREFIX = "assetQueue:"
 const legacyAssetQueueKey = (userId: string) => `${ASSET_QUEUE_PREFIX}${userId}`
@@ -276,6 +279,7 @@ export async function clearUserCache(userId: string): Promise<void> {
   await db.delete("meta", userStateKey(userId))
   await db.delete("sync", cloudVersionKey(userId))
   await db.delete("sync", pendingSnapshotKey(userId))
+  await db.delete("sync", pendingBaseKey(userId))
   await db.delete("sync", pendingDeletedKey(userId))
   await db.delete("sync", legacyAssetQueueKey(userId))
   await db.delete("sync", assetQueueRange(userId))
@@ -386,21 +390,41 @@ export async function getPendingSnapshot(
   return (v as MarkxState | undefined) ?? null
 }
 
+/** The cloud state, and its version, that a pending snapshot was edited from. */
+export type PendingBase = { state: MarkxState; version: number }
+
+/** `null` when nothing is pending, or it was queued by an older app version. */
+export async function getPendingBase(
+  userId: string
+): Promise<PendingBase | null> {
+  if (typeof indexedDB === "undefined") return null
+  const db = await openMarkxDatabase()
+  const v = await db.get("sync", pendingBaseKey(userId))
+  return (v as PendingBase | undefined) ?? null
+}
+
 /**
  * Overwrite the coalesced pending snapshot. Pass `null` to clear it
- * (after a successful sync).
+ * (after a successful sync). Snapshot and base change together: merging with
+ * the wrong base could delete items.
  */
 export async function setPendingSnapshot(
   userId: string,
-  state: MarkxState | null
+  state: MarkxState | null,
+  base: PendingBase | null = null
 ): Promise<void> {
   if (typeof indexedDB === "undefined") return
   const db = await openMarkxDatabase()
-  if (state === null) {
-    await db.delete("sync", pendingSnapshotKey(userId))
-  } else {
-    await db.put("sync", state, pendingSnapshotKey(userId))
-  }
+  const tx = db.transaction("sync", "readwrite")
+  await Promise.all([
+    state === null
+      ? tx.store.delete(pendingSnapshotKey(userId))
+      : tx.store.put(state, pendingSnapshotKey(userId)),
+    state === null || base === null
+      ? tx.store.delete(pendingBaseKey(userId))
+      : tx.store.put(base, pendingBaseKey(userId)),
+    tx.done,
+  ])
 }
 
 /**

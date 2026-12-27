@@ -35,6 +35,7 @@ type EngineStub = {
   hasCachedState: () => boolean
   refreshFromCloud: ReturnType<typeof vi.fn>
   checkRemoteVersion: ReturnType<typeof vi.fn>
+  resendUnsentEdits: ReturnType<typeof vi.fn>
   destroy: ReturnType<typeof vi.fn>
   subscribe: ReturnType<typeof vi.fn>
 }
@@ -67,6 +68,7 @@ async function setupProvider(opts: {
       hasCachedState: () => Boolean(opts.cachedState),
       refreshFromCloud: vi.fn(async () => emptyState),
       checkRemoteVersion: vi.fn(async () => {}),
+      resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),
     } satisfies EngineStub)
@@ -164,6 +166,7 @@ describe("MarkxProvider authenticated bootstrap", () => {
       hasCachedState: () => false,
       refreshFromCloud: vi.fn(async () => populatedState),
       checkRemoteVersion: vi.fn(async () => {}),
+      resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),
     }
@@ -243,6 +246,7 @@ describe("MarkxProvider authenticated bootstrap", () => {
       hasCachedState: () => false,
       refreshFromCloud: vi.fn(() => cloudState.promise),
       checkRemoteVersion: vi.fn(async () => {}),
+      resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),
     }
@@ -331,6 +335,7 @@ describe("MarkxProvider authenticated bootstrap", () => {
       hasCachedState: () => false,
       refreshFromCloud: vi.fn(() => cloudState.promise),
       checkRemoteVersion: vi.fn(async () => {}),
+      resendUnsentEdits: vi.fn(async () => {}),
       destroy: vi.fn(),
       subscribe: vi.fn(() => () => {}),
     }

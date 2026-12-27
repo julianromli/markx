@@ -30,19 +30,26 @@ function parseDevVars(contents: string): Record<string, string> {
   return vars
 }
 
-if (!existsSync(DEV_VARS_PATH)) {
-  console.error(
-    `Missing ${DEV_VARS_PATH}. Copy .dev.vars.example to .dev.vars and set DATABASE_URL.`
+// Nothing listens here. Wrangler needs a well-formed URL to start, and guest
+// mode keeps the board in the browser, so it never opens a connection.
+const GUEST_DATABASE_URL = "postgresql://guest:guest@127.0.0.1:1/markx"
+
+const devVars = existsSync(DEV_VARS_PATH)
+  ? parseDevVars(readFileSync(DEV_VARS_PATH, "utf8"))
+  : {}
+const databaseUrl =
+  process.env[HYPERDRIVE_ENV] ||
+  devVars[HYPERDRIVE_ENV] ||
+  devVars.DATABASE_URL ||
+  GUEST_DATABASE_URL
+
+if (databaseUrl === GUEST_DATABASE_URL) {
+  // Read in src/server.ts: signing in without a database would look like it
+  // worked and then save nothing.
+  process.env.VITE_GUEST_MODE = "true"
+  console.warn(
+    "No DATABASE_URL in .dev.vars: starting in guest mode. Boards work and stay in your browser; sign-in, sync, sharing, and MCP do not. See CONTRIBUTING.md."
   )
-  process.exit(1)
-}
-
-const devVars = parseDevVars(readFileSync(DEV_VARS_PATH, "utf8"))
-const databaseUrl = devVars.DATABASE_URL
-
-if (!databaseUrl) {
-  console.error("DATABASE_URL is required in .dev.vars for local development.")
-  process.exit(1)
 }
 
 if (databaseUrl.includes("ep-lingering-dust-azywq1po")) {
@@ -51,7 +58,7 @@ if (databaseUrl.includes("ep-lingering-dust-azywq1po")) {
   )
 }
 
-process.env[HYPERDRIVE_ENV] ??= devVars[HYPERDRIVE_ENV] ?? databaseUrl
+process.env[HYPERDRIVE_ENV] = databaseUrl
 
 // Ship Studio (and similar launchers) assign the port via PORT; keep 3000
 // for manual runs. Extra CLI args are forwarded so launchers can pass flags.

@@ -2,5 +2,7 @@ export const SITE_URL = "https://markx.app"
 export const SITE_NAME = "markx"
 export const SITE_DESCRIPTION =
   "A spatial bookmark board — drop links, notes, images, and folders onto an infinite canvas and arrange them your way."
+/** Source code, issues, and the contributing guide. */
+export const REPO_URL = "https://github.com/julianromli/markx"
 /** Public policy page; its URL is on the Chrome Web Store listing. */
 export const PRIVACY_PATH = "/privacy"

@@ -42,13 +42,6 @@ export type SharedBoardSaveResult =
       cloudUpdatedAt: string
     }
   | { ok: false; reason: "error"; message: string }
-  | {
-      ok: false
-      reason: "entity_limit"
-      entityCount: number
-      limit: number
-      message: string
-    }
 
 /** A member row as seen by the owner in the manage-access panel. */
 export type SharedBoardMemberInfo = {

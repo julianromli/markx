@@ -10,10 +10,6 @@ import {
   readWorkspaceVersionMarker,
 } from "@/lib/server/edge-kv.server"
 import {
-  assertWorkspaceEntityLimit,
-  getEntitlementsForUser,
-} from "@/lib/server/subscription.server"
-import {
   hasWorkspaceItems,
   parseWorkspaceState,
   toConflictResult,
@@ -29,11 +25,7 @@ export async function loadWorkspaceForUser(
 ): Promise<WorkspaceSnapshot | null> {
   return withDb(async ({ db }) => {
     const select = () =>
-      db
-        .select()
-        .from(workspaces)
-        .where(eq(workspaces.userId, userId))
-        .limit(1)
+      db.select().from(workspaces).where(eq(workspaces.userId, userId)).limit(1)
 
     let rows = await select()
     if (rows.length === 0) {
@@ -51,13 +43,7 @@ export async function loadWorkspaceForUser(
     }
 
     if (rows.length === 0) return null
-    const snapshot = toWorkspaceSnapshot(rows[0])
-    const entitlements = await getEntitlementsForUser(
-      userId,
-      snapshot.state,
-      db
-    )
-    return { ...snapshot, entitlements }
+    return toWorkspaceSnapshot(rows[0])
   })
 }
 
@@ -84,22 +70,6 @@ export async function getWorkspaceVersionForUser(
   return version
 }
 
-async function enforceEntityLimitForUser(
-  userId: string,
-  state: MarkxState
-): Promise<Extract<SaveResult, { reason: "entity_limit" }> | null> {
-  const entitlements = await getEntitlementsForUser(userId, state)
-  const check = assertWorkspaceEntityLimit(entitlements, state)
-  if (check.ok) return null
-  return {
-    ok: false,
-    reason: "entity_limit",
-    entityCount: check.count,
-    limit: check.limit,
-    message: `Free plan is limited to ${check.limit} items. Upgrade to Pro or remove items.`,
-  }
-}
-
 export async function saveWorkspaceForUser(
   userId: string,
   input: {
@@ -109,44 +79,39 @@ export async function saveWorkspaceForUser(
   }
 ): Promise<SaveResult> {
   return withDb(async ({ db }) => {
-    const entitlements = await getEntitlementsForUser(userId, undefined, db)
-    const limit = assertWorkspaceEntityLimit(entitlements, input.state)
-
     // Optimistic version check: a stale baseVersion must not replace
     // concurrent additions (e.g. an extension bookmark). The check is part of
     // the update itself, so a normal save never reads the old state back.
-    if (limit.ok) {
-      const saved = await db.transaction(async (tx) => {
-        const rows = await tx
-          .update(workspaces)
-          .set({
-            state: input.state,
-            version: input.baseVersion + 1,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(workspaces.userId, userId),
-              eq(workspaces.version, input.baseVersion)
-            )
-          )
-          .returning({
-            version: workspaces.version,
-            updatedAt: workspaces.updatedAt,
-          })
-        const row = rows.at(0)
-        if (!row) return null
-        await reconcileAssetRows(tx, userId, input.state, input.deletedImageIds)
-        return row
-      })
-      if (saved) {
-        await publishWorkspaceVersion(userId, saved.version)
-        return {
-          ok: true,
-          version: saved.version,
-          updatedAt: saved.updatedAt.toISOString(),
+    const saved = await db.transaction(async (tx) => {
+      const rows = await tx
+        .update(workspaces)
+        .set({
           state: input.state,
-        }
+          version: input.baseVersion + 1,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(workspaces.userId, userId),
+            eq(workspaces.version, input.baseVersion)
+          )
+        )
+        .returning({
+          version: workspaces.version,
+          updatedAt: workspaces.updatedAt,
+        })
+      const row = rows.at(0)
+      if (!row) return null
+      await reconcileAssetRows(tx, userId, input.state, input.deletedImageIds)
+      return row
+    })
+    if (saved) {
+      await publishWorkspaceVersion(userId, saved.version)
+      return {
+        ok: true,
+        version: saved.version,
+        updatedAt: saved.updatedAt.toISOString(),
+        state: input.state,
       }
     }
 
@@ -158,20 +123,9 @@ export async function saveWorkspaceForUser(
         .where(eq(workspaces.userId, userId))
         .limit(1)
     ).at(0)
-    if (!current) {
-      return { ok: false, reason: "error", message: "Workspace not found" }
-    }
-    // A conflict goes first: the merged state may fit the limit.
-    if (limit.ok || current.version !== input.baseVersion) {
-      return toConflictResult(current)
-    }
-    return {
-      ok: false,
-      reason: "entity_limit",
-      entityCount: limit.count,
-      limit: limit.limit,
-      message: `Free plan is limited to ${limit.limit} items. Upgrade to Pro or remove items.`,
-    }
+    return current
+      ? toConflictResult(current)
+      : { ok: false, reason: "error", message: "Workspace not found" }
   })
 }
 
@@ -179,9 +133,6 @@ export async function importGuestWorkspaceForUser(
   userId: string,
   state: MarkxState
 ): Promise<SaveResult> {
-  const limitError = await enforceEntityLimitForUser(userId, state)
-  if (limitError) return limitError
-
   return withDb(async ({ db }) => {
     const outcome = await db.transaction(async (tx) => {
       const insertedRows = await tx
@@ -260,9 +211,6 @@ export async function overwriteWorkspaceForUser(
   userId: string,
   input: { state: MarkxState; deletedImageIds?: string[] }
 ): Promise<SaveResult> {
-  const limitError = await enforceEntityLimitForUser(userId, input.state)
-  if (limitError) return limitError
-
   return withDb(async ({ db }) => {
     const updated = await db.transaction(async (tx) => {
       const rows = await tx

@@ -72,6 +72,7 @@ function makeEngineDeps(
       isGuestImported: vi.fn(async () => true),
       markGuestImported: vi.fn(async () => {}),
       getPendingSnapshot: vi.fn(async () => null),
+      getPendingEdits: vi.fn(async () => null),
       setPendingSnapshot: vi.fn(async () => {}),
       addDeletedImageIds: vi.fn(async () => []),
       getDeletedImageIds: vi.fn(async () => []),

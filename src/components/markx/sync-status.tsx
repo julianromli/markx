@@ -65,7 +65,7 @@ const SYNC_STATUS_CONFIG: Record<SyncStatus, SyncStatusVisual> = {
     icon: <CloudWarningIcon className="size-3.5" weight="regular" />,
     className: "text-red-700 bg-red-50",
     tooltip:
-      "Last sync failed. Free plan limit or network error. Upgrade to Pro if you have more than 100 items.",
+      "Last sync failed. Your changes are saved on this device. Select to try again.",
   },
 }
 
@@ -79,15 +79,15 @@ const SYNC_STATUS_CONFIG: Record<SyncStatus, SyncStatusVisual> = {
  * - `Sync issue` — last sync failed
  * - (hidden)   — guest mode, or healthy autosave
  *
- * Clicking the conflict state opens the conflict resolution dialog
- * (handled by the parent).
+ * Selecting `Sync issue` sends the board again. Selecting `Conflict` opens
+ * the conflict resolution dialog (handled by the parent).
  */
 export function SyncStatusBadge({
   onConflictClick,
 }: {
   onConflictClick?: () => void
 }) {
-  const { status } = useSyncStatus()
+  const { status, engine } = useSyncStatus()
 
   // Guest mode and healthy autosave: show nothing.
   if (status === "idle" || status === "saving" || status === "saved") {
@@ -106,9 +106,9 @@ export function SyncStatusBadge({
     </>
   )
 
-  // Passive states are read-only: a <button> would promise an action that
+  // Offline is read-only: a <button> would promise an action that
   // doesn't exist. role="status" also announces state changes politely.
-  if (status !== "conflict") {
+  if (status === "offline") {
     return (
       <span role="status" title={c.tooltip} className={className}>
         {content}
@@ -117,20 +117,26 @@ export function SyncStatusBadge({
   }
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            onClick={onConflictClick}
-            className={cn(className, "cursor-pointer hover:opacity-80")}
-          >
-            {content}
-          </button>
-        }
-      />
-      <TooltipContent>{c.tooltip}</TooltipContent>
-    </Tooltip>
+    <span role="status">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={
+                status === "error"
+                  ? () => void engine?.retryFailedSave()
+                  : onConflictClick
+              }
+              className={cn(className, "cursor-pointer hover:opacity-80")}
+            >
+              {content}
+            </button>
+          }
+        />
+        <TooltipContent>{c.tooltip}</TooltipContent>
+      </Tooltip>
+    </span>
   )
 }
 

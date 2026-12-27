@@ -13,7 +13,6 @@ type Fake = {
   queries: string[]
   results: unknown[][][]
   kv: Map<string, string>
-  limit: { ok: boolean }
 }
 
 const fake = vi.hoisted((): Fake => ({
@@ -21,7 +20,6 @@ const fake = vi.hoisted((): Fake => ({
   queries: [],
   results: [],
   kv: new Map(),
-  limit: { ok: true },
 }))
 
 vi.mock("@/lib/db/client", () => ({
@@ -37,11 +35,6 @@ vi.mock("cloudflare:workers", () => ({
     },
   },
   waitUntil: () => {},
-}))
-vi.mock("@/lib/server/subscription.server", () => ({
-  getEntitlementsForUser: async () => ({}),
-  assertWorkspaceEntityLimit: () =>
-    fake.limit.ok ? { ok: true } : { ok: false, count: 101, limit: 100 },
 }))
 
 const VERSION_KEY = "markx:workspace-version:user"
@@ -62,7 +55,6 @@ beforeEach(() => {
   fake.queries.length = 0
   fake.results.length = 0
   fake.kv.clear()
-  fake.limit.ok = true
   const db = drizzle((sql) => {
     fake.queries.push(sql)
     return Promise.resolve({ rows: fake.results.shift() ?? [] })
@@ -93,15 +85,6 @@ describe("saveWorkspaceForUser", () => {
 
   it("reports a missing workspace", async () => {
     expect(await save()).toMatchObject({ ok: false, reason: "error" })
-  })
-
-  it("writes nothing over the limit, and reports a conflict first", async () => {
-    fake.limit.ok = false
-    fake.results.push([row(4)])
-    expect(await save()).toMatchObject({ reason: "entity_limit", limit: 100 })
-    fake.results.push([row(9)])
-    expect(await save()).toMatchObject({ reason: "conflict" })
-    expect(fake.queries.every((sql) => sql.startsWith("select"))).toBe(true)
   })
 })
 

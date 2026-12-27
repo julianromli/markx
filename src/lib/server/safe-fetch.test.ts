@@ -72,9 +72,10 @@ describe("fetchPublicHttp", () => {
   })
 
   it("rejects an initially unsafe URL without calling fetch", async () => {
-    const fetchMock = vi.fn<
-      (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
-    >()
+    const fetchMock =
+      vi.fn<
+        (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+      >()
     vi.stubGlobal("fetch", fetchMock)
 
     await expect(fetchPublicHttp("http://192.168.0.1/x")).rejects.toThrow(

@@ -58,7 +58,7 @@ describe("checkOtpSendRateLimit", () => {
     expect(second?.status).toBe(429)
     expect(second?.headers.get("Retry-After")).toMatch(/^\d+$/)
 
-    const body = (await second!.json()) as { message: string; code: string }
+    const body: { message: string; code: string } = await second!.json()
     expect(body.code).toBe("TOO_MANY_REQUESTS")
     expect(body.message).toMatch(/wait/i)
   })

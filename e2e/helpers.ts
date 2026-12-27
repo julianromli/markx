@@ -110,8 +110,9 @@ export async function boardLabels(page: Page): Promise<string[]> {
     .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""))
 }
 
+/** Screenshots for a person to look at; gitignored. */
 export function shotPath(name: string): string {
-  return `docs/audit/img/fixed/${name}.png`
+  return `test-results/screenshots/${name}.png`
 }
 
 /** Every visible control smaller than 44x44 CSS px. */

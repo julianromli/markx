@@ -58,9 +58,9 @@ describe("youtube thumbnail helpers", () => {
   })
 
   it("returns an optimistic hqdefault image for YouTube URLs only", () => {
-    expect(
-      youtubeOptimisticImageUrl(`https://youtu.be/${VIDEO_ID}`)
-    ).toBe(`https://img.youtube.com/vi/${VIDEO_ID}/hqdefault.jpg`)
+    expect(youtubeOptimisticImageUrl(`https://youtu.be/${VIDEO_ID}`)).toBe(
+      `https://img.youtube.com/vi/${VIDEO_ID}/hqdefault.jpg`
+    )
     expect(youtubeOptimisticImageUrl("https://example.com")).toBeUndefined()
   })
 })

@@ -1,4 +1,3 @@
-import { FREE_TIER_ENTITY_LIMIT, countMarkxEntities } from "./entity-count"
 import {
   BOOKMARK_SIZE,
   SLOT_OVERLAP_LIMIT,
@@ -26,13 +25,6 @@ export type AddBookmarkToFolderResult =
   | { ok: true; state: MarkxState; bookmark: Bookmark }
   | { ok: false; reason: "folder_not_found" }
   | { ok: false; reason: "invalid_url" }
-
-export type BoardFullResult = {
-  ok: false
-  reason: "board_full"
-  count: number
-  limit: number
-}
 
 /**
  * Nearest empty slot from the folder's top-left, stacking downward
@@ -120,24 +112,9 @@ export function prioritizeLastUsedFolder<T extends { id: string }>(
   return [selected, ...folders.slice(0, index), ...folders.slice(index + 1)]
 }
 
-/** True when adding one more entity would exceed the free-plan cap. */
-export function wouldExceedFreeLimit(state: MarkxState): boolean {
-  return countMarkxEntities(state) >= FREE_TIER_ENTITY_LIMIT
-}
-
-export function boardFullResult(state: MarkxState): BoardFullResult {
-  return {
-    ok: false,
-    reason: "board_full",
-    count: countMarkxEntities(state),
-    limit: FREE_TIER_ENTITY_LIMIT,
-  }
-}
-
 /**
  * Append one optimistic bookmark to the target folder at the next
- * empty downward slot. Does not enforce the free-plan limit — the
- * caller checks {@link wouldExceedFreeLimit} first, using entitlements.
+ * empty downward slot.
  */
 export function addBookmarkToFolderState(
   state: MarkxState,

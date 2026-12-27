@@ -12,4 +12,6 @@ DELETE FROM "shared_board_links" WHERE "revoked_at" IS NOT NULL;--> statement-br
 DELETE FROM "shared_board_links" WHERE "access" = 'view' AND "board_id" IN (SELECT "board_id" FROM "shared_board_links" WHERE "access" = 'edit');--> statement-breakpoint
 ALTER TABLE "shared_board_links" DROP COLUMN "access";--> statement-breakpoint
 ALTER TABLE "shared_board_links" DROP COLUMN "revoked_at";--> statement-breakpoint
+-- 0003 created a non-unique index with this name.
+DROP INDEX IF EXISTS "shared_board_links_board_id_idx";--> statement-breakpoint
 CREATE UNIQUE INDEX "shared_board_links_board_id_idx" ON "shared_board_links" USING btree ("board_id");

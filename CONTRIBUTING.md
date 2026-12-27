@@ -67,7 +67,7 @@ bun run test:e2e
 | `extension` | Chrome extension |
 | `migrations` | Database migrations |
 | `e2e` | Playwright tests |
-| `docs` | Architecture notes, and past audits and plans |
+| `docs` | Architecture notes, and past design notes and plans |
 
 ## Things to know
 

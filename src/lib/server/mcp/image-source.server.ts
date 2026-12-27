@@ -1,6 +1,7 @@
 import { imageSize } from "image-size"
 
 import { ToolError } from "@/lib/server/mcp/tool-error"
+import { fetchOgPreview } from "@/lib/server/og-preview"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
 
 export const MAX_MCP_IMAGE_BYTES = 10 * 1024 * 1024
@@ -101,6 +102,21 @@ export async function loadImageFromUrl(url: string): Promise<ImageSource> {
     throw new ToolError(`Downloading the image failed (${response.status}).`)
   }
   return inspectImage(await readLimited(response))
+}
+
+/** A bookmark's preview: our own copy when there is one, else the site's. */
+export async function fetchBookmarkPreview(
+  imageUrl: string
+): Promise<Response> {
+  const mirrored = await fetchOgPreview(imageUrl)
+  if (mirrored) return mirrored
+  const { bytes, mime } = await loadImageFromUrl(imageUrl)
+  return new Response(bytes, {
+    headers: {
+      "content-type": mime,
+      "content-length": String(bytes.byteLength),
+    },
+  })
 }
 
 export function loadImageFromBase64(data: string): ImageSource {

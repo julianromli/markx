@@ -28,6 +28,20 @@ vi.mock("@/lib/server/assets.server", () => ({
     uploadImageAssetForUser(...(args as [])),
 }))
 
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+const pngBytes = () =>
+  Uint8Array.from(atob(PNG), (character) => character.charCodeAt(0))
+
+/** The board behind the only working link, `design`. */
+let linked: MarkxState | null
+const fetchSharedBoardImageByToken = vi.fn(
+  async (_token: string, imageId: string) =>
+    imageId === "thumb"
+      ? new Response(pngBytes(), { headers: { "content-type": "image/png" } })
+      : new Response(null, { status: 404 })
+)
+
 const deleteSharedBoardForUser = vi.fn(async () => ({ ok: true }))
 vi.mock("@/lib/server/shared-board.server", () => ({
   listMySharedBoardsForUser: async () =>
@@ -36,6 +50,18 @@ vi.mock("@/lib/server/shared-board.server", () => ({
       boardId: `board-${id}`,
       title: "",
     })),
+  loadSharedBoardSnapshotForCaller: async (token: string) =>
+    linked && token === "design"
+      ? {
+          title: "Inspiration",
+          state: linked,
+          access: "view",
+          role: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        }
+      : null,
+  fetchSharedBoardImageByToken: (token: string, imageId: string) =>
+    fetchSharedBoardImageByToken(token, imageId),
   deleteSharedBoardForUser: (...args: unknown[]) =>
     deleteSharedBoardForUser(...(args as [])),
 }))
@@ -61,6 +87,7 @@ function text(result: { content: Array<{ type: string }> }): string {
 beforeEach(() => {
   state = createEmptyState()
   loadBoard.mockClear()
+  linked = null
 })
 
 describe("markx MCP server", () => {
@@ -158,7 +185,7 @@ describe("markx MCP server", () => {
       name: "add_image",
       arguments: {
         board_id: "board",
-        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+        data: PNG,
       },
     })
     expect(added.isError).toBeFalsy()
@@ -167,6 +194,118 @@ describe("markx MCP server", () => {
       expect.objectContaining({ pending: true })
     )
     expect(state.images[0].folderId).toBe("shared")
+  })
+
+  describe("with a share link", () => {
+    const link = "https://markx.app/s/design"
+    const longNote = "Warm colors. ".repeat(60).trim()
+    const at = { folderId: "f", x: 0, y: 0, z: 1 }
+
+    beforeEach(() => {
+      linked = {
+        ...createEmptyState(),
+        folders: [{ id: "f", name: "Inspiration", x: 0, y: 0, z: 1 }],
+        notes: [
+          {
+            ...at,
+            id: "note",
+            content: `<p>${longNote}</p>`,
+            color: "yellow",
+            font: "sans",
+            fontSize: "md",
+          } as unknown as MarkxState["notes"][number],
+        ],
+        images: [
+          {
+            ...at,
+            id: "image",
+            imageId: "original",
+            thumbId: "thumb",
+            mime: "image/png",
+            naturalWidth: 1,
+            naturalHeight: 1,
+          },
+        ],
+        bookmarks: [
+          {
+            ...at,
+            id: "site",
+            url: "https://example.com",
+            title: "Example",
+            imageUrl: "https://cdn.example.com/og.png",
+          },
+          {
+            ...at,
+            id: "plain",
+            url: "https://plain.example.com",
+            title: "Plain",
+          },
+        ],
+      }
+    })
+
+    async function call(name: string, args: Record<string, unknown>) {
+      return (await connect(false)).callTool({ name, arguments: args })
+    }
+
+    it("reads the full note without joining", async () => {
+      const board = JSON.parse(
+        text(await call("view_shared_link", { link }))
+      ) as { items: Array<Record<string, unknown>> }
+      const listed = (id: string) => board.items.find((item) => item.id === id)
+      expect(listed("note")).toMatchObject({ truncated: true })
+      expect(listed("site")).toMatchObject({ has_preview: true })
+      expect(listed("plain")).toMatchObject({ has_preview: false })
+      expect(listed("image")).toMatchObject({
+        image_url: "https://markx.app/s/design/asset/original",
+      })
+
+      const note = await call("get_item", { link, id: "note" })
+      expect(JSON.parse(text(note))).toMatchObject({ text: longNote })
+      expect(loadBoard).not.toHaveBeenCalled()
+    })
+
+    it("shows an image through the link's own access check", async () => {
+      const seen = await call("get_image", { link, id: "image" })
+      expect(seen.content).toEqual([
+        { type: "image", data: PNG, mimeType: "image/png" },
+      ])
+      expect(fetchSharedBoardImageByToken).toHaveBeenCalledWith(
+        "design",
+        "thumb"
+      )
+    })
+
+    it("shows a bookmark's preview, and says when there is none", async () => {
+      const web = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => new Response(pngBytes()))
+      const seen = await call("get_image", { link, id: "site" })
+      expect(seen.content[0]).toMatchObject({ type: "image", data: PNG })
+      expect(web).toHaveBeenCalledOnce()
+
+      const none = await call("get_image", { link, id: "plain" })
+      expect(none.isError).toBe(true)
+      expect(text(none)).toContain("https://plain.example.com")
+      web.mockRestore()
+    })
+
+    it("never fetches a preview from a private address", async () => {
+      if (linked) linked.bookmarks[0].imageUrl = "http://169.254.169.254/x.png"
+      const web = vi.spyOn(globalThis, "fetch")
+      const seen = await call("get_image", { link, id: "site" })
+      expect(seen.isError).toBe(true)
+      expect(web).not.toHaveBeenCalled()
+      web.mockRestore()
+    })
+
+    it("refuses a dead link, and a link mixed with board_id", async () => {
+      const both = await call("get_item", { link, board_id: "b", id: "note" })
+      expect(text(both)).toContain("not both")
+      linked = null
+      const dead = await call("get_image", { link, id: "image" })
+      expect(text(dead)).toContain("turned off")
+    })
   })
 
   it("hides internal errors from the client", async () => {

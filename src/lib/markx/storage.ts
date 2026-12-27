@@ -75,7 +75,10 @@ export type PendingAsset = {
   mime: string
   /** Upload after the workspace is saved, so a large file never delays it. */
   deferred?: boolean
-  /** When it was queued (ms). Absent on entries from older versions. */
+  /**
+   * When it was queued or its image last left the board (ms). Absent on
+   * entries from older versions.
+   */
   queuedAt?: number
 }
 
@@ -473,6 +476,50 @@ async function splitLegacyAssetQueue(
       sync.put({ imageId, mime }, assetQueueKey(userId, imageId)),
     ]),
     sync.delete(key),
+    tx.done,
+  ])
+}
+
+/** Restart the age of queued uploads whose image was just removed. */
+export async function touchQueuedAssets(
+  userId: string,
+  imageIds: readonly string[]
+): Promise<void> {
+  if (typeof indexedDB === "undefined" || imageIds.length === 0) return
+  const db = await openMarkxDatabase()
+  const tx = db.transaction(SYNC_STORE, "readwrite")
+  await Promise.all([
+    ...imageIds.map(async (id) => {
+      const key = assetQueueKey(userId, id)
+      const asset = (await tx.store.get(key)) as PendingAsset | undefined
+      if (asset) await tx.store.put({ ...asset, queuedAt: Date.now() }, key)
+    }),
+    tx.done,
+  ])
+}
+
+/**
+ * Drop queued uploads last touched before `before`, except `keptIds`. Checks
+ * and deletes in one transaction, so an entry another tab renews survives.
+ */
+export async function dropQueuedAssetsBefore(
+  userId: string,
+  before: number,
+  keptIds: ReadonlySet<string>
+): Promise<void> {
+  if (typeof indexedDB === "undefined") return
+  const db = await openMarkxDatabase()
+  const tx = db.transaction(SYNC_STORE, "readwrite")
+  const queue = (await tx.store.getAll(
+    assetQueueRange(userId)
+  )) as PendingAsset[]
+  await Promise.all([
+    ...queue
+      .filter(
+        ({ imageId, queuedAt }) =>
+          queuedAt !== undefined && queuedAt < before && !keptIds.has(imageId)
+      )
+      .map(({ imageId }) => tx.store.delete(assetQueueKey(userId, imageId))),
     tx.done,
   ])
 }

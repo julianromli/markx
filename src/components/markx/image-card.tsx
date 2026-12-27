@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react"
+import { useContext, useEffect, useMemo, useState } from "react"
 import { ImageBrokenIcon } from "@phosphor-icons/react/dist/csr/ImageBroken"
 
 import {
@@ -14,7 +14,8 @@ import {
   retainImageUrl,
   sharedAssetUrl,
 } from "@/lib/markx/image-urls"
-import { resolvePreviewUrl } from "@/lib/markx/images"
+import { resolvePreview } from "@/lib/markx/images"
+import type { ResolvedPreview } from "@/lib/markx/images"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
 
@@ -36,51 +37,59 @@ export function usePreviewUrl({
   thumbId,
 }: Pick<BoardImage, "imageId" | "thumbId">): PreviewUrl {
   const source = useContext(ImageSourceContext)
-  const assetId = thumbId ?? imageId
-  const [failedUrls, setFailedUrls] = useState<readonly string[]>([])
+  const [failedIds, setFailedIds] = useState<readonly string[]>([])
   const [resolved, setResolved] = useState<{
-    assetId: string
-    url: string | null
+    candidates: readonly string[]
+    preview: ResolvedPreview | null
   } | null>(null)
 
-  // A link serves plain URLs, so a missing preview only shows up as a failed
-  // `<img>`; the original is the next candidate. A cached object URL renders
-  // in the first paint, with no placeholder in between.
-  const ready =
-    source.kind === "link"
-      ? ([assetId, imageId]
-          .map((id) => sharedAssetUrl(source.token, id))
-          .find((candidate) => !failedUrls.includes(candidate)) ?? null)
-      : getCachedImageUrl(assetId)
-  const pending = ready === undefined
+  /** The preview, then the original, without those that failed to render. */
+  const candidates = useMemo(
+    () =>
+      [...new Set([thumbId ?? imageId, imageId])].filter(
+        (id) => !failedIds.includes(id)
+      ),
+    [failedIds, imageId, thumbId]
+  )
+  const assetId = candidates.at(0)
+
+  // Links serve plain URLs. A cached object URL renders in the first paint,
+  // with no placeholder in between.
+  const readyUrl =
+    assetId === undefined
+      ? undefined
+      : source.kind === "link"
+        ? sharedAssetUrl(source.token, assetId)
+        : getCachedImageUrl(assetId)
+  const pending = assetId !== undefined && readyUrl === undefined
 
   useEffect(() => {
-    const releases = [assetId, imageId].map(retainImageUrl)
+    const releases = [thumbId ?? imageId, imageId].map(retainImageUrl)
     return () => {
       for (const release of releases) release()
     }
-  }, [assetId, imageId])
+  }, [imageId, thumbId])
 
   useEffect(() => {
     if (!pending) return
     let cancelled = false
-    void resolvePreviewUrl({ imageId, thumbId }, source).then((url) => {
-      if (!cancelled) setResolved({ assetId, url: url ?? null })
+    void resolvePreview(candidates, source).then((preview) => {
+      if (!cancelled) setResolved({ candidates, preview: preview ?? null })
     })
     return () => {
       cancelled = true
     }
-  }, [assetId, imageId, pending, source, thumbId])
+  }, [candidates, pending, source])
 
-  const url = pending
-    ? resolved?.assetId === assetId
-      ? resolved.url
-      : undefined
-    : ready
+  let shown: ResolvedPreview | null | undefined
+  if (assetId === undefined) shown = null
+  else if (readyUrl !== undefined) shown = { assetId, url: readyUrl }
+  else if (resolved?.candidates === candidates) shown = resolved.preview
+
   return {
-    url: url && failedUrls.includes(url) ? null : url,
+    url: shown && shown.url,
     onError: () => {
-      if (url) setFailedUrls((failed) => [...failed, url])
+      if (shown) setFailedIds((failed) => [...failed, shown.assetId])
     },
   }
 }

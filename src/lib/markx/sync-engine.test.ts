@@ -103,6 +103,8 @@ function createDependencies(opts?: {
       getAssetQueue: vi.fn(async () => []),
       enqueueAssets,
       removeAssetsFromQueue: vi.fn(async () => {}),
+      touchQueuedAssets: vi.fn(async () => {}),
+      dropQueuedAssetsBefore: vi.fn(async () => {}),
       saveImageBlob: vi.fn(async () => {}),
       saveImageBlobs: vi.fn(async () => {}),
       getImageBlob,
@@ -521,27 +523,38 @@ describe("SyncEngine image uploads", () => {
     engine.destroy()
   })
 
-  it("forgets only old uploads whose image left the board", async () => {
+  it("forgets old uploads, except images on the board or in unsaved edits", async () => {
     const { dependencies } = setup()
-    const day = 24 * 60 * 60 * 1000
-    const queued = (imageId: string, age?: number) => ({
-      imageId,
-      mime: "image/png",
-      ...(age === undefined ? {} : { queuedAt: Date.now() - age }),
-    })
-    dependencies.assets.upload = vi.fn(async () => ({ ok: false }))
-    dependencies.storage.getAssetQueue = vi.fn(async () => [
-      queued("original", 30 * day),
-      queued("abandoned", 30 * day),
-      queued("recent", day),
-      queued("undated"),
-    ])
-    const remove = vi.fn(async () => {})
-    dependencies.storage.removeAssetsFromQueue = remove
+    const unsaved = stateWithImage()
+    unsaved.images[0] = {
+      ...unsaved.images[0],
+      imageId: "unsaved",
+      thumbId: undefined,
+    }
+    dependencies.storage.getPendingSnapshot = vi.fn(async () => unsaved)
+    const drop = vi.fn(async () => {})
+    dependencies.storage.dropQueuedAssetsBefore = drop
     const engine = await SyncEngine.create("user-1", dependencies)
     await vi.waitFor(() =>
-      expect(remove).toHaveBeenCalledWith("user-1", ["abandoned"])
+      expect(drop).toHaveBeenCalledWith(
+        "user-1",
+        expect.any(Number),
+        new Set(["original", "preview", "unsaved"])
+      )
     )
+    engine.destroy()
+  })
+
+  it("queues a re-upload only for images this device still holds", async () => {
+    const { dependencies } = setup()
+    dependencies.storage.getImageBlob = vi.fn(async (id) =>
+      id === "held" ? new Blob(["x"], { type: "image/png" }) : undefined
+    )
+    const engine = await SyncEngine.createFromCache("user-1", dependencies)
+    await engine.reuploadAssets(["held", "gone"])
+    expect(dependencies.storage.enqueueAssets).toHaveBeenCalledWith("user-1", [
+      expect.objectContaining({ imageId: "held", mime: "image/png" }),
+    ])
     engine.destroy()
   })
 

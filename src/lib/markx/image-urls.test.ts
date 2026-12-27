@@ -6,6 +6,7 @@ describe("preview URL cache", () => {
   const revoke = vi.fn()
 
   beforeEach(() => {
+    vi.useFakeTimers()
     let next = 0
     vi.stubGlobal(
       "URL",
@@ -15,13 +16,22 @@ describe("preview URL cache", () => {
       })
     )
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 
   it("revokes the oldest unused URLs but never one on screen", () => {
     const release = retainImageUrl("shown")
     const shown = cacheImageUrl("shown", new Blob())
     const oldest = cacheImageUrl("oldest", new Blob())
     for (let i = 0; i < 100; i += 1) cacheImageUrl(`filler-${i}`, new Blob())
+    // Just handed out: a card may be rendering it before it retains it.
+    expect(getCachedImageUrl("filler-0")).toBeDefined()
+    expect(revoke).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(60_000)
+    cacheImageUrl("one-more", new Blob())
 
     expect(getCachedImageUrl("oldest")).toBeUndefined()
     expect(revoke).toHaveBeenCalledWith(oldest)
@@ -31,6 +41,8 @@ describe("preview URL cache", () => {
     release()
     expect(getCachedImageUrl("shown")).toBe(shown)
     for (let i = 0; i < 100; i += 1) cacheImageUrl(`later-${i}`, new Blob())
+    vi.advanceTimersByTime(60_000)
+    cacheImageUrl("last", new Blob())
     expect(getCachedImageUrl("shown")).toBeUndefined()
   })
 })

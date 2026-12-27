@@ -1,24 +1,26 @@
-import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm"
+import { and, eq, gte, inArray, isNull, lt } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
 import { assets } from "@/lib/db/schema"
 import { imageAssetIds } from "@/lib/markx/board-items"
+import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
 import type { MarkxState } from "@/lib/markx/types"
-import {
-  ASSET_CLEANUP_BATCH,
-  ASSET_RETENTION_DAYS,
-  assetKey,
-} from "@/lib/server/asset-helpers"
+import { ASSET_CLEANUP_BATCH, assetKey } from "@/lib/server/asset-helpers"
 
 type AssetMutationDb = Pick<Database, "update">
+
+const purgeCutoff = () => new Date(Date.now() - ASSET_RETENTION_MS)
 
 /**
  * Match asset rows to the workspace state being written, in the same
  * transaction: soft-delete the removed images, and restore any the state
  * still refers to. Undoing a delete brings an image back after its assets
  * were marked, and without the restore the cleanup cron would remove them.
+ *
+ * Rows past the retention period are never restored: the cron may already
+ * have deleted their objects. The client uploads those images again.
  */
 export async function reconcileAssetRows(
   db: AssetMutationDb,
@@ -31,7 +33,14 @@ export async function reconcileAssetRows(
     await db
       .update(assets)
       .set({ deletedAt: new Date() })
-      .where(and(eq(assets.userId, userId), inArray(assets.id, removed)))
+      .where(
+        and(
+          eq(assets.userId, userId),
+          // Marking again would make an expired row look restorable.
+          isNull(assets.deletedAt),
+          inArray(assets.id, removed)
+        )
+      )
   }
 
   const referenced = state.images.flatMap(imageAssetIds)
@@ -42,7 +51,7 @@ export async function reconcileAssetRows(
       .where(
         and(
           eq(assets.userId, userId),
-          isNotNull(assets.deletedAt),
+          gte(assets.deletedAt, purgeCutoff()),
           inArray(assets.id, referenced)
         )
       )
@@ -50,18 +59,16 @@ export async function reconcileAssetRows(
 }
 
 /**
- * Purge assets that were removed more than {@link ASSET_RETENTION_DAYS} ago.
+ * Purge assets removed longer ago than the retention period.
  *
- * Each batch keeps its rows locked while the objects are deleted. A save that
- * restores one of them either commits first, and the row is skipped, or waits
- * and finds the row gone, so no active row is left without its object. If R2
- * fails, the batch rolls back and the next run retries it.
+ * Saves never restore these rows, so only a new upload can compete. Each
+ * batch keeps its rows locked while the objects are deleted: an upload either
+ * holds the row first, and the batch skips it, or finds it gone and retries.
+ * If R2 or the database fails, the rows stay expired for the next run.
  */
 export async function cleanupExpiredAssets(): Promise<void> {
   const { env } = await import("cloudflare:workers")
-  const cutoff = new Date(
-    Date.now() - ASSET_RETENTION_DAYS * 24 * 60 * 60 * 1000
-  )
+  const cutoff = purgeCutoff()
 
   await withDb(async ({ db }) => {
     let purged: number
@@ -70,7 +77,7 @@ export async function cleanupExpiredAssets(): Promise<void> {
         const expired = await tx
           .select({ id: assets.id, objectKey: assets.objectKey })
           .from(assets)
-          .where(and(isNotNull(assets.deletedAt), lt(assets.deletedAt, cutoff)))
+          .where(lt(assets.deletedAt, cutoff))
           .limit(ASSET_CLEANUP_BATCH)
           .for("update", { skipLocked: true })
         if (expired.length === 0) return 0
@@ -84,7 +91,7 @@ export async function cleanupExpiredAssets(): Promise<void> {
         )
         return expired.length
       })
-    } while (purged === ASSET_CLEANUP_BATCH)
+    } while (purged > 0)
   })
 }
 
@@ -118,6 +125,8 @@ export async function uploadImageAssetForUser(
           .from(assets)
           .where(eq(assets.id, input.imageId))
           .limit(1)
+          // Keep the cleanup away from this row until the upload commits.
+          .for("update")
 
         if (existingRows.length === 0) {
           return { ok: false as const, reason: "image_id_conflict" as const }

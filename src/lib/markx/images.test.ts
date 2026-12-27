@@ -6,7 +6,7 @@ import {
   prepareImage,
   previewSize,
   resolveImageBlob,
-  resolvePreviewUrl,
+  resolvePreview,
 } from "./images"
 
 const fetchSharedBoardImage = vi.hoisted(() => vi.fn())
@@ -74,17 +74,17 @@ describe("previewSize", () => {
   })
 })
 
-describe("resolvePreviewUrl", () => {
+describe("resolvePreview", () => {
   it("falls back to the original when the preview request fails", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValueOnce("blob:original")
     fetchSharedBoardImage
       .mockRejectedValueOnce(new Error("network"))
       .mockResolvedValueOnce(new Response("bytes"))
-    const url = await resolvePreviewUrl(
-      { imageId: "orig-1", thumbId: "thumb-1" },
-      { kind: "board", boardId: "b1" }
-    )
-    expect(url).toBe("blob:original")
+    const preview = await resolvePreview(["thumb-1", "orig-1"], {
+      kind: "board",
+      boardId: "b1",
+    })
+    expect(preview).toEqual({ assetId: "orig-1", url: "blob:original" })
   })
 })
 

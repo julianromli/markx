@@ -98,17 +98,18 @@ export function resolveImageBlob(
   return request
 }
 
-/** Object URL for the board preview, falling back to the original. */
-export async function resolvePreviewUrl(
-  image: Pick<BoardImage, "imageId" | "thumbId">,
+export type ResolvedPreview = { assetId: string; url: string }
+
+/** Object URL of the first asset that can be loaded, in order of preference. */
+export async function resolvePreview(
+  assetIds: readonly string[],
   source: ImageSource
-): Promise<string | undefined> {
-  for (const assetId of [image.thumbId, image.imageId]) {
-    if (!assetId) continue
+): Promise<ResolvedPreview | undefined> {
+  for (const assetId of assetIds) {
     const cached = getCachedImageUrl(assetId)
-    if (cached) return cached
+    if (cached) return { assetId, url: cached }
     const blob = await resolveImageBlob(assetId, source).catch(() => undefined)
-    if (blob) return cacheImageUrl(assetId, blob)
+    if (blob) return { assetId, url: cacheImageUrl(assetId, blob) }
   }
   return undefined
 }

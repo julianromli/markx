@@ -7,6 +7,7 @@ import {
   parseBookmarkUrl,
 } from "./board-items"
 import { enrichLink } from "./enrich"
+import { REUPLOAD_AFTER_MS } from "./image-limits"
 import { cloneState, createEmptyState, nextZ } from "./state"
 import { localMarkxStorage, sweepOrphanImageBlobs } from "./storage"
 import type { MarkxStorage } from "./storage"
@@ -281,6 +282,12 @@ export function createMarkxStore(
    * be soft-deleted.
    */
   const pendingDeletedImageIds = new Set<string>()
+  /** When this tab removed each asset, for as long as undo can restore it. */
+  const removedAt = new Map<string, number>()
+  const retireAsset = (assetId: string) => {
+    pendingDeletedImageIds.add(assetId)
+    removedAt.set(assetId, Date.now())
+  }
 
   const emit = () => {
     for (const listener of listeners) listener()
@@ -422,18 +429,26 @@ export function createMarkxStore(
 
   /**
    * Adopt an undo/redo snapshot. A step can remove images (redo a delete,
-   * undo an add), so their assets are retired like any other delete. Steps
-   * that bring images back need nothing here: the save restores them.
+   * undo an add), so their assets are retired like any other delete. When a
+   * step brings images back, the save restores them, except those removed so
+   * long ago that the cloud may have purged them: these are uploaded again.
    */
   function travelTo(snapshot: MarkxState) {
     const next = reconcileEnrich(snapshot)
-    const kept = new Set(next.images.flatMap(imageAssetIds))
-    for (const id of state.images.flatMap(imageAssetIds)) {
-      if (!kept.has(id)) pendingDeletedImageIds.add(id)
+    const before = new Set(state.images.flatMap(imageAssetIds))
+    const after = new Set(next.images.flatMap(imageAssetIds))
+    for (const id of before) {
+      if (!after.has(id)) retireAsset(id)
     }
+    const purgeable = [...after].filter(
+      (id) =>
+        !before.has(id) &&
+        Date.now() - (removedAt.get(id) ?? Infinity) > REUPLOAD_AFTER_MS
+    )
     state = next
     emit()
     persist()
+    if (purgeable.length > 0) void syncEngine?.reuploadAssets(purgeable)
   }
 
   const actions: MarkxActions = {
@@ -465,7 +480,7 @@ export function createMarkxStore(
         return counts
       }
       for (const imageId of result.removedImageIds) {
-        pendingDeletedImageIds.add(imageId)
+        retireAsset(imageId)
       }
       commit(() => result.state)
       return counts

@@ -79,7 +79,8 @@ function useOriginalUrl(
         return
       }
       const objectUrl = URL.createObjectURL(blob)
-      signal.addEventListener("abort", () => URL.revokeObjectURL(objectUrl))
+      const revoke = () => URL.revokeObjectURL(objectUrl)
+      signal.addEventListener("abort", revoke)
       // Decode first, so the swap from the preview happens in one frame.
       const img = new Image()
       img.src = objectUrl
@@ -87,7 +88,9 @@ function useOriginalUrl(
       if (cancelled()) return
       // decode() can also reject for very large images that still render, so
       // go by whether the file loaded. If not, the preview stays up.
-      setUrl(img.naturalWidth > 0 ? objectUrl : null)
+      const readable = img.naturalWidth > 0
+      if (!readable) revoke()
+      setUrl(readable ? objectUrl : null)
     })()
     return () => controller.abort()
     // Only the asset matters: moving the card must not reload the original.

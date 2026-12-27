@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest"
 
 import { ImageCard } from "./image-card"
 import { ImageSourceContext } from "./image-source-context"
+import { cacheImageUrl } from "@/lib/markx/image-urls"
 
 const image = {
   id: "img",
@@ -17,7 +18,7 @@ const image = {
   z: 1,
 }
 
-describe("ImageCard on a share link", () => {
+describe("ImageCard", () => {
   beforeAll(() => {
     // jsdom has no matchMedia; the resize handle asks for the pointer type.
     vi.stubGlobal("matchMedia", () => ({
@@ -27,7 +28,22 @@ describe("ImageCard on a share link", () => {
     }))
   })
 
-  it("tries the original when the preview fails, then says it is missing", () => {
+  it("tries the original when a cached preview on the own board is broken", () => {
+    let next = 0
+    vi.spyOn(URL, "createObjectURL").mockImplementation(
+      () => `blob:${(next += 1)}`
+    )
+    const preview = cacheImageUrl("preview", new Blob())
+    const original = cacheImageUrl("original", new Blob())
+    const { container } = render(<ImageCard image={image} />)
+    const img = () => container.querySelector("img")
+
+    expect(img()?.getAttribute("src")).toBe(preview)
+    fireEvent.error(img()!)
+    expect(img()?.getAttribute("src")).toBe(original)
+  })
+
+  it("on a share link, tries the original, then says it is missing", () => {
     const { container } = render(
       <ImageSourceContext value={{ kind: "link", token: "tok" }}>
         <ImageCard image={image} />

@@ -5,19 +5,28 @@
  * a cap, so deleted images and visited boards do not hold memory forever.
  */
 const MAX_IDLE_URLS = 100
+/** A URL handed out this recently may be rendering, but not retained yet. */
+const IDLE_GRACE_MS = 10_000
 
-const objectUrls = new Map<string, string>()
+/** In order of last use, oldest first. */
+const entries = new Map<string, { url: string; usedAt: number }>()
 const users = new Map<string, number>()
 
+function touch(assetId: string, url: string): string {
+  entries.delete(assetId)
+  entries.set(assetId, { url, usedAt: Date.now() })
+  return url
+}
+
 export function getCachedImageUrl(assetId: string): string | undefined {
-  return objectUrls.get(assetId)
+  const entry = entries.get(assetId)
+  return entry && touch(assetId, entry.url)
 }
 
 export function cacheImageUrl(assetId: string, blob: Blob): string {
-  const cached = objectUrls.get(assetId)
+  const cached = getCachedImageUrl(assetId)
   if (cached) return cached
-  const url = URL.createObjectURL(blob)
-  objectUrls.set(assetId, url)
+  const url = touch(assetId, URL.createObjectURL(blob))
   revokeIdleUrls()
   return url
 }
@@ -32,23 +41,18 @@ export function retainImageUrl(assetId: string): () => void {
       return
     }
     users.delete(assetId)
-    const url = objectUrls.get(assetId)
-    if (!url) return
-    // Reinsert as the newest: Map order is the eviction order.
-    objectUrls.delete(assetId)
-    objectUrls.set(assetId, url)
+    getCachedImageUrl(assetId)
     revokeIdleUrls()
   }
 }
 
 function revokeIdleUrls(): void {
-  const idle = [...objectUrls].filter(([assetId]) => !users.has(assetId))
-  for (const [assetId, url] of idle.slice(
-    0,
-    Math.max(0, idle.length - MAX_IDLE_URLS)
-  )) {
+  const idle = [...entries].filter(([assetId]) => !users.has(assetId))
+  const excess = idle.slice(0, Math.max(0, idle.length - MAX_IDLE_URLS))
+  for (const [assetId, { url, usedAt }] of excess) {
+    if (Date.now() - usedAt < IDLE_GRACE_MS) return
     URL.revokeObjectURL(url)
-    objectUrls.delete(assetId)
+    entries.delete(assetId)
   }
 }
 

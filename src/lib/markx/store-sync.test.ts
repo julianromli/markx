@@ -79,6 +79,8 @@ function makeEngineDeps(
       getAssetQueue: vi.fn(async () => []),
       enqueueAssets: vi.fn(async () => {}),
       removeAssetsFromQueue: vi.fn(async () => {}),
+      touchQueuedAssets: vi.fn(async () => {}),
+      dropQueuedAssetsBefore: vi.fn(async () => {}),
       saveImageBlob: vi.fn(async () => {}),
       saveImageBlobs: vi.fn(async () => {}),
       getImageBlob: vi.fn(async () => undefined),
@@ -144,6 +146,39 @@ describe("store persistence with a sync engine", () => {
     store.actions.redo()
     expect(store.getState().images).toHaveLength(0)
     expect(lastDeleted()).toEqual(["original", "preview"])
+  })
+
+  it("uploads an image again when undo comes after the cloud may have purged it", () => {
+    vi.useFakeTimers()
+    const { store } = makeStore()
+    const reuploadAssets = vi.fn(async () => {})
+    store.attachSync({
+      onStateChange: vi.fn(),
+      reuploadAssets,
+      subscribe: () => () => {},
+    } as unknown as SyncEngine)
+    const image = store.actions.createImage({
+      id: "img",
+      folderId: null,
+      imageId: "original",
+      thumbId: "preview",
+      mime: "image/png",
+      naturalWidth: 10,
+      naturalHeight: 10,
+      x: 0,
+      y: 0,
+    })
+    const day = 24 * 60 * 60 * 1000
+
+    store.actions.deleteItems([image.id])
+    vi.setSystemTime(Date.now() + 5 * day)
+    store.actions.undo()
+    expect(reuploadAssets).not.toHaveBeenCalled()
+
+    store.actions.redo()
+    vi.setSystemTime(Date.now() + 8 * day)
+    store.actions.undo()
+    expect(reuploadAssets).toHaveBeenCalledWith(["original", "preview"])
   })
 
   it("MX-02 a successful cloud save keeps the local undo history", async () => {

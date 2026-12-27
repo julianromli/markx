@@ -1,6 +1,7 @@
 import type { SaveResult, WorkspaceSnapshot } from "@/lib/server/workspace"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
+import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import {
   filterDeletedImageIdsForState,
   threeWayMergeWorkspaceStates,
@@ -15,6 +16,7 @@ import {
   getDeletedImageIds,
   getImageBlob,
   getPendingSnapshot,
+  dropQueuedAssetsBefore,
   enqueueAssets,
   isGuestImported,
   loadState,
@@ -27,6 +29,7 @@ import {
   saveUserState,
   setCloudVersion,
   setPendingSnapshot,
+  touchQueuedAssets,
 } from "@/lib/markx/storage"
 import type { PendingAsset } from "@/lib/markx/storage"
 import {
@@ -42,7 +45,6 @@ const PREVIEW_UPLOAD_CONCURRENCY = 6
 const ORIGINAL_UPLOAD_CONCURRENCY = 2
 /** Then wait for the next save, reconnect, or visit. */
 const MAX_UPLOAD_RETRIES = 6
-const ABANDONED_UPLOAD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 /**
  * Sync status shown in the header.
@@ -118,6 +120,15 @@ export type SyncStorageDependency = {
     userId: string,
     assets: readonly PendingAsset[]
   ) => Promise<void>
+  touchQueuedAssets: (
+    userId: string,
+    imageIds: readonly string[]
+  ) => Promise<void>
+  dropQueuedAssetsBefore: (
+    userId: string,
+    before: number,
+    keptIds: ReadonlySet<string>
+  ) => Promise<void>
   removeAssetsFromQueue: (
     userId: string,
     uploadedImageIds: readonly string[]
@@ -190,6 +201,8 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
     clearDeletedImageIds,
     getAssetQueue,
     enqueueAssets,
+    touchQueuedAssets,
+    dropQueuedAssetsBefore,
     removeAssetsFromQueue,
     saveImageBlob,
     saveImageBlobs,
@@ -503,6 +516,10 @@ export class SyncEngine {
         this.userId,
         deletedImageIds
       )
+      void this.dependencies.storage.touchQueuedAssets(
+        this.userId,
+        deletedImageIds
+      )
     }
 
     if (!this.online) {
@@ -762,22 +779,35 @@ export class SyncEngine {
    */
   private async dropAbandonedAssets(): Promise<void> {
     const { storage } = this.dependencies
-    const expired = (await storage.getAssetQueue(this.userId)).filter(
-      ({ queuedAt }) =>
-        queuedAt !== undefined &&
-        Date.now() - queuedAt > ABANDONED_UPLOAD_MAX_AGE_MS
-    )
-    if (expired.length === 0) return
     const pending = await storage.getPendingSnapshot(this.userId)
     const kept = new Set(
       [this.currentState, pending].flatMap(
         (state) => state?.images.flatMap(imageAssetIds) ?? []
       )
     )
-    await storage.removeAssetsFromQueue(
+    await storage.dropQueuedAssetsBefore(
       this.userId,
-      expired.map((asset) => asset.imageId).filter((id) => !kept.has(id))
+      Date.now() - ASSET_RETENTION_MS,
+      kept
     )
+  }
+
+  /**
+   * Upload images again that undo brought back after the cloud may have
+   * purged them. Skips any this device no longer holds.
+   */
+  async reuploadAssets(assetIds: readonly string[]): Promise<void> {
+    const { storage } = this.dependencies
+    const assets = await Promise.all(
+      assetIds.map(async (imageId) => {
+        const blob = await storage.getImageBlob(imageId)
+        return blob
+          ? [{ imageId, mime: blob.type, deferred: true, queuedAt: Date.now() }]
+          : []
+      })
+    )
+    await storage.enqueueAssets(this.userId, assets.flat())
+    this.scheduleFlush()
   }
 
   /**

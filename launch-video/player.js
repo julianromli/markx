@@ -67,8 +67,38 @@
   }
   window.seek = seek
 
-  // The beat, scheduled on the audio clock so it stays steady.
+  // Sound leads and the picture follows: while audio runs, time is read from
+  // its clock, minus the delay of the speakers (wireless ones are late).
   let audio
+  let soundOn = true
+  let stopSound = () => {}
+  const now = () =>
+    audio?.state === "running"
+      ? audio.currentTime - (audio.outputLatency || audio.baseLatency || 0)
+      : performance.now() / 1000
+  async function wake() {
+    audio ??= new AudioContext({ latencyHint: "interactive" })
+    // Never let a blocked or failed sound hold up the picture.
+    const ready = Promise.all([audio.resume(), SOUND.load(audio)])
+    const patience = new Promise((done) => setTimeout(done, 4000))
+    try {
+      await Promise.race([ready, patience])
+    } catch (error) {
+      console.warn("Sound is off:", error)
+    }
+  }
+  /** Lines the sound up with the picture from the current moment on. */
+  function sync() {
+    stopSound()
+    startedAt = now() - time / rate
+    if (!soundOn || audio?.state !== "running") return
+    const lead = 0.06
+    startedAt += lead
+    const late = audio.outputLatency || audio.baseLatency || 0
+    stopSound = SOUND.play(audio, time, startedAt + time / rate + late, rate)
+  }
+
+  // The beat, scheduled on the same clock.
   let beatOn = false
   let nextBeat = 0
   function tick(when, strong) {
@@ -85,22 +115,26 @@
   let playing = false
   let rate = 1
   let startedAt = 0
-  function setPlaying(on) {
+  let turn = 0
+  async function setPlaying(on) {
+    const mine = ++turn
     playing = on
     $("play").innerHTML = svg(on ? "pause" : "play")
     $("play").setAttribute("aria-label", on ? "Jeda" : "Putar")
-    if (!on) return
+    if (!on) return stopSound()
+    await wake()
+    if (mine !== turn) return // paused or moved while the sound was loading
     if (time >= DURATION) seek(0)
-    startedAt = performance.now() - (time * 1000) / rate
+    sync()
     nextBeat = Math.ceil(time / BEAT - 1e-6)
     requestAnimationFrame(step)
   }
-  function step(now) {
+  function step() {
     if (!playing) return
-    const t = Math.max(time, ((now - startedAt) / 1000) * rate)
+    const t = Math.max(time, (now() - startedAt) * rate)
     seek(t)
     while (nextBeat * BEAT <= time + 0.1 && nextBeat * BEAT < DURATION) {
-      if (beatOn)
+      if (beatOn && audio)
         tick(
           audio.currentTime + Math.max(0, (nextBeat * BEAT - time) / rate),
           nextBeat % 4 === 0
@@ -121,6 +155,7 @@
   $("prev").innerHTML = svg("prev")
   $("next").innerHTML = svg("next")
   $("beat").innerHTML = `${svg("beat")}Beat`
+  $("sound").innerHTML = `${svg("sound")}Suara`
   const copyLabel = `${svg("copy")}Salin posisi`
   $("copy").innerHTML = copyLabel
 
@@ -141,15 +176,16 @@
   $("slow").onclick = () => {
     rate = rate === 1 ? 0.5 : 1
     $("slow").setAttribute("aria-pressed", rate !== 1)
-    if (playing) startedAt = performance.now() - (time * 1000) / rate
+    if (playing) sync()
   }
   $("beat").onclick = () => {
     beatOn = !beatOn
     $("beat").setAttribute("aria-pressed", beatOn)
-    if (beatOn) {
-      audio ??= new AudioContext()
-      audio.resume()
-    }
+  }
+  $("sound").onclick = () => {
+    soundOn = !soundOn
+    $("sound").setAttribute("aria-pressed", soundOn)
+    if (playing) sync()
   }
   $("copy").onclick = async () => {
     const shot = SHOTS[current]

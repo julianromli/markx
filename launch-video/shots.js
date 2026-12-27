@@ -73,7 +73,7 @@ const SCENES = [
   {
     name: "Tab numpuk",
     start: 0,
-    sound: "Paper: open tiap tab, lalu close",
+    sound: "Paper: open tiap tab, not-found di pertanyaan, lalu collapse",
     next: "Tab terakhir tetap di layar, lalu shortcut ditekan",
     shots: [
       {
@@ -301,7 +301,7 @@ const SCENES = [
   {
     name: "Masuk folder",
     start: 16,
-    sound: "Reel: zoom-out, drop paling keras, lalu zoom-in",
+    sound: "Reel: zoom-out, drop di 0:17 (paling keras), lalu zoom-in",
     next: "Biru folder jadi latar scene AI",
     shots: [
       {
@@ -343,7 +343,7 @@ const SCENES = [
   {
     name: "Suruh AI",
     start: 21,
-    sound: "Paper: key, klik send, lalu drop tiap note masuk",
+    sound: "Paper: key, click, send, lalu drop makin tinggi tiap note",
     next: "Tiga folder menyatu di tengah, menggelap, lalu jadi kotak logo",
     shots: [
       {

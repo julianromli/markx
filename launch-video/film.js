@@ -115,35 +115,51 @@ const FILM = (() => {
   // ---------- Scene data ----------
   const IDLE = [
     // title, centre x, centre y, colour, pops at, row, slot
-    ["Timber prices", 128, 75, "--yellow", 0.5, 0, 2],
-    ["Wood stoves", 518, 117, "--green", 0.75, 1, 1],
-    ["Loft ideas", 158, 259, "--green", 1, 1, 2],
-    ["Floor plans", 358, 51, "--pink", 1.125, 1, 0],
-    ["Roof angles", 528, 245, "--pink", 1.25, 2, 0],
-    ["Window sizes", 338, 311, "--yellow", 1.375, 2, 1],
+    ["Free icon set", 128, 75, "--yellow", 0.5, 0, 2],
+    ["Try this SaaS", 518, 117, "--green", 0.75, 1, 1],
+    ["New on X", 158, 259, "--green", 1, 1, 2],
+    ["Type scales", 358, 51, "--pink", 1.125, 1, 0],
+    ["Motion refs", 528, 245, "--pink", 1.25, 2, 0],
+    ["Pricing refs", 338, 311, "--yellow", 1.375, 2, 1],
   ]
   const ROWS = [
-    [-40, 26, "Solar kits", "Land for sale", 0, "Paint colors", "Rain barrels"],
-    [-96, 70, 0, 0, 0, "Bunk beds", "Gravel roads"],
-    [-20, 114, 0, 0, "Tiny kitchens", "Oak doors", "Well depth"],
-    [-70, 246, "Porch swings", "Wool blankets", 0, "Deck stain", "Fire pits"],
+    [
+      -40,
+      26,
+      "Hero sections",
+      "Dark mode refs",
+      0,
+      "Color tools",
+      "Font pairs",
+    ],
+    [-96, 70, 0, 0, 0, "Button states", "Bento grids"],
+    [-20, 114, 0, 0, "Shader demos", "Figma plugins", "CLI starter"],
+    [
+      -70,
+      246,
+      "Empty states",
+      "Vibe coding",
+      0,
+      "AI agent repo",
+      "Landing refs",
+    ],
     [
       -30,
       290,
-      "Skylights",
-      "Cedar siding",
-      "Water heaters",
-      "Hammocks",
-      "Snow load",
+      "Auth starter",
+      "Chart library",
+      "Form patterns",
+      "Side projects",
+      "Grid systems",
     ],
     [
       -90,
       334,
-      "Log stores",
-      "Door handles",
-      "Reading nooks",
-      "Trail maps",
-      "Lanterns",
+      "Launch on X",
+      "Onboarding refs",
+      "Open source CRM",
+      "Table component",
+      "Indie apps",
     ],
   ]
   const slotX = (row, i) => ROWS[row][0] + i * 154 + 73
@@ -153,12 +169,12 @@ const FILM = (() => {
   ).map((x, n) => ({ ...x, at: 1.5 + ((n * 7) % 23) * 0.02 }))
 
   const KEYS = [174, 342, 488]
-  const FOLDERS = ["Reading", "Cabin build", "Recipes"]
+  const FOLDERS = ["Repos", "Design refs", "SaaS to try"]
   const LOOSE = [
     // text, colour, centre, turn, lands in its folder at
-    ["Finish chapter 4", "pink", 112, 88, -6, 24.5],
-    ["Order oak screws", "yellow", 324, 136, 4, 24.75],
-    ["Try miso pasta", "green", 522, 76, 9, 25],
+    ["Star that icon repo", "pink", 112, 88, -6, 24.5],
+    ["Check type scales", "yellow", 324, 136, 4, 24.75],
+    ["Cancel free trial", "green", 522, 76, 9, 25],
   ]
   const TOOLS = [
     // icon, fill, icon colour, side, lands at
@@ -189,7 +205,7 @@ const FILM = (() => {
         "win",
         "win",
         `<div class="picker" data-a="picker"><p>${icon("search", 22, "var(--ink-muted)")}Search folders...</p>${FOLDERS.toSorted(
-          (x) => (x === "Cabin build" ? -1 : 0)
+          (x) => (x === "Design refs" ? -1 : 0)
         )
           .map(
             (n, i) =>
@@ -197,23 +213,23 @@ const FILM = (() => {
           )
           .join("")}</div><hr data-a="rule">`
       ) +
-      `<b class="label" data-a="title">Forest cabins</b><span class="label soft" data-a="host">unsplash.com</span>` +
+      `<b class="label" data-a="title">Open source UI kit</b><span class="label soft" data-a="host">github.com</span>` +
       a("close", "", icon("close", 30, "var(--ink-muted)")) +
-      words("saved", "Saved to Cabin build", "saved-text") +
+      words("saved", "Saved to Design refs", "saved-text") +
       `<u class="label soft" data-a="open">Open folder</u>` +
       `<div class="ground canvas" data-a="home"></div>` +
       `<div class="screen" data-a="screen"><div class="ground flat"></div><div class="ground dots" data-a="dots"></div>
         <div class="world" data-a="world">
-          <div class="a card" data-a="forest" style="--r:14.5px"><img src="assets/forest.jpg" alt=""></div>
-          <div class="a card plans" data-a="plans" style="--r:14.5px"><b>Floor plans</b><span>Under 40 square meters</span></div>
-          <div class="a card" data-a="interior" style="--r:14.5px"><img src="assets/interior.jpg" alt=""></div>
+          <div class="a card" data-a="kit" style="--r:14.5px"><img src="assets/kit.jpg" alt=""></div>
+          <div class="a card plans" data-a="plans" style="--r:14.5px"><b>Design tokens</b><span>Color, type, and spacing</span></div>
+          <div class="a card" data-a="saas" style="--r:14.5px"><img src="assets/saas.jpg" alt=""></div>
           <div class="a note yellow" data-a="note"><span data-a="noteText"></span><i class="caret" data-a="caret"></i></div>
-          <div class="a card" data-a="mountain" style="--r:16px"><img src="assets/mountain.jpg" alt=""></div>
+          <div class="a card" data-a="app" style="--r:16px"><img src="assets/app.jpg" alt=""></div>
         </div><div class="rim" data-a="rim"></div></div>` +
       a(
         "gem",
         "gem",
-        `<img src="assets/forest.jpg" alt="" data-a="gemPhoto"><span data-a="tick">${icon("check", 36, "var(--white)")}</span>`
+        `<img src="assets/kit.jpg" alt="" data-a="gemPhoto"><span data-a="tick">${icon("check", 36, "var(--white)")}</span>`
       ) +
       words("list", "A canvas, not a list.") +
       words("kinds", "Links, notes, images.") +
@@ -479,7 +495,7 @@ const FILM = (() => {
     const held = span(t, 8.42, 8.5) * (1 - span(t, 9, 9.12))
     const fx = mix(175, 56, drag)
     const fy = mix(100, 40, drag) - Math.sin(Math.PI * drag) * 10
-    put(el.forest, {
+    put(el.kit, {
       x: fx + 125,
       y: fy + 65.5,
       w: 250,
@@ -490,17 +506,17 @@ const FILM = (() => {
       "box-shadow": `${3 + held * 5}px ${3 + held * 7}px ${8 + held * 10}px rgb(0 0 0 / .1), 11px ${10 + held * 12}px ${15 + held * 14}px rgb(0 0 0 / .09)`,
     })
     put(el.plans, { x: 461, y: 149.5, w: 250, h: 131, ...fall(t, 9.5) })
-    put(el.interior, { x: 255, y: 267.5, w: 250, h: 131, ...fall(t, 10) })
+    put(el.saas, { x: 255, y: 267.5, w: 250, h: 131, ...fall(t, 10) })
 
     put(el.note, { x: 732.5, y: 251.5, w: 223, h: 223, s: pop(t, 12) })
-    type(el.noteText, WINDOW_NOTE, span(t, 12.25, 13.15))
+    type(el.noteText, NOTE_TEXT, span(t, 12.25, 13.15))
     css(el.caret, {
       opacity: t > 12.15 && t < 13.35 ? 1 : 0,
     })
 
     const carry = span(t, 13.02, 13.5, land)
     const [mx, my] = arc([1330, 520], [1019.5, 188], carry, 0.14)
-    put(el.mountain, {
+    put(el.app, {
       x: mx,
       y: my,
       w: 273,

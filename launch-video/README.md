@@ -12,6 +12,7 @@ Open it with any static server, for example `npx serve launch-video`.
 | `film.js`, `film.css` | The moving video. `FILM.render(t)` draws any second on its own |
 | `player.js` | Slider, playback, beat. `window.seek(t)` shows any moment |
 | `icons.js` | Phosphor icon paths (MIT) |
-| `assets/` | Geist, the app's pixel folder, three Unsplash photos |
+| `assets/` | Geist, the app's pixel folder, three made-up previews |
+| `art/` | Source of those previews; `node art/render.mjs` redraws them |
 
 Not part of the app build.

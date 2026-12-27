@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<!-- Source of the made-up previews in assets/. Each section is one picture;
+     render it with art/render.mjs. -->
+<meta charset="utf-8" />
+<style>
+  @font-face {
+    font-family: Geist;
+    font-weight: 100 900;
+    src: url("../assets/geist.woff2");
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+  }
+  body {
+    font: 500 30px/1.2 Geist;
+    letter-spacing: -0.02em;
+    color: #202020;
+  }
+  section {
+    position: relative;
+    overflow: hidden;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+  }
+
+  /* UI kit */
+  #kit {
+    width: 1200px;
+    height: 630px;
+    padding: 44px;
+    display: grid;
+    grid-template: 1fr 1fr 1fr / 1.15fr 1fr 1fr;
+    gap: 24px;
+    background: #bdeefc;
+  }
+  #kit > div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    border-radius: 32px;
+    background: #fff;
+  }
+  .btn {
+    padding: 22px 38px;
+    border-radius: 22px;
+    background: #202020;
+    color: #fff;
+    font-size: 36px;
+  }
+  .switch {
+    width: 136px;
+    height: 78px;
+    padding: 8px;
+    border-radius: 39px;
+    background: #61dbfd;
+  }
+  .switch::after {
+    content: "";
+    display: block;
+    width: 62px;
+    height: 62px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .slider {
+    position: relative;
+    width: 78%;
+    height: 16px;
+    border-radius: 8px;
+    background: linear-gradient(90deg, #202020 62%, #e1e4e7 0);
+  }
+  .slider::after {
+    content: "";
+    position: absolute;
+    left: 58%;
+    top: -18px;
+    width: 52px;
+    height: 52px;
+    border: 7px solid #202020;
+    border-radius: 50%;
+    background: #fff;
+  }
+  #kit .menu {
+    grid-area: 1 / 1 / 4 / 2;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 14px;
+    padding: 30px;
+  }
+  .menu p {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 22px;
+    border-radius: 20px;
+    font-size: 34px;
+  }
+  .menu p:nth-child(2) {
+    background: #eef1f3;
+  }
+  .menu i {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+  .tick {
+    width: 74px;
+    height: 74px;
+    border-radius: 22px;
+    background: #ff6b3d;
+  }
+  .face {
+    width: 92px;
+    height: 92px;
+    margin-left: -46px;
+    border: 7px solid #fff;
+    border-radius: 50%;
+  }
+  .tabs {
+    padding: 9px;
+    border-radius: 24px;
+    background: #eceff1;
+  }
+  .tabs b {
+    padding: 16px 28px;
+    border-radius: 17px;
+    font-weight: 500;
+    font-size: 30px;
+  }
+  .tabs b:first-child {
+    background: #fff;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  }
+
+  /* SaaS landing page */
+  #saas {
+    width: 1200px;
+    height: 630px;
+    padding: 40px 60px;
+    background: #ff6b3d;
+    color: #2a0f05;
+  }
+  #saas nav {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 28px;
+    font-weight: 600;
+  }
+  #saas nav i {
+    width: 40px;
+    height: 40px;
+    border-radius: 50% 50% 50% 8px;
+    background: #2a0f05;
+  }
+  #saas nav span {
+    margin-left: auto;
+    font-weight: 500;
+  }
+  #saas h1 {
+    margin-top: 56px;
+    font-size: 100px;
+    line-height: 0.96;
+    letter-spacing: -0.045em;
+    font-weight: 600;
+  }
+  #saas .btn {
+    display: inline-block;
+    margin-top: 38px;
+    background: #2a0f05;
+    border-radius: 40px;
+  }
+  .panel {
+    position: absolute;
+    left: 720px;
+    top: 250px;
+    width: 620px;
+    height: 460px;
+    padding: 34px;
+    border-radius: 32px;
+    background: #fff4ee;
+    transform: rotate(-4deg);
+  }
+  .bars {
+    display: flex;
+    align-items: end;
+    gap: 18px;
+    height: 250px;
+    margin-top: 26px;
+  }
+  .bars i {
+    flex: 1;
+    border-radius: 12px;
+    background: #ffc9b3;
+  }
+
+  /* App reference */
+  #app {
+    width: 1000px;
+    height: 750px;
+    background: #14452f;
+  }
+  .phone {
+    position: absolute;
+    width: 390px;
+    height: 800px;
+    padding: 40px 30px;
+    border: 12px solid #0b2419;
+    border-radius: 68px;
+    background: #f6f3e7;
+    color: #14452f;
+  }
+  .phone h2 {
+    font-size: 68px;
+    line-height: 0.95;
+    letter-spacing: -0.045em;
+    font-weight: 600;
+  }
+  .phone .block {
+    height: 210px;
+    margin-top: 26px;
+    border-radius: 34px;
+  }
+  .phone p {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 24px;
+    font-size: 30px;
+  }
+</style>
+
+<section id="kit">
+  <div class="menu">
+    <p><i style="background: #61dbfd"></i>Buttons</p>
+    <p><i style="background: #ff6b3d"></i>Inputs</p>
+    <p><i style="background: #ffd34d"></i>Dialogs</p>
+    <p><i style="background: #202020"></i>Charts</p>
+  </div>
+  <div><span class="btn">Button</span></div>
+  <div><span class="switch"></span><span class="tick row" style="justify-content:center"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 7" /></svg></span></div>
+  <div style="grid-column: 2 / 4"><span class="slider"></span></div>
+  <div><span class="tabs row"><b>Day</b><b>Week</b></span></div>
+  <div><span class="face" style="margin-left:0;background:#ffd34d"></span><span class="face" style="background:#61dbfd"></span><span class="face" style="background:#ff6b3d"></span></div>
+</section>
+
+<section id="saas">
+  <nav><i></i>Changelog kit<span>Pricing</span></nav>
+  <h1>Ship notes<br />people read</h1>
+  <span class="btn">Start free trial</span>
+  <div class="panel">
+    Readers this week
+    <div class="bars">
+      <i style="height: 38%"></i><i style="height: 55%"></i
+      ><i style="height: 47%"></i><i style="height: 72%"></i
+      ><i style="height: 100%; background: #ff6b3d"></i>
+    </div>
+  </div>
+</section>
+
+<section id="app">
+  <div class="phone" style="left: 84px; top: 90px; transform: rotate(-5deg)">
+    <h2>Good<br />morning</h2>
+    <div class="block" style="background: #c9f26b"></div>
+    <p><span>Steps</span><b>8,214</b></p>
+    <p><span>Sleep</span><b>7h 20m</b></p>
+  </div>
+  <div class="phone" style="left: 530px; top: 190px; transform: rotate(5deg); background: #c9f26b">
+    <h2>Walk<br />more</h2>
+    <div class="block" style="height: 306px; border-radius: 50%; border: 40px solid #14452f; border-right-color: #f6f3e7"></div>
+  </div>
+</section>

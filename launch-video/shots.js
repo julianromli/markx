@@ -26,7 +26,7 @@ const cursor = (x, y) =>
 /** The one tab the story follows. `s` scales it, so it can start close up. */
 const openTab = (x, y, w, h, s, close) =>
   `<div class="abs tab open" style="${at(x, y, w, h)}border-radius:${h / 4}px;padding:0 ${15 * s}px;gap:${11 * s}px;font-size:${20 * s}px">
-    <i style="width:${24 * s}px;height:${24 * s}px;border-radius:${7 * s}px"></i><b>Forest cabins</b>${close ? icon("close", 14 * s, "var(--ink-muted)") : ""}
+    <i style="width:${24 * s}px;height:${24 * s}px;border-radius:${7 * s}px"></i><b>Open source UI kit</b>${close ? icon("close", 14 * s, "var(--ink-muted)") : ""}
   </div>`
 
 const idleTab = ([title, x, y, color]) =>
@@ -39,7 +39,7 @@ const photo = (src, x, y, w, h, style = "") =>
   `<div class="abs card" style="${at(x, y, w, h)}--r:${w * 0.058}px;${style}"><img src="assets/${src}.jpg" alt=""></div>`
 
 const plans = (x, y, w, h, title, sub) =>
-  `<div class="abs card plans" style="${at(x, y, w, h)}--r:${w * 0.058}px"><b style="font-size:${title}px">Floor plans</b>${sub ? `<span>Under 40 square meters</span>` : ""}</div>`
+  `<div class="abs card plans" style="${at(x, y, w, h)}--r:${w * 0.058}px"><b style="font-size:${title}px">Design tokens</b>${sub ? `<span>Color, type, and spacing</span>` : ""}</div>`
 
 const note = (x, y, size, font, text, color = "yellow", turn = 0) =>
   `<div class="abs note ${color}" style="${at(x, y, size, size)}font-size:${font}px;padding:${size * 0.09}px;transform:rotate(${turn}deg)">${text}</div>`
@@ -48,12 +48,16 @@ const folder = (size) =>
   `<img class="folder" src="assets/folder.svg" alt="" style="width:${size}px;height:${size}px">`
 
 const homeFolders = (size, gap) =>
-  `<div class="row" style="gap:${gap}px">${["Reading", "Cabin build", "Recipes"]
+  `<div class="row" style="gap:${gap}px">${[
+    "Repos",
+    "Design refs",
+    "SaaS to try",
+  ]
     .map((n) => `<div class="home-folder">${folder(size)}<b>${n}</b></div>`)
     .join("")}</div>`
 
 const popupHeader = (big) =>
-  `<header class="${big ? "big" : ""}"><i></i><div><b>Forest cabins</b><span>unsplash.com</span></div></header>`
+  `<header class="${big ? "big" : ""}"><i></i><div><b>Open source UI kit</b><span>github.com</span></div></header>`
 
 const prompt = (w, h, text, typed) =>
   `<div class="prompt ${typed ? "typed" : ""}" style="width:${w}px;height:${h}px;border-radius:${h / 2}px"><span>${text}</span><i>${icon("arrowUp", 24, "var(--white)")}</i></div>`
@@ -63,7 +67,7 @@ const logo = (size) =>
 
 const lockup = `<div class="row lockup">${logo(124)}<b>markx</b></div>`
 
-const WINDOW_NOTE = "Big window facing the trees"
+const NOTE_TEXT = "Steal this hover state"
 
 const SCENES = [
   {
@@ -82,12 +86,12 @@ const SCENES = [
         name: "Jadi banyak, tiap beat",
         html: dark(
           [
-            ["Timber prices", 40, 54, "var(--yellow)"],
-            ["Floor plans", 270, 30, "var(--pink)"],
-            ["Wood stoves", 430, 96, "var(--green)"],
-            ["Loft ideas", 70, 238, "var(--green)"],
-            ["Window sizes", 250, 290, "var(--yellow)"],
-            ["Roof angles", 440, 224, "var(--pink)"],
+            ["Free icon set", 40, 54, "var(--yellow)"],
+            ["Type scales", 270, 30, "var(--pink)"],
+            ["Try this SaaS", 430, 96, "var(--green)"],
+            ["New on X", 70, 238, "var(--green)"],
+            ["Pricing refs", 250, 290, "var(--yellow)"],
+            ["Motion refs", 440, 224, "var(--pink)"],
           ]
             .map(idleTab)
             .join("") + openTab(200, 152, 240, 50, 0.9)
@@ -101,56 +105,56 @@ const SCENES = [
             [
               -40,
               8,
-              "Solar kits",
-              "Land for sale",
-              "Timber prices",
-              "Paint colors",
-              "Rain barrels",
+              "Hero sections",
+              "Dark mode refs",
+              "Free icon set",
+              "Color tools",
+              "Font pairs",
             ],
             [
               -96,
               52,
-              "Floor plans",
-              "Wood stoves",
-              "Loft ideas",
-              "Bunk beds",
-              "Gravel roads",
+              "Type scales",
+              "Try this SaaS",
+              "New on X",
+              "Button states",
+              "Bento grids",
             ],
             [
               -20,
               96,
-              "Roof angles",
-              "Window sizes",
-              "Tiny kitchens",
-              "Oak doors",
-              "Well depth",
+              "Motion refs",
+              "Pricing refs",
+              "Shader demos",
+              "Figma plugins",
+              "CLI starter",
             ],
             [
               -70,
               228,
-              "Porch swings",
-              "Wool blankets",
-              "Stone paths",
-              "Deck stain",
-              "Fire pits",
+              "Empty states",
+              "Vibe coding",
+              "Toast library",
+              "AI agent repo",
+              "Landing refs",
             ],
             [
               -30,
               272,
-              "Skylights",
-              "Cedar siding",
-              "Water heaters",
-              "Hammocks",
-              "Snow load",
+              "Auth starter",
+              "Chart library",
+              "Form patterns",
+              "Side projects",
+              "Grid systems",
             ],
             [
               -90,
               316,
-              "Log stores",
-              "Door handles",
-              "Reading nooks",
-              "Trail maps",
-              "Lanterns",
+              "Launch on X",
+              "Onboarding refs",
+              "Open source CRM",
+              "Table component",
+              "Indie apps",
             ],
           ]
             .map(tabRow)
@@ -192,7 +196,7 @@ const SCENES = [
         html: dark(
           `<div class="center"><div class="popup" style="width:480px">${popupHeader(true)}
             <div class="picker"><p>${icon("search", 22, "var(--ink-muted)")}Search folders...</p>
-            ${["Cabin build", "Reading", "Recipes"]
+            ${["Design refs", "Repos", "SaaS to try"]
               .map(
                 (n, i) =>
                   `<div class="${i ? "" : "selected"}">${folder(28)}<b>${n}</b>${i ? "" : icon("check", 22, "var(--ink)")}</div>`
@@ -204,7 +208,7 @@ const SCENES = [
         t: 7,
         name: "Tersimpan",
         html: dark(
-          `<div class="center"><div class="popup saved">${icon("checkCircle", 64, "var(--success)")}<b>Saved to Cabin build</b><u>Open folder</u></div></div>`
+          `<div class="center"><div class="popup saved">${icon("checkCircle", 64, "var(--success)")}<b>Saved to Design refs</b><u>Open folder</u></div></div>`
         ),
       },
     ],
@@ -218,13 +222,13 @@ const SCENES = [
       {
         t: 8,
         name: "Kartu mendarat",
-        html: canvas(photo("forest", 150, 91, 340, 178)),
+        html: canvas(photo("kit", 150, 91, 340, 178)),
       },
       {
         t: 9,
         name: "Digeser ke tempatnya",
         html: canvas(
-          photo("forest", 56, 48, 280, 147, "border-color:var(--ink)") +
+          photo("kit", 56, 48, 280, 147, "border-color:var(--ink)") +
             cursor(290, 150)
         ),
       },
@@ -232,18 +236,18 @@ const SCENES = [
         t: 9.5,
         name: "Dua kartu nyusul",
         html: canvas(
-          photo("forest", 56, 40, 250, 131) +
+          photo("kit", 56, 40, 250, 131) +
             plans(336, 84, 250, 131, 26, true) +
-            photo("interior", 130, 202, 250, 131)
+            photo("saas", 130, 202, 250, 131)
         ),
       },
       {
         t: 10.5,
         name: "Teksnya muncul",
         html: canvas(
-          photo("forest", 140, 24, 170, 89) +
+          photo("kit", 140, 24, 170, 89) +
             plans(330, 54, 170, 89, 18) +
-            photo("interior", 190, 134, 170, 89) +
+            photo("saas", 190, 134, 170, 89) +
             `<div class="line" style="top:262px">A canvas, not a list.</div>`
         ),
       },
@@ -259,7 +263,7 @@ const SCENES = [
         t: 12,
         name: "Note kebuka",
         html: canvas(
-          photo("forest", -90, 60, 250, 131) +
+          photo("kit", -90, 60, 250, 131) +
             note(270, 120, 110, 16, "") +
             cursor(362, 212)
         ),
@@ -268,15 +272,15 @@ const SCENES = [
         t: 12.5,
         name: "Note diketik",
         html: canvas(
-          note(195, 55, 250, 30, `${WINDOW_NOTE}<i class="caret"></i>`)
+          note(195, 55, 250, 30, `${NOTE_TEXT}<i class="caret"></i>`)
         ),
       },
       {
         t: 13.5,
         name: "Gambar dijatuhin",
         html: canvas(
-          note(60, 100, 180, 22, WINDOW_NOTE) +
-            photo("mountain", 290, 62, 280, 210, "transform:rotate(4deg)") +
+          note(60, 100, 180, 22, NOTE_TEXT) +
+            photo("app", 290, 62, 280, 210, "transform:rotate(4deg)") +
             cursor(510, 240)
         ),
       },
@@ -284,11 +288,11 @@ const SCENES = [
         t: 14.5,
         name: "Semua di satu board",
         html: canvas(
-          photo("forest", 40, 36, 130, 68) +
+          photo("kit", 40, 36, 130, 68) +
             plans(185, 59, 130, 68, 17) +
-            photo("interior", 78, 120, 130, 68) +
-            note(334, 88, 116, 16, WINDOW_NOTE) +
-            photo("mountain", 470, 60, 142, 106) +
+            photo("saas", 78, 120, 130, 68) +
+            note(334, 88, 116, 16, NOTE_TEXT) +
+            photo("app", 470, 60, 142, 106) +
             `<div class="line" style="top:262px">Links, notes, images.</div>`
         ),
       },
@@ -305,11 +309,11 @@ const SCENES = [
         name: "Board mengecil",
         html: canvas(
           `<div class="abs board" style="${at(166, 91, 308, 178)}">` +
-            photo("forest", 18, 45, 59, 31) +
+            photo("kit", 18, 45, 59, 31) +
             plans(83, 55, 59, 31, 8) +
-            photo("interior", 35, 83, 59, 31) +
-            note(150, 68, 52, 7, WINDOW_NOTE) +
-            photo("mountain", 212, 56, 64, 48) +
+            photo("saas", 35, 83, 59, 31) +
+            note(150, 68, 52, 7, NOTE_TEXT) +
+            photo("app", 212, 56, 64, 48) +
             `</div>`
         ),
       },
@@ -317,7 +321,7 @@ const SCENES = [
         t: 17,
         name: "Ternyata isi folder",
         html: canvas(
-          `<div class="center col">${folder(190)}<b class="folder-name">Cabin build</b><span class="folder-count">3 bookmarks, 1 note, 1 image</span></div>`
+          `<div class="center col">${folder(190)}<b class="folder-name">Design refs</b><span class="folder-count">3 bookmarks, 1 note, 1 image</span></div>`
         ),
       },
       {
@@ -361,9 +365,9 @@ const SCENES = [
         name: "Note jalan sendiri",
         html: canvas(
           `<div class="abs" style="left:0;top:196px;width:640px">${homeFolders(100, 57)}</div>` +
-            note(60, 36, 104, 18, "Finish chapter 4", "pink", -6) +
-            note(272, 84, 104, 18, "Order oak screws", "yellow", 4) +
-            note(470, 24, 104, 18, "Try miso pasta", "green", 9)
+            note(60, 36, 104, 18, "Star that icon repo", "pink", -6) +
+            note(272, 84, 104, 18, "Check type scales", "yellow", 4) +
+            note(470, 24, 104, 18, "Cancel free trial", "green", 9)
         ),
       },
       {

@@ -675,7 +675,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
     const nextZ = state.zCounter + 1
     const newFolder = {
       id: newFolderId,
-      name: sourceFolder?.name || loaded.board.title || "Shared board",
+      name: sourceFolder?.name ?? loaded.board.title,
       x: 0,
       y: 0,
       z: nextZ,

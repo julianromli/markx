@@ -104,7 +104,7 @@ function assertRoomToGrow(
   throw new ToolError(
     ownWorkspace
       ? `Nothing was saved: the free plan is limited to ${limit.limit} items and this would make ${limit.count}. Remove items or upgrade to Pro (see get_account).`
-      : "Nothing was saved: the board owner has reached their plan's item limit. Only they can make room."
+      : "Nothing was saved: this would exceed the board owner's plan limit. Remove enough items from the board, or ask the owner to make room or upgrade."
   )
 }
 

@@ -43,7 +43,8 @@ function PrivacyPage() {
       <Section title="Chrome extension">
         <p>
           The extension does one thing: it saves the current tab to a folder on
-          your markx board. It handles:
+          your markx board. It asks for your agreement before it handles any
+          data. It then uses:
         </p>
         <List>
           <li>

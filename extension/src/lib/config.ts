@@ -2,6 +2,13 @@ export const DEFAULT_BASE_URL = "https://markx.app"
 const BASE_URL_KEY = "markx.baseUrl"
 const LAST_FOLDER_KEY = "markx.lastFolderId"
 const SESSION_KEY = "markx.session"
+export const CONSENT_KEY = "markx.dataConsent"
+
+/**
+ * Bump when the extension handles new data, together with the popup's
+ * consent text and /privacy, so existing users are asked again.
+ */
+const CONSENT_VERSION = 1
 
 export type ExtensionSession = {
   token: string
@@ -22,6 +29,16 @@ export async function setBaseUrl(url: string): Promise<void> {
     throw new Error("Base URL must start with http:// or https://")
   }
   await chrome.storage.local.set({ [BASE_URL_KEY]: trimmed })
+}
+
+/** Nothing may read the tab, the session, or the network before this is true. */
+export async function hasDataConsent(): Promise<boolean> {
+  const stored = await chrome.storage.local.get(CONSENT_KEY)
+  return stored[CONSENT_KEY] === CONSENT_VERSION
+}
+
+export async function grantDataConsent(): Promise<void> {
+  await chrome.storage.local.set({ [CONSENT_KEY]: CONSENT_VERSION })
 }
 
 export async function getLastFolderId(): Promise<string | null> {

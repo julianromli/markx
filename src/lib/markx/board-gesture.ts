@@ -120,7 +120,7 @@ type Drag = {
   deselectOnTap?: boolean
 }
 
-const DOUBLE_CLICK_MS = 350
+export const DOUBLE_CLICK_MS = 350
 /**
  * The phone dock must be held for a moment before it arms, so a drag that
  * merely passes near the bottom edge does not delete anything.
@@ -158,6 +158,14 @@ export class BoardGesture {
   private pointers = new Map<number, Point>()
   private drag: Drag | null = null
   private lastClick: { id: string; time: number } | null = null
+  /** Second tap of a double tap, until the finger lifts. */
+  private pendingOpen:
+    | (Point & {
+        id: string
+        pointerId: number
+        time: number
+      })
+    | null = null
   anchorId: string | null = null
 
   get mode(): DragMode | null {
@@ -170,6 +178,7 @@ export class BoardGesture {
 
   pointerDown(e: PointerInput, ctx: GestureContext): GestureEffect[] {
     this.pointers.set(e.pointerId, { x: e.x, y: e.y })
+    this.pendingOpen = null
 
     if (this.pointers.size >= 2) return this.beginTouchPan(e.pointerId, ctx)
     if (this.drag != null) return []
@@ -230,8 +239,7 @@ export class BoardGesture {
     if (ctx.readOnly) {
       const last = this.lastClick
       if (last && last.id === hit.id && e.time - last.time < DOUBLE_CLICK_MS) {
-        this.lastClick = null
-        return [{ type: "open", id: hit.id }]
+        return this.doublePress(hit.id, e)
       }
       this.lastClick = { id: hit.id, time: e.time }
       this.drag = { ...base, mode: "pan", startBoard: boardPoint }
@@ -281,8 +289,7 @@ export class BoardGesture {
 
     const last = this.lastClick
     if (last && last.id === hit.id && e.time - last.time < DOUBLE_CLICK_MS) {
-      this.lastClick = null
-      return [{ type: "open", id: hit.id }]
+      return this.doublePress(hit.id, e)
     }
     this.lastClick = { id: hit.id, time: e.time }
 
@@ -307,6 +314,24 @@ export class BoardGesture {
       origins,
     }
     return effects
+  }
+
+  /**
+   * A mouse opens on the second press. A finger opens when it lifts: browsers
+   * only let a page open a link from a touch once it ends, so opening earlier
+   * is blocked as a popup.
+   */
+  private doublePress(id: string, e: PointerInput): GestureEffect[] {
+    this.lastClick = null
+    if (e.pointerType === "mouse") return [{ type: "open", id }]
+    this.pendingOpen = {
+      id,
+      pointerId: e.pointerId,
+      x: e.x,
+      y: e.y,
+      time: e.time,
+    }
+    return [{ type: "capture", pointerIds: [e.pointerId] }]
   }
 
   /** Keep a finger's position current while no gesture is running. */
@@ -419,6 +444,16 @@ export class BoardGesture {
     const effects: GestureEffect[] = [
       { type: "release", pointerId: e.pointerId },
     ]
+    const open = this.pendingOpen
+    this.pendingOpen = null
+    if (
+      open?.pointerId === e.pointerId &&
+      // Not a slide off the card, nor a hold that opened the context menu.
+      Math.hypot(e.x - open.x, e.y - open.y) < DRAG_THRESHOLD &&
+      e.time - open.time < DOUBLE_CLICK_MS
+    ) {
+      effects.push({ type: "open", id: open.id })
+    }
     const drag = this.drag
     if (!drag) return effects
 
@@ -495,6 +530,7 @@ export class BoardGesture {
   pointerCancel(e: PointerInput): GestureEffect[] {
     this.pointers.delete(e.pointerId)
     this.lastClick = null
+    this.pendingOpen = null
     const effects: GestureEffect[] = [
       { type: "release", pointerId: e.pointerId },
     ]

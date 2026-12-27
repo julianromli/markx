@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { toast } from "sonner"
 
 import { Board } from "@/components/markx/board"
@@ -20,10 +27,7 @@ import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
 import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { cn } from "@/lib/utils"
-import type {
-  MarkxState,
-  Note,
-} from "@/lib/markx/types"
+import type { MarkxState, Note } from "@/lib/markx/types"
 import type { BoardItemModel } from "@/lib/markx/geometry"
 
 type SharedBoardViewProps = {
@@ -69,7 +73,15 @@ export function SharedBoardView(props: SharedBoardViewProps) {
   )
 }
 
-function SharedBoard({ snapshot, token, mode, showDuplicate = true, onRequestEdit, onBack, showCreateCta = false }: SharedBoardViewProps) {
+function SharedBoard({
+  snapshot,
+  token,
+  mode,
+  showDuplicate = true,
+  onRequestEdit,
+  onBack,
+  showCreateCta = false,
+}: SharedBoardViewProps) {
   const folderId = snapshot.state.folders.at(0)?.id ?? ""
   const [state, setState] = useState<MarkxState>(() => snapshot.state)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -94,12 +106,17 @@ function SharedBoard({ snapshot, token, mode, showDuplicate = true, onRequestEdi
   // Editable: sync engine backed by the saveSharedBoard server fn.
   const syncEngine = useMemo<SharedBoardSyncEngine | null>(() => {
     if (!editable) return null
-    return new SharedBoardSyncEngine(snapshot.boardId, state, snapshot.version, {
-      save: async (input) => {
-        const { saveSharedBoard } = await import("@/lib/server/shared-board")
-        return saveSharedBoard({ data: input })
-      },
-    })
+    return new SharedBoardSyncEngine(
+      snapshot.boardId,
+      state,
+      snapshot.version,
+      {
+        save: async (input) => {
+          const { saveSharedBoard } = await import("@/lib/server/shared-board")
+          return saveSharedBoard({ data: input })
+        },
+      }
+    )
   }, [editable])
 
   useEffect(() => {
@@ -147,10 +164,7 @@ function SharedBoard({ snapshot, token, mode, showDuplicate = true, onRequestEdi
   )
 
   const handleResizeItem = useCallback(
-    (
-      id: string,
-      rect: { x: number; width: number; height: number }
-    ) => {
+    (id: string, rect: { x: number; width: number; height: number }) => {
       if (!editable) return
       setState((prev) => {
         const next = resizeItem(prev, id, rect)
@@ -250,9 +264,8 @@ function SharedBoard({ snapshot, token, mode, showDuplicate = true, onRequestEdi
         toast.error("Could not load your workspace.")
         return
       }
-      const { duplicateSharedBoardToWorkspace } = await import(
-        "@/lib/server/shared-board"
-      )
+      const { duplicateSharedBoardToWorkspace } =
+        await import("@/lib/server/shared-board")
       const result = await duplicateSharedBoardToWorkspace({
         data: { token, baseVersion: ws.version },
       })
@@ -329,7 +342,7 @@ function SharedBoard({ snapshot, token, mode, showDuplicate = true, onRequestEdi
         <Button
           variant="outline"
           size="sm"
-          className="absolute right-3 top-3 z-30"
+          className="absolute top-3 right-3 z-30"
           onClick={handleDuplicate}
           disabled={duplicating}
         >
@@ -341,7 +354,7 @@ function SharedBoard({ snapshot, token, mode, showDuplicate = true, onRequestEdi
         <Button
           variant="outline"
           size="sm"
-          className="absolute right-3 top-3 z-30"
+          className="absolute top-3 right-3 z-30"
           onClick={onRequestEdit}
         >
           <SignInIcon className="size-4" weight="regular" />
@@ -394,7 +407,9 @@ function moveItems(
   state: MarkxState,
   map: Map<string, { x: number; y: number }>
 ): MarkxState {
-  const apply = <T extends { id: string; x: number; y: number }>(arr: T[]): T[] =>
+  const apply = <T extends { id: string; x: number; y: number }>(
+    arr: T[]
+  ): T[] =>
     arr.map((it) => {
       const u = map.get(it.id)
       return u ? { ...it, x: u.x, y: u.y } : it
@@ -412,7 +427,9 @@ function resizeItem(
   id: string,
   rect: { x: number; width: number; height: number }
 ): MarkxState {
-  const patch = <T extends { id: string; x: number; width?: number; height?: number }>(
+  const patch = <
+    T extends { id: string; x: number; width?: number; height?: number },
+  >(
     arr: T[]
   ): T[] =>
     arr.map((it) =>

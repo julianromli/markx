@@ -12,8 +12,7 @@ import { join } from "node:path"
 const SRC = new URL("../src", import.meta.url).pathname
 const DRY = process.argv.includes("--dry")
 
-const BARREL_RE =
-  /import\s*\{([^}]*)\}\s*from\s*"@phosphor-icons\/react";?/g
+const BARREL_RE = /import\s*\{([^}]*)\}\s*from\s*"@phosphor-icons\/react";?/g
 
 function* walk(dir: string): Generator<string> {
   for (const entry of readdirSync(dir)) {

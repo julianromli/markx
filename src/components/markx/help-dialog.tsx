@@ -15,7 +15,8 @@ import { KeyboardIcon } from "@phosphor-icons/react/dist/csr/Keyboard"
 import { CloudIcon } from "@phosphor-icons/react/dist/csr/Cloud"
 import { CloudSlashIcon } from "@phosphor-icons/react/dist/csr/CloudSlash"
 import { CloudWarningIcon } from "@phosphor-icons/react/dist/csr/CloudWarning"
-import { PRIVACY_PATH } from "@/lib/site-meta"
+import { PRIVACY_PATH, REPO_URL } from "@/lib/site-meta"
+import { CodeIcon } from "@phosphor-icons/react/dist/csr/Code"
 import { CursorIcon } from "@phosphor-icons/react/dist/csr/Cursor"
 
 function usePlatformMod() {
@@ -55,18 +56,43 @@ export function HelpDialog({
           <BasicsSection />
           <ShortcutsSection mod={mod} />
           <SyncSection />
-          {/* Full page load: the policy renders outside the workspace. */}
-          <a
-            href={PRIVACY_PATH}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-block text-sm text-muted-foreground underline underline-offset-4"
-          >
-            Privacy policy
-          </a>
+          <AboutSection />
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function AboutSection() {
+  const links = [
+    { href: REPO_URL, label: "Source code" },
+    { href: `${REPO_URL}/issues`, label: "Report a bug or suggest an idea" },
+    // Full page load: the policy renders outside the workspace.
+    { href: PRIVACY_PATH, label: "Privacy policy" },
+  ]
+  return (
+    <div className="space-y-2">
+      <SectionTitle icon={<CodeIcon className="size-4" weight="regular" />}>
+        Free and open source
+      </SectionTitle>
+      <p className="text-sm text-muted-foreground">
+        markx is free for everyone. Contributions are welcome.
+      </p>
+      <ul className="flex flex-wrap gap-x-4 gap-y-2">
+        {links.map((link) => (
+          <li key={link.href}>
+            <a
+              href={link.href}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sm text-muted-foreground underline underline-offset-4"
+            >
+              {link.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -190,7 +216,7 @@ function SyncSection() {
     },
     {
       icon: <CloudWarningIcon className="size-4" weight="regular" />,
-      text: "Sync issue. Last sync failed. Check your connection, or upgrade to Pro if you have more than 100 items.",
+      text: "Sync issue. Last sync failed. Your changes are saved on this device. Select the badge to try again.",
     },
   ]
   return (

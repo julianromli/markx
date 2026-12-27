@@ -155,8 +155,7 @@ function Consent() {
               <div>
                 <Label htmlFor="allow-write">Allow changes</Label>
                 <p id="allow-write-hint" className="mt-1 text-ink-muted">
-                  Create, edit, delete, and share items, and start a Pro
-                  checkout.
+                  Create, edit, delete, and share items.
                 </p>
               </div>
               <Switch

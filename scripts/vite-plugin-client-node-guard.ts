@@ -29,7 +29,8 @@ function nodeOnlyReason(moduleId: string): string | null {
   if (SERVER_ONLY_MODULE.test(id)) return "server-only module"
   if (/(^|\/)node:/.test(id)) return "Node builtin"
   for (const pkg of NODE_ONLY_PACKAGES) {
-    if (id.includes(`/node_modules/${pkg}/`)) return `Node-only package (${pkg})`
+    if (id.includes(`/node_modules/${pkg}/`))
+      return `Node-only package (${pkg})`
   }
   return null
 }
@@ -45,7 +46,8 @@ export function clientNodeGuard(): Plugin {
         if (output.type !== "chunk") continue
         for (const moduleId of output.moduleIds) {
           const reason = nodeOnlyReason(moduleId)
-          if (reason) offenders.push(`${output.fileName}: ${moduleId} — ${reason}`)
+          if (reason)
+            offenders.push(`${output.fileName}: ${moduleId} — ${reason}`)
         }
       }
       if (offenders.length === 0) return

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { countMarkxEntities, FREE_TIER_ENTITY_LIMIT } from "@/lib/markx/entity-count"
+import { countMarkxEntities } from "@/lib/markx/entity-count"
 import { createEmptyState } from "@/lib/markx/seed"
 
 describe("countMarkxEntities", () => {
@@ -23,6 +23,5 @@ describe("countMarkxEntities", () => {
       z: 2,
     })
     expect(countMarkxEntities(state)).toBe(2)
-    expect(FREE_TIER_ENTITY_LIMIT).toBe(100)
   })
 })

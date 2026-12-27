@@ -64,10 +64,12 @@ function NotAvailableShell() {
   return (
     <main className="markx-dot-bg flex min-h-svh items-center justify-center p-4">
       <div className="w-full max-w-sm rounded-2xl bg-white/80 px-6 py-10 text-center shadow-sm outline outline-1 outline-black/5 backdrop-blur">
-        <div className="pointer-events-none mx-auto flex size-12 select-none items-center justify-center rounded-full bg-black/[0.04]">
+        <div className="pointer-events-none mx-auto flex size-12 items-center justify-center rounded-full bg-black/[0.04] select-none">
           <LockSimpleIcon className="size-6 text-ink-muted" weight="regular" />
         </div>
-        <h1 className="mt-5 text-lg font-medium text-balance">Board not available</h1>
+        <h1 className="mt-5 text-lg font-medium text-balance">
+          Board not available
+        </h1>
         <p className="mt-1.5 text-sm text-pretty text-ink-muted">
           You do not have access to this board, or it was deleted.
         </p>

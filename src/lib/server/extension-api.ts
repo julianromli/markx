@@ -130,14 +130,11 @@ export async function handleExtensionApi(
     const result = await addBookmarkForUser(auth.user.id, parsed)
     if (!result.ok) {
       const status =
-        result.reason === "board_full"
-          ? 403
-          : result.reason === "folder_not_found" ||
-              result.reason === "invalid_url"
-            ? 400
-            : result.reason === "no_workspace"
-              ? 404
-              : 409
+        result.reason === "folder_not_found" || result.reason === "invalid_url"
+          ? 400
+          : result.reason === "no_workspace"
+            ? 404
+            : 409
       return jsonResponse(result, status, origin)
     }
     ctx.waitUntil(

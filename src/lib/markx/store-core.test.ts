@@ -48,7 +48,7 @@ describe("createMarkxStore", () => {
     })
 
     created.actions.createFolder(0, 0, "Root")
-    const folderId = created.getState().folders[0]!.id
+    const folderId = created.getState().folders[0].id
     const bookmark = created.actions.createBookmark(
       folderId,
       "https://youtu.be/dQw4w9WgXcQ",

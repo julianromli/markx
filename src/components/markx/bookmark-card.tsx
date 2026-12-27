@@ -1,11 +1,7 @@
-import {
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
+import { memo, useEffect, useRef, useState } from "react"
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
 } from "react"
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check"
 import { CopySimpleIcon } from "@phosphor-icons/react/dist/csr/CopySimple"
@@ -199,13 +195,11 @@ export const BookmarkCard = memo(function BookmarkCard({
                 triggerClassName,
                 className
               )}
-              style={
-                {
-                  ...triggerStyle,
-                  width,
-                  height,
-                } as CSSProperties
-              }
+              style={{
+                ...triggerStyle,
+                width,
+                height,
+              }}
               onPointerDown={(e) => {
                 onPointerDown?.(e)
                 armTouchLongPress(e)

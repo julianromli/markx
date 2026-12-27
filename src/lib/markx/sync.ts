@@ -4,6 +4,7 @@ import { imageAssetIds } from "@/lib/markx/board-items"
 import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import {
   filterDeletedImageIdsForState,
+  mergeWorkspaceStates,
   threeWayMergeWorkspaceStates,
 } from "@/lib/markx/merge-workspace"
 import { cloneState, createEmptyState } from "@/lib/markx/state"
@@ -15,6 +16,7 @@ import {
   getCloudVersion,
   getDeletedImageIds,
   getImageBlob,
+  getPendingEdits,
   getPendingSnapshot,
   dropQueuedAssetsBefore,
   enqueueAssets,
@@ -31,7 +33,11 @@ import {
   setPendingSnapshot,
   touchQueuedAssets,
 } from "@/lib/markx/storage"
-import type { PendingAsset } from "@/lib/markx/storage"
+import type {
+  PendingAsset,
+  PendingBase,
+  PendingEdits,
+} from "@/lib/markx/storage"
 import {
   SYNC_RETRY_DEBOUNCE_MS,
   SYNC_STATE_DEBOUNCE_MS,
@@ -108,9 +114,11 @@ export type SyncStorageDependency = {
   isGuestImported: (userId: string) => Promise<boolean>
   markGuestImported: (userId: string) => Promise<void>
   getPendingSnapshot: (userId: string) => Promise<MarkxState | null>
+  getPendingEdits: (userId: string) => Promise<PendingEdits | null>
   setPendingSnapshot: (
     userId: string,
-    state: MarkxState | null
+    state: MarkxState | null,
+    base?: PendingBase | null
   ) => Promise<void>
   addDeletedImageIds: (userId: string, ids: string[]) => Promise<string[]>
   getDeletedImageIds: (userId: string) => Promise<string[]>
@@ -194,6 +202,7 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
     setCloudVersion,
     isGuestImported,
     markGuestImported,
+    getPendingEdits,
     getPendingSnapshot,
     setPendingSnapshot,
     addDeletedImageIds,
@@ -243,6 +252,8 @@ export class SyncEngine {
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private refreshTimer: ReturnType<typeof setInterval> | null = null
   private isSyncing = false
+  /** The save in flight, so sign-out can wait for it. */
+  private activeSync: Promise<void> | null = null
   private remainingUploads: Promise<void> | null = null
   private uploadRetryTimer: ReturnType<typeof setTimeout> | null = null
   private uploadRetries = 0
@@ -290,7 +301,9 @@ export class SyncEngine {
   ): Promise<SyncEngine> {
     const engine = new SyncEngine(userId, dependencies)
     await engine.initFromCache()
-    await engine.refreshFromCloud()
+    await engine.resendUnsentEdits()
+    // Still unsent: keep them on screen instead of replacing them.
+    if (!engine.localEditsSinceLoad) await engine.refreshFromCloud()
     return engine
   }
 
@@ -362,10 +375,55 @@ export class SyncEngine {
         "[markx sync] no per-user cache — using empty onboarded state"
       )
     }
+    await this.restoreUnsentEdits(cached)
     // "saving" while a background cloud refresh may still be in flight.
     this.setStatus(this.online ? "saving" : "offline")
     this.attachOnlineListeners()
     this.startRealtimeRefresh()
+  }
+
+  /**
+   * Pick up edits that a previous page could not save, with the cloud state
+   * they were based on. They are sent by {@link resendUnsentEdits}.
+   */
+  private async restoreUnsentEdits(cached: MarkxState | null): Promise<void> {
+    const { storage } = this.dependencies
+    const edits = await storage.getPendingEdits(this.userId)
+    if (!edits) return
+    const { state: pending, base } = edits
+    if (base) {
+      this.cloudVersion = base.version
+      this.lastAdoptedState = base.state
+    } else {
+      // Queued by an older app version, which could also leave an outdated
+      // snapshot behind. It is only current if it still matches the cache.
+      if (JSON.stringify(pending) !== JSON.stringify(cached)) {
+        await storage.setPendingSnapshot(this.userId, null)
+        return
+      }
+      this.lastAdoptedState = null
+    }
+    this.hadCachedState = true
+    this.currentState = pending
+    this.localEditsSinceLoad = true
+    console.info("[markx sync] restored unsent edits")
+  }
+
+  /** Send edits restored from a previous page. Needs a confirmed session. */
+  async resendUnsentEdits(): Promise<void> {
+    if (this.localEditsSinceLoad && this.online) await this.sync()
+  }
+
+  /** Keep a snapshot, and what it was edited from, until the cloud has it. */
+  private queuePending(state: MarkxState | null): Promise<void> {
+    return this.dependencies.storage.setPendingSnapshot(
+      this.userId,
+      state,
+      this.lastAdoptedState && {
+        state: this.lastAdoptedState,
+        version: this.cloudVersion,
+      }
+    )
   }
 
   /**
@@ -509,6 +567,8 @@ export class SyncEngine {
     this.lastAdoptedState = cloneState(snapshot.state)
     await this.dependencies.storage.saveUserState(this.userId, snapshot.state)
     await this.finalizeFirstLoginBootstrap()
+    // The cloud copy replaced the local one, so nothing is waiting any more.
+    await this.dependencies.storage.setPendingSnapshot(this.userId, null)
     this.localEditsSinceLoad = false
     this.clearStale(false)
     this.setStatus("saved", snapshot.state)
@@ -546,7 +606,7 @@ export class SyncEngine {
     }
 
     if (!this.online) {
-      void this.dependencies.storage.setPendingSnapshot(this.userId, state)
+      void this.queuePending(state)
       this.setStatus("offline")
       return
     }
@@ -564,9 +624,22 @@ export class SyncEngine {
    * merge and overwrite. Never sets status `conflict`.
    */
   private async sync(): Promise<void> {
-    if (this.isSyncing || this.destroyed || !this.currentState) return
+    if (this.isSyncing || this.destroyed) return
+    this.activeSync = this.runSync()
+    await this.activeSync
+  }
+
+  private async runSync(): Promise<void> {
+    if (!this.currentState) return
     this.isSyncing = true
     this.setStatus("saving")
+    // The page may close before the save finishes. Not awaited here, so it
+    // cannot delay a save sent while the page is closing.
+    const queued = this.queuePending(this.currentState).catch(
+      (err: unknown) => {
+        console.error("[markx sync] could not queue unsent edits", err)
+      }
+    )
 
     try {
       // Previews go first, so other devices can render what this save adds.
@@ -581,6 +654,10 @@ export class SyncEngine {
       const deletedImageIds =
         await this.dependencies.storage.getDeletedImageIds(this.userId)
 
+      // The server saves to whoever is signed in now, which may be another
+      // account by this point. The edits stay queued for this user.
+      if (this.isDestroyed()) return
+
       let result = await this.dependencies.workspace.save({
         state: sentState,
         baseVersion,
@@ -591,13 +668,16 @@ export class SyncEngine {
       // made elsewhere (chrome extension, another device).
       let adoptedMerged: MarkxState | undefined
       if (!result.ok && result.reason === "conflict") {
+        if (this.isDestroyed()) return
         const localState = this.currentState
-        const base = this.lastAdoptedState ?? sentState
-        const merged = threeWayMergeWorkspaceStates(
-          base,
-          localState,
-          result.cloudState
-        )
+        // Without a known base, keep everything from both sides.
+        const merged = this.lastAdoptedState
+          ? threeWayMergeWorkspaceStates(
+              this.lastAdoptedState,
+              localState,
+              result.cloudState
+            )
+          : mergeWorkspaceStates(localState, result.cloudState)
         const mergedDeletes = filterDeletedImageIdsForState(
           deletedImageIds,
           merged
@@ -613,6 +693,7 @@ export class SyncEngine {
         }
       }
 
+      await queued
       if (result.ok) {
         const written = adoptedMerged ?? sentState
         this.lastAdoptedState = cloneState(written)
@@ -623,38 +704,15 @@ export class SyncEngine {
           adoptedMerged
         )
         void this.uploadRemainingAssets()
-      } else if (result.reason === "entity_limit") {
-        await this.dependencies.storage.setPendingSnapshot(
-          this.userId,
-          sentState
-        )
-        this.setStatus("error")
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent("markx:entity-limit", {
-              detail: {
-                message: result.message,
-                limit: result.limit,
-                entityCount: result.entityCount,
-              },
-            })
-          )
-        }
       } else {
         // Generic error — keep the pending snapshot and mark as error
         // so the UI shows a retry indicator instead of "saved".
-        await this.dependencies.storage.setPendingSnapshot(
-          this.userId,
-          sentState
-        )
+        await this.queuePending(sentState)
         this.setStatus("error")
       }
     } catch {
       // Network error — queue and mark offline.
-      await this.dependencies.storage.setPendingSnapshot(
-        this.userId,
-        this.currentState
-      )
+      await this.queuePending(this.currentState)
       this.setStatus("offline")
     } finally {
       this.isSyncing = false
@@ -680,10 +738,7 @@ export class SyncEngine {
       this.setStatus("saved", authoritativeState)
     } else {
       // Mid-save edits: keep local state, re-queue, and flush again.
-      await this.dependencies.storage.setPendingSnapshot(
-        this.userId,
-        this.currentState
-      )
+      await this.queuePending(this.currentState)
       this.localEditsSinceLoad = true
       this.setStatus("saved")
       this.scheduleFlush()
@@ -1001,12 +1056,14 @@ export class SyncEngine {
     this.online = false
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     if (this.currentState) {
-      void this.dependencies.storage.setPendingSnapshot(
-        this.userId,
-        this.currentState
-      )
+      void this.queuePending(this.currentState)
     }
     this.setStatus("offline")
+  }
+
+  /** Send the current board again after a failed save. Nothing is reloaded. */
+  async retryFailedSave(): Promise<void> {
+    if (this.status === "error") await this.sync()
   }
 
   /** Push a pending debounced edit now (page hide). */
@@ -1093,6 +1150,8 @@ export class SyncEngine {
    * after the user confirms pending changes are synced.
    */
   async flushAndDestroy(): Promise<boolean> {
+    // Destroying the engine would cancel a save that has not been sent yet.
+    await this.activeSync
     // Try one final sync.
     if (this.currentState) {
       await this.sync()

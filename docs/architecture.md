@@ -1,0 +1,65 @@
+# Architecture and operations
+
+Notes for people working on the MCP server or running the hosted app. To set up
+the project, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## MCP server
+
+`https://mcp.markx.app` is a remote [MCP](https://modelcontextprotocol.io)
+server (Streamable HTTP, stateless) that lets AI apps manage a signed-in user's workspace:
+folders, bookmarks, notes, images, layout, search, sharing, and shared boards.
+Users add the URL to their app and sign in with their markx
+account; `/connect` has per-app setup steps and lists connected apps with a
+Disconnect button.
+
+```bash
+claude mcp add --transport http markx https://mcp.markx.app
+```
+
+Locally (and on `workers.dev`) it shares the app's origin at `/mcp`, for
+example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
+
+| Where | What |
+| --- | --- |
+| `src/lib/server/mcp/tools.server.ts` | Tool definitions |
+| `src/lib/server/mcp/board-ops.ts` | Pure board edits, and what the model sees |
+| `src/lib/server/mcp/board-store.server.ts` | One locked transaction per change |
+| `src/lib/server/mcp/oauth.server.ts` | OAuth provider and the MCP request handler |
+| `src/routes/oauth.authorize.tsx` | Consent page |
+
+- **Access.** Neon Auth still owns sign-in. The consent page then issues a
+  separate OAuth grant, read-only or read and write. Read-only connections do
+  not get the write tools at all.
+- **Domains.** `wrangler.jsonc` lists every custom domain of the Worker,
+  because a deploy detaches the ones it does not list. The consent page is on
+  the app origin, where the session cookie is: `markx.app` in production, and
+  the same origin as `/mcp` locally and in previews.
+- **Storage.** Grants and tokens live in the `OAUTH_KV` namespace. Tokens only
+  work on the host that issued them.
+- **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
+  `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
+- **Errors.** Throw `ToolError` for messages the model should read. Anything
+  else is logged and replaced with a generic message.
+
+## Branch previews
+
+Workers Builds deploys `main` to production and uploads every other branch as a
+preview. `vite.config.ts` selects `env.preview` from `wrangler.jsonc` for those
+builds, so a preview never touches production data:
+
+| | Production | Preview |
+| --- | --- | --- |
+| Database and sign-in | Neon branch `production` | Neon branch `preview` (starts empty) |
+| Images | R2 `markx` | R2 `markx-preview` |
+| MCP grants | KV `markx-oauth-kv` | KV `markx-preview-oauth-kv` |
+
+- All previews share one database. If your branch adds a migration, run its SQL
+  on the Neon branch `preview` before testing. On `production`, order it so the
+  running version keeps working, because merging deploys at once: run additive
+  SQL (new tables, columns, indexes) just before merging, and SQL that removes
+  or renames something only after the new version is live.
+- Sign in to a preview with any email; accounts there are separate.
+- Never give a variable in `env.preview` the name of a Worker secret. A deploy
+  takes its secrets from the latest uploaded version, which may be a preview, so
+  that would delete the secret from production.
+- Bindings are not inherited: add a new one to both places in `wrangler.jsonc`.

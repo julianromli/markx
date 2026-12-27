@@ -31,8 +31,10 @@ const userStateKey = (userId: string) => `user:${userId}:state`
  * - `guestImported:{userId}` — `"1"` once first-login bootstrap against the
  *   cloud has completed for this user (guest import committed, or cloud
  *   load / cloud-wins resolved). Prevents re-importing on later logins.
- * - `pendingSnapshot:{userId}` — coalesced latest state awaiting sync.
- *   `null`/absent means no pending write.
+ * - `unsentEdits:{userId}` — latest state awaiting sync, with the cloud state
+ *   it was edited from. Absent means no pending write.
+ * - `pendingSnapshot:{userId}` — the same from older app versions, without
+ *   the cloud state. Read once, never written.
  * - `pendingDeletedImageIds:{userId}` — accumulated image IDs removed since
  *   the last successful sync, so the server can soft-delete them.
  * - `assetQueue:{userId}:{imageId}` — one record per image waiting to be
@@ -47,6 +49,7 @@ const userStateKey = (userId: string) => `user:${userId}:state`
 const cloudVersionKey = (userId: string) => `cloudVersion:${userId}`
 const guestImportedKey = (userId: string) => `guestImported:${userId}`
 const pendingSnapshotKey = (userId: string) => `pendingSnapshot:${userId}`
+const unsentEditsKey = (userId: string) => `unsentEdits:${userId}`
 const pendingDeletedKey = (userId: string) => `pendingDeletedImageIds:${userId}`
 const ASSET_QUEUE_PREFIX = "assetQueue:"
 const legacyAssetQueueKey = (userId: string) => `${ASSET_QUEUE_PREFIX}${userId}`
@@ -276,6 +279,7 @@ export async function clearUserCache(userId: string): Promise<void> {
   await db.delete("meta", userStateKey(userId))
   await db.delete("sync", cloudVersionKey(userId))
   await db.delete("sync", pendingSnapshotKey(userId))
+  await db.delete("sync", unsentEditsKey(userId))
   await db.delete("sync", pendingDeletedKey(userId))
   await db.delete("sync", legacyAssetQueueKey(userId))
   await db.delete("sync", assetQueueRange(userId))
@@ -374,16 +378,35 @@ export async function markGuestImported(userId: string): Promise<void> {
   await db.put("sync", "1", guestImportedKey(userId))
 }
 
+/** The cloud state, and its version, that a pending snapshot was edited from. */
+export type PendingBase = { state: MarkxState; version: number }
+
+/** `base` is `null` when the edits were queued by an older app version. */
+export type PendingEdits = { state: MarkxState; base: PendingBase | null }
+
 /**
- * Read the coalesced pending snapshot (or `null` if the queue is empty).
+ * Read the edits waiting to be synced, or `null` if there are none. State and
+ * base are one record: merging with the wrong base could delete items.
  */
+export async function getPendingEdits(
+  userId: string
+): Promise<PendingEdits | null> {
+  if (typeof indexedDB === "undefined") return null
+  const db = await openMarkxDatabase()
+  const tx = db.transaction("sync")
+  const [edits, legacy] = await Promise.all([
+    tx.store.get(unsentEditsKey(userId)),
+    tx.store.get(pendingSnapshotKey(userId)),
+  ])
+  if (edits) return edits as PendingEdits
+  return legacy ? { state: legacy as MarkxState, base: null } : null
+}
+
+/** Read only the pending state (or `null` if the queue is empty). */
 export async function getPendingSnapshot(
   userId: string
 ): Promise<MarkxState | null> {
-  if (typeof indexedDB === "undefined") return null
-  const db = await openMarkxDatabase()
-  const v = await db.get("sync", pendingSnapshotKey(userId))
-  return (v as MarkxState | undefined) ?? null
+  return (await getPendingEdits(userId))?.state ?? null
 }
 
 /**
@@ -392,15 +415,19 @@ export async function getPendingSnapshot(
  */
 export async function setPendingSnapshot(
   userId: string,
-  state: MarkxState | null
+  state: MarkxState | null,
+  base: PendingBase | null = null
 ): Promise<void> {
   if (typeof indexedDB === "undefined") return
   const db = await openMarkxDatabase()
-  if (state === null) {
-    await db.delete("sync", pendingSnapshotKey(userId))
-  } else {
-    await db.put("sync", state, pendingSnapshotKey(userId))
-  }
+  const tx = db.transaction("sync", "readwrite")
+  await Promise.all([
+    state === null
+      ? tx.store.delete(unsentEditsKey(userId))
+      : tx.store.put({ state, base }, unsentEditsKey(userId)),
+    tx.store.delete(pendingSnapshotKey(userId)),
+    tx.done,
+  ])
 }
 
 /**

@@ -1,12 +1,4 @@
-import {
-  and,
-  eq,
-  getTableColumns,
-  inArray,
-  isNull,
-  or,
-  sql,
-} from "drizzle-orm"
+import { and, eq, getTableColumns, inArray, isNull, or, sql } from "drizzle-orm"
 import type { SQL } from "drizzle-orm"
 import { customAlphabet } from "nanoid"
 
@@ -38,10 +30,6 @@ import {
   reconcileAssetRows,
   streamPrivateAsset,
 } from "@/lib/server/assets.server"
-import {
-  assertWorkspaceEntityLimit,
-  getEntitlementsForUser,
-} from "@/lib/server/subscription.server"
 import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
@@ -496,8 +484,6 @@ export async function saveSharedBoardForUser(
       }
     }
 
-    const entitlements = await getEntitlementsForUser(board.ownerUserId)
-
     const outcome = await db.transaction(async (tx) => {
       const lockedBoardRows = await tx
         .select()
@@ -526,14 +512,6 @@ export async function saveSharedBoardForUser(
           : mergeWorkspaceStates(input.state, cloudSlice)
 
       const newState = applySliceToOwner(ownerState, folderId, sliceToWrite)
-      const limit = assertWorkspaceEntityLimit(entitlements, newState)
-      if (!limit.ok) {
-        return {
-          kind: "entity_limit" as const,
-          entityCount: limit.count,
-          limit: limit.limit,
-        }
-      }
 
       const wsUpdated = await tx
         .update(workspaces)
@@ -588,15 +566,6 @@ export async function saveSharedBoardForUser(
 
     if (outcome.kind === "not_found") {
       return { ok: false, reason: "error", message: "Board not found" }
-    }
-    if (outcome.kind === "entity_limit") {
-      return {
-        ok: false,
-        reason: "entity_limit",
-        entityCount: outcome.entityCount,
-        limit: outcome.limit,
-        message: `Free plan is limited to ${outcome.limit} items. Upgrade to Pro or remove items.`,
-      }
     }
     if (outcome.kind === "race") {
       const slice = await loadBoardSlice(input.boardId)
@@ -743,18 +712,6 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       images: [...state.images, ...newImages],
       hasOnboarded: state.hasOnboarded,
       zCounter: nextZ,
-    }
-
-    const entitlements = await getEntitlementsForUser(userId, newState)
-    const limit = assertWorkspaceEntityLimit(entitlements, newState)
-    if (!limit.ok) {
-      return {
-        ok: false,
-        reason: "entity_limit",
-        entityCount: limit.count,
-        limit: limit.limit,
-        message: `Free plan is limited to ${limit.limit} items. Upgrade to Pro or remove items.`,
-      }
     }
 
     const updated = await db.transaction(async (tx) => {

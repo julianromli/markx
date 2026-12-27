@@ -56,10 +56,7 @@ export function parseYoutubeVideoId(url: string): string | null {
   if (fromQuery) return fromQuery
 
   const [head, maybeId] = segments
-  if (
-    (head === "shorts" || head === "embed" || head === "live") &&
-    maybeId
-  ) {
+  if ((head === "shorts" || head === "embed" || head === "live") && maybeId) {
     return normalizeVideoId(maybeId)
   }
 

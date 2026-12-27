@@ -9,7 +9,6 @@ export type SaveBookmarkResult =
       folder: ExtensionFolder
       version: number
     }
-  | { ok: false; reason: "board_full"; count: number; limit: number }
   | { ok: false; reason: "folder_not_found" }
   | { ok: false; reason: "invalid_url" }
   | { ok: false; reason: "unauthorized" }

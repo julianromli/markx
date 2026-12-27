@@ -10,15 +10,22 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as SharedRouteImport } from './routes/shared'
 import { Route as BBoardIdRouteImport } from './routes/b.$boardId'
 import { Route as FolderFolderIdRouteImport } from './routes/folder.$folderId'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as SubscriptionSuccessRouteImport } from './routes/subscription/success'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectRoute = ConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SharedRoute = SharedRouteImport.update({
@@ -36,6 +43,11 @@ const FolderFolderIdRoute = FolderFolderIdRouteImport.update({
   path: '/folder/$folderId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
   path: '/s/$token',
@@ -49,26 +61,32 @@ const SubscriptionSuccessRoute = SubscriptionSuccessRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/connect': typeof ConnectRoute
   '/shared': typeof SharedRoute
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/s/$token': typeof STokenRoute
   '/subscription/success': typeof SubscriptionSuccessRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/connect': typeof ConnectRoute
   '/shared': typeof SharedRoute
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/s/$token': typeof STokenRoute
   '/subscription/success': typeof SubscriptionSuccessRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/connect': typeof ConnectRoute
   '/shared': typeof SharedRoute
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/s/$token': typeof STokenRoute
   '/subscription/success': typeof SubscriptionSuccessRoute
 }
@@ -76,34 +94,42 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/connect'
     | '/shared'
     | '/b/$boardId'
     | '/folder/$folderId'
+    | '/oauth/authorize'
     | '/s/$token'
     | '/subscription/success'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/connect'
     | '/shared'
     | '/b/$boardId'
     | '/folder/$folderId'
+    | '/oauth/authorize'
     | '/s/$token'
     | '/subscription/success'
   id:
     | '__root__'
     | '/'
+    | '/connect'
     | '/shared'
     | '/b/$boardId'
     | '/folder/$folderId'
+    | '/oauth/authorize'
     | '/s/$token'
     | '/subscription/success'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ConnectRoute: typeof ConnectRoute
   SharedRoute: typeof SharedRoute
   BBoardIdRoute: typeof BBoardIdRoute
   FolderFolderIdRoute: typeof FolderFolderIdRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
   STokenRoute: typeof STokenRoute
   SubscriptionSuccessRoute: typeof SubscriptionSuccessRoute
 }
@@ -115,6 +141,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect': {
+      id: '/connect'
+      path: '/connect'
+      fullPath: '/connect'
+      preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shared': {
@@ -138,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FolderFolderIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/s/$token': {
       id: '/s/$token'
       path: '/s/$token'
@@ -157,9 +197,11 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ConnectRoute: ConnectRoute,
   SharedRoute: SharedRoute,
   BBoardIdRoute: BBoardIdRoute,
   FolderFolderIdRoute: FolderFolderIdRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
   STokenRoute: STokenRoute,
   SubscriptionSuccessRoute: SubscriptionSuccessRoute,
 }

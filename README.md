@@ -28,6 +28,44 @@ bun run test:e2e # Playwright phone, tablet, and desktop flows; starts
                  # `bun run dev` itself (needs .dev.vars) unless MARKX_URL is set
 ```
 
+## MCP server
+
+`https://mcp.markx.app` is a remote [MCP](https://modelcontextprotocol.io)
+server (Streamable HTTP, stateless) that lets AI apps manage a signed-in user's workspace:
+folders, bookmarks, notes, images, layout, search, sharing, shared boards, and
+Pro billing. Users add the URL to their app and sign in with their markx
+account; `/connect` has per-app setup steps and lists connected apps with a
+Disconnect button.
+
+```bash
+claude mcp add --transport http markx https://mcp.markx.app
+```
+
+Locally (and on `workers.dev`) it shares the app's origin at `/mcp`, for
+example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
+
+| Where | What |
+| --- | --- |
+| `src/lib/server/mcp/tools.server.ts` | Tool definitions |
+| `src/lib/server/mcp/board-ops.ts` | Pure board edits, and what the model sees |
+| `src/lib/server/mcp/board-store.server.ts` | One locked transaction per change |
+| `src/lib/server/mcp/oauth.server.ts` | OAuth provider and the MCP request handler |
+| `src/routes/oauth.authorize.tsx` | Consent page |
+
+- **Access.** Neon Auth still owns sign-in. The consent page then issues a
+  separate OAuth grant, read-only or read and write. Read-only connections do
+  not get the write tools at all.
+- **Domains.** `wrangler.jsonc` lists every custom domain of the Worker,
+  because a deploy detaches the ones it does not list. The consent page stays on
+  `markx.app`, where the session cookie is.
+- **Storage.** Grants and tokens live in the `OAUTH_KV` namespace, which
+  production and branch previews share. Tokens only work on the host that
+  issued them.
+- **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
+  `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
+- **Errors.** Throw `ToolError` for messages the model should read. Anything
+  else is logged and replaced with a generic message.
+
 ## Adding shadcn components
 
 ```bash

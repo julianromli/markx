@@ -32,7 +32,7 @@ const bookmarkSchema = z.object({
   highlight: z.boolean().optional(),
 })
 
-const noteColorSchema = z.enum([
+export const noteColorSchema = z.enum([
   "yellow",
   "blue",
   "pink",
@@ -41,8 +41,8 @@ const noteColorSchema = z.enum([
   "purple",
 ])
 
-const noteFontSchema = z.enum(["sans", "serif", "mono", "hand"])
-const noteSizeSchema = z.enum(["s", "m", "l", "xl"])
+export const noteFontSchema = z.enum(["sans", "serif", "mono", "hand"])
+export const noteSizeSchema = z.enum(["s", "m", "l", "xl"])
 
 const noteSchema = z.object({
   id: z.string(),

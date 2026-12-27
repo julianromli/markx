@@ -95,11 +95,18 @@ export async function cleanupExpiredAssets(): Promise<void> {
   })
 }
 
+/**
+ * Store an image under the user's private prefix and record the row.
+ *
+ * A `pending` asset starts out soft-deleted: `reconcileAssetRows` restores it
+ * when a board that uses it is saved, and the cleanup cron takes it otherwise.
+ */
 export async function uploadImageAssetForUser(
   userId: string,
-  input: { imageId: string; file: Blob }
+  input: { imageId: string; file: Blob; pending?: boolean }
 ) {
   const mime = input.file.type
+  const deletedAt = input.pending ? new Date() : null
   const objectKey = assetKey(userId, input.imageId)
   const { env } = await import("cloudflare:workers")
 
@@ -112,6 +119,7 @@ export async function uploadImageAssetForUser(
           userId,
           objectKey,
           mime,
+          deletedAt,
         })
         .onConflictDoNothing()
         .returning({ id: assets.id })
@@ -144,7 +152,7 @@ export async function uploadImageAssetForUser(
 
         await tx
           .update(assets)
-          .set({ mime, deletedAt: null })
+          .set({ mime, deletedAt })
           .where(and(eq(assets.id, input.imageId), eq(assets.userId, userId)))
 
         return { ok: true as const, imageId: input.imageId, objectKey }

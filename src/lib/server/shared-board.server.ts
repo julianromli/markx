@@ -84,7 +84,7 @@ export async function withFreshShareToken(
   }
 }
 
-function extractSlice(state: MarkxState, folderId: string): MarkxState {
+export function extractSlice(state: MarkxState, folderId: string): MarkxState {
   return {
     folders: state.folders.filter((f) => f.id === folderId),
     bookmarks: state.bookmarks.filter((b) => b.folderId === folderId),
@@ -95,7 +95,7 @@ function extractSlice(state: MarkxState, folderId: string): MarkxState {
   }
 }
 
-function applySliceToOwner(
+export function applySliceToOwner(
   ownerState: MarkxState,
   folderId: string,
   slice: MarkxState
@@ -218,7 +218,7 @@ export type CreateSharedBoardResult =
 export async function createSharedBoardForUser(
   userId: string,
   ownerEmail: string,
-  input: { folderId: string; title: string }
+  input: { folderId: string; title: string; allowEdit?: boolean }
 ): Promise<CreateSharedBoardResult> {
   const boardId = crypto.randomUUID()
 
@@ -264,7 +264,7 @@ export async function createSharedBoardForUser(
         boardId,
         token: candidate,
         allowRead: true,
-        allowEdit: false,
+        allowEdit: input.allowEdit ?? false,
       })
     )
     return { ok: true, boardId, token }

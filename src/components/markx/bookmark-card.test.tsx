@@ -246,6 +246,18 @@ describe("BookmarkCard", () => {
     }
   })
 
+  it("shows the URL on a quick tap right after a drag", async () => {
+    vi.useFakeTimers()
+    try {
+      renderCard(makeBookmark({ url: "https://example.com/touch" }))
+      await tapCard({ via: 60, settle: 80 })
+      await tapCard()
+      expect(urlTooltip()).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("puts an open URL away on a hold and on a double tap", async () => {
     vi.useFakeTimers()
     try {

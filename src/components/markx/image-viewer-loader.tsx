@@ -47,13 +47,19 @@ export function ImageViewer(props: ComponentProps<Viewer>) {
 
   useEffect(() => {
     if (!wanted) return
+    let cancelled = false
     loadViewer().then(
       (viewer) => setViewer(() => viewer),
       () => {
+        // The image went away meanwhile; do not close the one opened since.
+        if (cancelled) return
         toast("Could not open the image. Check your connection.")
         onCloseRef.current()
       }
     )
+    return () => {
+      cancelled = true
+    }
   }, [wanted])
 
   if (Viewer) return <Viewer {...props} />

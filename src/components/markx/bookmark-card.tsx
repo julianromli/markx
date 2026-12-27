@@ -104,7 +104,8 @@ export const BookmarkCard = memo(function BookmarkCard({
 
     const { pointerId, clientX, clientY, timeStamp } = e
     const isDoubleTap = timeStamp - lastTapRef.current < DOUBLE_CLICK_MS
-    lastTapRef.current = timeStamp
+    // Only a finished tap counts as the first half of a double tap.
+    lastTapRef.current = -Infinity
     pressRef.current?.abort()
     const press = new AbortController()
     pressRef.current = press
@@ -122,6 +123,7 @@ export const BookmarkCard = memo(function BookmarkCard({
     listen("pointerup", (ev) => {
       if (ev.pointerId !== pointerId) return
       press.abort()
+      if (!isDoubleTap) lastTapRef.current = timeStamp
       setUrlOpen(!isDoubleTap)
     })
     listen("pointermove", (ev) => {

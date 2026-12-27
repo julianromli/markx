@@ -67,6 +67,11 @@ export type SharedBoardLinkInfo = {
   createdAt: string
 }
 
+/** Result of picking a custom share link (`/s/<slug>`). */
+export type UpdateShareSlugResult =
+  | { ok: true; token: string }
+  | { ok: false; reason: "invalid" | "taken" | "not_found" }
+
 /** Manage-access response for the owner. */
 export type SharedBoardAccessView = {
   boardId: string

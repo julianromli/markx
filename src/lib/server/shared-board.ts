@@ -8,6 +8,7 @@ import type {
   SharedBoardSaveResult,
   SharedBoardSnapshot,
   SharedWithMeBoard,
+  UpdateShareSlugResult,
 } from "@/lib/markx/shared-board"
 import {
   acceptEditorLinkForUser,
@@ -24,6 +25,7 @@ import {
   regenerateLinkForUser,
   removeMemberForUser,
   saveSharedBoardForUser,
+  updateLinkSlugForUser,
   updateLinkTogglesForUser,
 } from "@/lib/server/shared-board.server"
 import type { CreateSharedBoardResult } from "@/lib/server/shared-board.server"
@@ -162,6 +164,20 @@ export const regenerateSharedBoardLink = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ token: string } | null> => {
     const user = requireUser(context)
     return regenerateLinkForUser(user.id, data.boardId)
+  })
+
+const slugSchema = z.object({
+  boardId: z.string(),
+  slug: z.string().max(200),
+})
+
+/** Set a custom share link (owner). The previous link stops working. */
+export const updateSharedBoardLinkSlug = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(slugSchema)
+  .handler(async ({ data, context }): Promise<UpdateShareSlugResult> => {
+    const user = requireUser(context)
+    return updateLinkSlugForUser(user.id, data.boardId, data.slug)
   })
 
 const togglesSchema = z.object({

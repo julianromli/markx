@@ -384,7 +384,7 @@ export function useMarkxBootstrap(store: MarkxStore): {
       const applyCloudState = (cloudState: MarkxState | null) => {
         if (isCancelled() || store.getSyncEngine() !== engine) return
         if (cloudState) {
-          store.replaceState(cloudState, { persist: false })
+          // The engine has already handed the board to the store.
           initialSyncEngineRef.current = null
           retryInitialSyncRef.current = () => {}
           setInitialSyncStatus("idle")

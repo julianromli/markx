@@ -279,6 +279,13 @@ describe("SyncEngine optimistic sync", () => {
       cloudUpdatedAt: "later",
     })
 
+    save.mockResolvedValueOnce({
+      ok: true,
+      version: 5,
+      updatedAt: "later",
+      state: cloud,
+    })
+
     const engine = await SyncEngine.createFromCache("user-1", dependencies)
     engine.onStateChange(local)
     await vi.advanceTimersByTimeAsync(1500)
@@ -297,7 +304,7 @@ describe("SyncEngine optimistic sync", () => {
     expect(engine.getLoadedState()?.folders.map((folder) => folder.id)).toEqual(
       ["extension-folder", "laptop-folder"]
     )
-    expect(engine.getCloudVersion()).toBe(2)
+    expect(engine.getCloudVersion()).toBe(5)
     engine.destroy()
   })
 

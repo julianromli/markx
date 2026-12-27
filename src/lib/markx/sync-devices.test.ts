@@ -45,10 +45,13 @@ function createCloud(...notes: Note[]) {
 
 const stops: Array<() => void> = []
 
-async function openDevice(cloud: ReturnType<typeof createCloud>) {
+async function openDevice(
+  cloud: ReturnType<typeof createCloud>,
+  { firstVisit = false } = {}
+) {
   // What this device kept from its last visit.
-  let cached = cloneState(cloud.state)
-  let version = cloud.version
+  let cached = firstVisit ? null : cloneState(cloud.state)
+  let version = firstVisit ? 0 : cloud.version
   let pending: { state: MarkxState; base: PendingBase | null } | null = null
   const slow = () => new Promise<void>((resolve) => setTimeout(resolve, 10))
   const loads = vi.fn()
@@ -154,8 +157,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function open(cloud: ReturnType<typeof createCloud>) {
-  const device = openDevice(cloud)
+async function open(...args: Parameters<typeof openDevice>) {
+  const device = openDevice(...args)
   await vi.advanceTimersByTimeAsync(0)
   return device
 }
@@ -226,6 +229,28 @@ describe("changes made on another device", () => {
     editor.blur()
     await settle()
     expect(phone.note("a")?.content).toBe("theirs")
+  })
+
+  it("do not show a link as loading when another device is fetching it", async () => {
+    const cloud = createCloud()
+    const phone = await open(cloud)
+    cloud.write(() => ({
+      bookmarks: [
+        {
+          id: "b",
+          folderId: "f",
+          url: "https://example.com",
+          title: "example.com",
+          enrichStatus: "pending",
+          x: 0,
+          y: 0,
+          z: 1,
+        },
+      ],
+    }))
+    void phone.engine.pullRemoteChanges()
+    await settle()
+    expect(phone.store.getState().bookmarks[0].enrichStatus).toBe("done")
   })
 
   it("keep link details this device has fetched but not saved", async () => {
@@ -307,6 +332,19 @@ describe("edits on two devices at once", () => {
     ])
     expect(cloud.state.notes.find((n) => n.id === "a")?.x).toBe(500)
     expect(phone.noteIds()).toEqual(["a", "second", "third"])
+  })
+
+  it("keeps an edit made at any moment of the first load", async () => {
+    for (let at = 0; at <= 60; at += 5) {
+      const cloud = createCloud(note("a"))
+      const phone = await open(cloud, { firstVisit: true })
+      void phone.engine.refreshFromCloud()
+      await vi.advanceTimersByTimeAsync(at)
+      const { id } = phone.actions.createNote(0, 0, null)
+      await settle()
+      expect([at, phone.noteIds()]).toEqual([at, ["a", id].sort()])
+      expect(cloud.state.notes).toEqual(phone.store.getState().notes)
+    }
   })
 
   it("keeps an edit made at any moment of a refresh", async () => {

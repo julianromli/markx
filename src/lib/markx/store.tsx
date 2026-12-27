@@ -451,7 +451,7 @@ export function createMarkxStore(
       id: entry.id,
       snapshot: rebase(entry.snapshot),
     })
-    state = rebase(state)
+    state = reconcileEnrich(rebase(state))
     engineState = next
     past = past.map(rebaseEntry)
     future = future.map(rebaseEntry)

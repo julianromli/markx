@@ -43,8 +43,9 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 
 ## Workspace sync
 
-A signed-in board opens from the browser's own copy, then `SyncEngine` catches
-up. Users never have to reload or resolve anything.
+A signed-in user's own workspace opens from the browser's copy, then
+`SyncEngine` catches up. Users never have to reload or resolve anything. Shared
+boards work differently, see `shared-board-sync.ts`.
 
 - **Pull.** When the app opens, returns, or reconnects, the engine compares
   versions and adopts a newer cloud copy. It waits while the user is typing.

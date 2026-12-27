@@ -502,6 +502,9 @@ export class SyncEngine {
         return null
       }
 
+      // A save finished while this was loading, so the board here is newer.
+      if (snapshot.version < this.cloudVersion) return this.currentState
+
       return await this.adoptCloudSnapshot(snapshot)
     } catch (err) {
       console.error("[markx sync] loadWorkspace failed, keeping cache", err)
@@ -541,11 +544,16 @@ export class SyncEngine {
   ): Promise<MarkxState> {
     // Hand over the board before anything is awaited: an edit made in between
     // would still be based on the old one.
+    // A first load on a new device can also find edits made while it ran.
+    const board =
+      this.localEditsSinceLoad && this.currentState
+        ? this.mergeWithCloud(this.currentState, snapshot.state)
+        : snapshot.state
     this.cloudVersion = snapshot.version
-    this.currentState = snapshot.state
+    this.currentState = board
     this.lastAdoptedState = cloneState(snapshot.state)
-    this.localEditsSinceLoad = false
-    this.setStatus("saved", snapshot.state)
+    this.setStatus("saved", board)
+    if (this.localEditsSinceLoad) this.scheduleFlush()
 
     const { storage } = this.dependencies
     await storage.setCloudVersion(this.userId, snapshot.version)
@@ -558,7 +566,14 @@ export class SyncEngine {
     void this.dropAbandonedAssets().catch((err: unknown) => {
       console.error("[markx sync] upload queue cleanup failed", err)
     })
-    return snapshot.state
+    return this.currentState
+  }
+
+  /** Without a known common copy, keep everything from both sides. */
+  private mergeWithCloud(local: MarkxState, cloud: MarkxState): MarkxState {
+    return this.lastAdoptedState
+      ? threeWayMergeWorkspaceStates(this.lastAdoptedState, local, cloud)
+      : mergeWorkspaceStates(local, cloud)
   }
 
   /**
@@ -660,14 +675,7 @@ export class SyncEngine {
         // Includes edits made while the last try was on its way.
         sentState = this.currentState
         generationAtStart = this.editGeneration
-        // Without a known base, keep everything from both sides.
-        merged = this.lastAdoptedState
-          ? threeWayMergeWorkspaceStates(
-              this.lastAdoptedState,
-              sentState,
-              result.cloudState
-            )
-          : mergeWorkspaceStates(sentState, result.cloudState)
+        merged = this.mergeWithCloud(sentState, result.cloudState)
         result = await this.dependencies.workspace.save({
           state: merged,
           baseVersion: result.cloudVersion,
@@ -1021,11 +1029,7 @@ export class SyncEngine {
 
     // First login that never reached the cloud yet.
     if (!(await this.dependencies.storage.isGuestImported(this.userId))) {
-      const cloudState = await this.refreshFromCloud()
-      if (this.isDestroyed()) return
-      if (cloudState) {
-        this.setStatus("saved", cloudState)
-      }
+      await this.refreshFromCloud()
       return
     }
 

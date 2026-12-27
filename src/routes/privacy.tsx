@@ -56,9 +56,9 @@ function PrivacyPage() {
           <li>
             <Term>Your markx sign-in.</Term> A script that runs only on
             markx.app gets a short-lived sign-in token, your account ID, and
-            your email address. They are kept in the extension&rsquo;s local
-            storage in your browser. The token is sent only to markx.app, to
-            load your folders and save bookmarks.
+            your email address. The extension keeps them in memory only, until
+            you close the browser. The token is sent only to markx.app, to load
+            your folders and save bookmarks.
           </li>
           <li>
             <Term>Your last-used folder.</Term> Its ID is kept in local storage

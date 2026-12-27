@@ -51,22 +51,31 @@ export async function setLastFolderId(id: string): Promise<void> {
   await chrome.storage.local.set({ [LAST_FOLDER_KEY]: id })
 }
 
+/**
+ * The session holds a sign-in token, so it lives in memory only: Chrome never
+ * writes `storage.session` to disk and clears it when the browser closes.
+ */
 export async function getSession(): Promise<ExtensionSession | null> {
-  const stored = await chrome.storage.local.get(SESSION_KEY)
+  const stored = await chrome.storage.session.get(SESSION_KEY)
   const value = stored[SESSION_KEY] as ExtensionSession | undefined
   if (!value?.token || !value.user?.id) return null
   return value
 }
 
 export async function setSession(session: ExtensionSession): Promise<void> {
-  await chrome.storage.local.set({ [SESSION_KEY]: session })
+  await chrome.storage.session.set({ [SESSION_KEY]: session })
 }
 
 export async function clearSession(): Promise<void> {
-  await chrome.storage.local.remove(SESSION_KEY)
+  await chrome.storage.session.remove(SESSION_KEY)
 }
 
 export function originPattern(baseUrl: string): string {
   const url = new URL(baseUrl)
   return `${url.origin}/*`
+}
+
+/** Versions before 0.3.1 kept the session on disk. */
+export async function removeLegacySession(): Promise<void> {
+  await chrome.storage.local.remove(SESSION_KEY)
 }

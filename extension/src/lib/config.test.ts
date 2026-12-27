@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { CONSENT_KEY, grantDataConsent, hasDataConsent } from "./config"
+import {
+  CONSENT_KEY,
+  getSession,
+  grantDataConsent,
+  hasDataConsent,
+  setSession,
+} from "./config"
 
 describe("data consent", () => {
   let stored: Record<string, unknown>
@@ -31,4 +37,25 @@ describe("data consent", () => {
     stored[CONSENT_KEY] = 0
     expect(await hasDataConsent()).toBe(false)
   })
+})
+
+it("keeps the session in memory, never on disk", async () => {
+  const memory: Record<string, unknown> = {}
+  const writeToDisk = vi.fn()
+  vi.stubGlobal("chrome", {
+    storage: {
+      local: { set: writeToDisk },
+      session: {
+        get: async (key: string) => ({ [key]: memory[key] }),
+        set: async (items: Record<string, unknown>) => {
+          Object.assign(memory, items)
+        },
+      },
+    },
+  })
+  const session = { token: "a.b.c", user: { id: "u", email: "u@example.com" } }
+  await setSession(session)
+  expect(await getSession()).toEqual(session)
+  expect(writeToDisk).not.toHaveBeenCalled()
+  vi.unstubAllGlobals()
 })

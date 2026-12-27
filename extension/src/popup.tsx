@@ -13,12 +13,7 @@ import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning"
 import "@fontsource-variable/geist"
 import "./popup.css"
 import "./copy-url-motion.css"
-import {
-  fetchFolders,
-  fetchSession,
-  refreshStoredSession,
-  saveBookmark,
-} from "./lib/api"
+import { fetchFolders, fetchSession, saveBookmark } from "./lib/api"
 import type { ExtensionFolder, SaveBookmarkResult } from "./lib/api"
 import {
   clearSession,
@@ -243,15 +238,17 @@ function PopupApp() {
       favIconUrl: active?.favIconUrl ?? null,
     })
 
-    const localSession = await getSession()
-    if (!localSession) {
-      setView({ kind: "signed-out" })
-      return
-    }
+    // No stored session is normal after a browser restart: the request gets a
+    // 401, which makes the background try to restore it from markx.
+    const hadSession = (await getSession()) != null
     const session = await fetchSession()
     if (!session.ok && session.reason === "unauthorized") {
       await clearSession()
-      setView({ kind: "error", variant: "session" })
+      setView(
+        hadSession
+          ? { kind: "error", variant: "session" }
+          : { kind: "signed-out" }
+      )
       return
     }
     if (!session.ok) {
@@ -323,8 +320,6 @@ function PopupApp() {
   async function agree() {
     setView({ kind: "loading" })
     await grantDataConsent()
-    // Someone already signed in to markx goes straight to their folders.
-    await refreshStoredSession()
     await bootstrap()
   }
 
@@ -448,8 +443,8 @@ function PopupApp() {
           <dt>Your markx account</dt>
           <dd>
             Your email, account ID, and sign-in token from markx.app. They are
-            kept in this browser. The token is sent to markx to load your
-            folders and save pages.
+            kept in memory until you close the browser. The token is sent to
+            markx to load your folders and save pages.
           </dd>
         </dl>
         <p className="lede">

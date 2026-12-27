@@ -18,7 +18,7 @@ export type SaveBookmarkResult =
   | { ok: false; reason: "conflict" }
   | { ok: false; reason: "error"; message?: string }
 
-export async function refreshStoredSession(): Promise<boolean> {
+async function refreshStoredSession(): Promise<boolean> {
   try {
     const result = await chrome.runtime.sendMessage({
       type: "markx-refresh-session",

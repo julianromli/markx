@@ -5,6 +5,7 @@ import {
   getSession,
   hasDataConsent,
   originPattern,
+  removeLegacySession,
   setSession,
 } from "./lib/config"
 import type { ExtensionSession } from "./lib/config"
@@ -158,6 +159,7 @@ async function refreshSession(): Promise<boolean> {
 }
 
 async function setupScripts(): Promise<void> {
+  await removeLegacySession()
   if (!(await hasDataConsent())) {
     // Also covers installs from before consent was required.
     await unregisterContentScript()

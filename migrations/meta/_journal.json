@@ -57,6 +57,13 @@
       "when": 1798348800000,
       "tag": "0007_shared_board_slugs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798383228340,
+      "tag": "0008_unique_board_link",
+      "breakpoints": true
     }
   ]
 }

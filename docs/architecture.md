@@ -31,8 +31,9 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
   separate OAuth grant, read-only or read and write. Read-only connections do
   not get the write tools at all.
 - **Domains.** `wrangler.jsonc` lists every custom domain of the Worker,
-  because a deploy detaches the ones it does not list. The consent page stays on
-  `markx.app`, where the session cookie is.
+  because a deploy detaches the ones it does not list. The consent page is on
+  the app origin, where the session cookie is: `markx.app` in production, and
+  the same origin as `/mcp` locally and in previews.
 - **Storage.** Grants and tokens live in the `OAUTH_KV` namespace. Tokens only
   work on the host that issued them.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and

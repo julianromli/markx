@@ -29,6 +29,16 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
 
   // Throttle OTP email sends before they hit Neon Auth / SMTP.
   if (request.method === "POST" && isEmailOtpSendPath(url.pathname)) {
+    if (import.meta.env.VITE_GUEST_MODE === "true") {
+      return Response.json(
+        {
+          code: "GUEST_MODE",
+          message:
+            "Sign-in needs a database. CONTRIBUTING.md explains how to add one.",
+        },
+        { status: 503 }
+      )
+    }
     const limited = checkOtpSendRateLimit(request)
     if (limited) return limited
   }

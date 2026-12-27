@@ -65,7 +65,7 @@ const SYNC_STATUS_CONFIG: Record<SyncStatus, SyncStatusVisual> = {
     icon: <CloudWarningIcon className="size-3.5" weight="regular" />,
     className: "text-red-700 bg-red-50",
     tooltip:
-      "Last sync failed. Your changes are saved on this device. Check your connection.",
+      "Last sync failed. Your changes are saved on this device. Reload the page to try again.",
   },
 }
 

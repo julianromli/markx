@@ -34,13 +34,14 @@ account. The Chrome extension has its own [README](extension/README.md).
 1. For anything large, open an issue first so we can agree on the approach.
    Small fixes can go straight to a pull request.
 2. Fork the repo and create a branch from `main`.
-3. Add or update tests when behavior changes. Tests sit next to the code as
-   `*.test.ts`.
-4. Run the checks that CI runs:
+3. Add or update tests when behavior changes. Unit tests sit next to the
+   code as `*.test.ts` or `*.test.tsx`; browser tests are in `e2e`.
+4. Format your code, then run the checks that CI runs:
 
    ```bash
    bun run format
-   bun run typecheck && bun run lint && bun run test && bun run build
+   bun run typecheck && bun run lint && bun run check && bun run test
+   bun run build && bun run extension:build
    ```
 
 5. Open a pull request that says what changes for the user. Add screenshots for

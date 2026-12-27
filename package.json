@@ -36,6 +36,7 @@
     "@neondatabase/neon-js": "^0.6.2-beta",
     "@oreo-design/avatar": "^0.1.0",
     "@phosphor-icons/react": "^2.1.10",
+    "@ramka/react": "0.2.0",
     "@shadcn/react": "^0.2.1",
     "@tailwindcss/vite": "^4",
     "@tanstack/react-devtools": "latest",

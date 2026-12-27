@@ -1,23 +1,24 @@
 import { useContext, useEffect, useRef, useState } from "react"
-import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
+import * as Lightbox from "@ramka/react/lightbox"
 import { CopySimpleIcon } from "@phosphor-icons/react/dist/csr/CopySimple"
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple"
+import { MinusIcon } from "@phosphor-icons/react/dist/csr/Minus"
+import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus"
 import { XIcon } from "@phosphor-icons/react/dist/csr/X"
-import type { CSSProperties } from "react"
+import type {
+  ComponentProps,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react"
 
 import { floatingSurface } from "@/components/markx/floating-surface"
 import { copyImage, downloadImage } from "@/components/markx/image-actions"
 import { usePreviewUrl } from "@/components/markx/image-card"
 import { ImageSourceContext } from "@/components/markx/image-source-context"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogClose,
-  DialogOverlay,
-  DialogPortal,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { useReserveBottomChrome } from "@/hooks/use-reserve-bottom-chrome"
+import { DRAG_THRESHOLD } from "@/lib/markx/geometry"
+import { viewerZoom } from "@/lib/markx/image-zoom"
 import { resolveImageBlob } from "@/lib/markx/images"
 import type { ImageSource } from "@/lib/markx/images"
 import { cn } from "@/lib/utils"
@@ -27,34 +28,43 @@ type ImageViewerProps = {
   /** The image to show; null closes the viewer. */
   image: BoardImage | null
   onClose: () => void
-  finalFocus?: DialogPrimitive.Popup.Props["finalFocus"]
+  finalFocus?: ComponentProps<typeof Lightbox.Root>["finalFocus"]
 }
 
-/** Full-screen, full-resolution view of one image with copy and download. */
+/**
+ * Full-screen, full-resolution view of one image with copy and download.
+ * Pinch, double-tap, Ctrl/Cmd + wheel, and + / - zoom; a drag pans, and a
+ * vertical pull at rest closes.
+ */
 export function ImageViewer({ image, onClose, finalFocus }: ImageViewerProps) {
-  // Keep the last image while the dialog fades out.
+  // Keep the last image while the viewer fades out.
   const [shown, setShown] = useState(image)
   if (image && image !== shown) setShown(image)
 
   return (
-    <Dialog
+    <Lightbox.Root
       open={image !== null}
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
+      finalFocus={finalFocus}
+      // The board pans and zooms under the viewer, so there is no steady
+      // thumbnail to morph from.
+      viewTransition={false}
     >
-      <DialogPortal>
-        <DialogOverlay className="bg-black/60" />
-        <DialogPrimitive.Popup
+      <Lightbox.Portal>
+        <Lightbox.Backdrop className="image-viewer-backdrop fixed inset-0 z-50 bg-black/60 supports-backdrop-filter:backdrop-blur-sm" />
+        <Lightbox.Content
           data-slot="image-viewer"
-          finalFocus={finalFocus}
-          className="fixed inset-0 z-50 transition-opacity duration-200 ease-[var(--ease-out-strong)] outline-none data-ending-style:opacity-0 data-starting-style:opacity-0"
+          aria-label="Image"
+          className="image-viewer-content fixed inset-0 z-50 outline-none"
         >
-          <DialogTitle className="sr-only">Image</DialogTitle>
-          {shown ? <ViewerContent key={shown.id} image={shown} /> : null}
-        </DialogPrimitive.Popup>
-      </DialogPortal>
-    </Dialog>
+          {shown ? (
+            <ViewerContent key={shown.id} image={shown} onClose={onClose} />
+          ) : null}
+        </Lightbox.Content>
+      </Lightbox.Portal>
+    </Lightbox.Root>
   )
 }
 
@@ -99,66 +109,103 @@ function useOriginalUrl(
   return url
 }
 
-function ViewerContent({ image }: { image: BoardImage }) {
+/** Close on a tap beside the image, but not after a drag that ends there. */
+function useTapOutsideMedia(onTap: () => void) {
+  const pressRef = useRef<{ x: number; y: number } | null>(null)
+  const isOutside = (target: EventTarget) =>
+    target instanceof Element && !target.closest("[data-ramka-media]")
+  return {
+    onPointerDown: (e: ReactPointerEvent) => {
+      pressRef.current =
+        e.isPrimary && isOutside(e.target)
+          ? { x: e.clientX, y: e.clientY }
+          : null
+    },
+    onClick: (e: ReactMouseEvent) => {
+      const press = pressRef.current
+      pressRef.current = null
+      if (!press || !isOutside(e.target)) return
+      const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y)
+      if (moved < DRAG_THRESHOLD) onTap()
+    },
+  }
+}
+
+function ViewerContent({
+  image,
+  onClose,
+}: {
+  image: BoardImage
+  onClose: () => void
+}) {
   const source = useContext(ImageSourceContext)
   const preview = usePreviewUrl(image)
   const originalUrl = useOriginalUrl(image, source)
-  const [actualSize, setActualSize] = useState(false)
   const [copying, setCopying] = useState(false)
   const toolbarRef = useRef<HTMLDivElement>(null)
   useReserveBottomChrome(toolbarRef)
   const { naturalWidth, naturalHeight } = image
 
-  const frameStyle: CSSProperties = {
-    aspectRatio: `${naturalWidth} / ${naturalHeight}`,
-    width: actualSize
-      ? naturalWidth
-      : `min(${naturalWidth}px, 100vw - 2rem, (100dvh - 7rem) * ${naturalWidth / naturalHeight})`,
-  }
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [stage, setStage] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const element = stageRef.current
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setStage({ width, height })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const zoom = viewerZoom({ width: naturalWidth, height: naturalHeight }, stage)
+  const tapOutside = useTapOutsideMedia(onClose)
 
   return (
     <>
-      <div className="flex size-full overflow-auto overscroll-contain px-4 pt-6 pb-22">
-        <DialogClose
-          aria-hidden
-          tabIndex={-1}
-          className="fixed inset-0 cursor-default"
-        />
-        <button
-          type="button"
-          aria-label={actualSize ? "Fit to screen" : "View actual size"}
-          onClick={() => setActualSize((on) => !on)}
-          style={frameStyle}
-          className={cn(
-            "relative m-auto shrink-0 overflow-hidden rounded-lg bg-white shadow-xl outline-none focus-visible:ring-2 focus-visible:ring-white/80",
-            actualSize ? "cursor-zoom-out" : "cursor-zoom-in"
-          )}
-        >
-          {preview.url ? (
-            <img
-              src={preview.url}
-              alt=""
-              onError={preview.onError}
-              className="absolute inset-0 size-full"
-              draggable={false}
-            />
-          ) : null}
-          {originalUrl ? (
-            <img
-              src={originalUrl}
-              alt=""
-              data-original
-              className="absolute inset-0 size-full bg-white"
-              draggable={false}
-            />
-          ) : null}
-        </button>
+      <div
+        ref={stageRef}
+        className="size-full px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(4.5rem+max(1rem,env(safe-area-inset-bottom)))]"
+      >
+        <Lightbox.Item index={0} itemId={image.id} aria-label="Image">
+          <Lightbox.Zoom
+            maxZoom={zoom.max}
+            zoomStep={zoom.step}
+            {...tapOutside}
+          >
+            <Lightbox.Media
+              width={naturalWidth}
+              height={naturalHeight}
+              // Never upscale a small image at rest.
+              style={{ maxWidth: naturalWidth }}
+              className="cursor-zoom-in overflow-hidden rounded-lg bg-white shadow-xl *:[grid-area:1/1]"
+            >
+              {preview.url ? (
+                <img
+                  src={preview.url}
+                  alt=""
+                  onError={preview.onError}
+                  draggable={false}
+                />
+              ) : null}
+              {originalUrl ? (
+                <img
+                  src={originalUrl}
+                  alt=""
+                  data-original
+                  className="bg-white"
+                  draggable={false}
+                />
+              ) : null}
+            </Lightbox.Media>
+          </Lightbox.Zoom>
+        </Lightbox.Item>
       </div>
 
       <div
         ref={toolbarRef}
         className={cn(
-          "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 flex w-max -translate-x-1/2 items-center gap-1 p-1",
+          "image-viewer-toolbar fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 flex w-max -translate-x-1/2 items-center gap-1 p-1",
           floatingSurface
         )}
       >
@@ -190,18 +237,43 @@ function ViewerContent({ image }: { image: BoardImage }) {
             </Button>
           </>
         )}
-        <DialogClose
+        {/* Touch has pinch and double-tap; a plain mouse has neither. */}
+        <Lightbox.ZoomOut
+          aria-label="Zoom out"
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="pointer-coarse:hidden"
+            />
+          }
+        >
+          <MinusIcon weight="regular" />
+        </Lightbox.ZoomOut>
+        <Lightbox.ZoomIn
+          aria-label="Zoom in"
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="pointer-coarse:hidden"
+            />
+          }
+        >
+          <PlusIcon weight="regular" />
+        </Lightbox.ZoomIn>
+        <Lightbox.Close
+          aria-label="Close"
           render={
             <Button
               variant="ghost"
               size="icon"
               className="pointer-coarse:size-11"
-              aria-label="Close"
             />
           }
         >
           <XIcon weight="regular" />
-        </DialogClose>
+        </Lightbox.Close>
       </div>
     </>
   )

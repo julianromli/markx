@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <title>MarkX launch video</title>
+    <meta
+      name="claude:search"
+      content="Player for the markx launch video, a 32 second motion graphic, as still pictures. Drag the time slider, step through 28 shots in 7 scenes, play them in time with an optional beat, and copy the current moment to write a note. A large 16:9 picture on a white or dark page, with a grid of every shot below. Also called an animatic or storyboard player."
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="shots.css" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#fff, #161616);
+        --fg: light-dark(#202020, #f4f4f4);
+        --soft: light-dark(#5a5a5a, #a9a9a9);
+        --fill: light-dark(#eceef0, #2a2a2a);
+        --mark: #61dbfd;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        padding: 16px max(16px, 3vw) 64px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 16px/1.5 Geist, system-ui, sans-serif;
+        overflow-x: clip;
+      }
+      main {
+        max-width: 1240px;
+        margin: auto;
+      }
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 16px;
+        margin-bottom: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 24px;
+        letter-spacing: -0.02em;
+      }
+      .top p {
+        margin: 0;
+        color: var(--soft);
+      }
+      /* Leave room for the controls, so picture and slider show together. */
+      .player {
+        max-width: max(328px, calc((100vh - 270px) * 16 / 9));
+        margin: auto;
+      }
+      #stage {
+        border-radius: 12px;
+      }
+      button {
+        display: grid;
+        place-items: center;
+        height: 44px;
+        min-width: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: 22px;
+        background: var(--fill);
+        color: var(--fg);
+        font: inherit;
+        cursor: pointer;
+      }
+      button svg {
+        width: 20px;
+        height: 20px;
+        fill: currentColor;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid var(--mark);
+        outline-offset: 2px;
+      }
+      #play,
+      #beat[aria-pressed="true"] {
+        background: var(--fg);
+        color: var(--bg);
+      }
+      .bar {
+        margin-top: 8px;
+      }
+      input[type="range"] {
+        display: block;
+        width: 100%;
+        height: 44px;
+        margin: 0;
+        accent-color: var(--fg);
+        cursor: pointer;
+      }
+      .scenes {
+        display: flex;
+        gap: 2px;
+      }
+      .scenes button {
+        flex: var(--d) 1 0;
+        display: block;
+        height: 44px;
+        min-width: 0;
+        padding: 0 10px;
+        overflow: hidden;
+        border-radius: 8px;
+        text-align: left;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+      .scenes [aria-current="true"] {
+        background: var(--mark);
+        color: #202020;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      #time {
+        min-width: 118px;
+        padding-left: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .controls .text {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 16px;
+      }
+      #copy {
+        margin-left: auto;
+      }
+      .now {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px 24px;
+        margin: 16px 0 0;
+      }
+      .now div {
+        min-height: 72px;
+      }
+      dt {
+        color: var(--soft);
+        font-size: 14px;
+      }
+      dd {
+        margin: 0;
+      }
+      h2 {
+        margin: 48px 0 0;
+        font-size: 24px;
+        letter-spacing: -0.02em;
+      }
+      h3 {
+        margin: 28px 0 10px;
+        font-size: 16px;
+      }
+      .strip {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        align-items: start;
+        gap: 12px;
+      }
+      .strip button {
+        display: block;
+        place-items: normal;
+        height: auto;
+        border-radius: 8px;
+        background: none;
+        text-align: left;
+        font-size: 14px;
+      }
+      .strip .frame {
+        border-radius: 8px;
+      }
+      .strip span {
+        display: block;
+        padding-top: 6px;
+      }
+      .strip [aria-current="true"] .frame {
+        box-shadow: 0 0 0 3px var(--mark);
+      }
+      @media (max-width: 720px) {
+        .strip {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .now {
+          grid-template-columns: 1fr;
+        }
+        .now div {
+          min-height: 0;
+        }
+        .scenes button {
+          padding: 0;
+          text-align: center;
+        }
+        .scenes span {
+          display: none;
+        }
+        #copy {
+          margin-left: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="player">
+        <div class="top">
+          <h1>MarkX launch video</h1>
+          <p>Gambar diam, 32 detik. Gerakan dan suara belum dipasang.</p>
+        </div>
+        <div class="frame" id="stage"></div>
+        <div class="bar">
+          <input
+            type="range"
+            id="seek"
+            min="0"
+            max="32"
+            step="0.1"
+            value="0"
+            aria-label="Waktu video"
+          />
+          <div class="scenes" id="scenes"></div>
+        </div>
+        <div class="controls">
+          <button id="prev" aria-label="Gambar sebelumnya"></button>
+          <button id="play" aria-label="Putar"></button>
+          <button id="next" aria-label="Gambar berikutnya"></button>
+          <span id="time"></span>
+          <button id="beat" class="text" aria-pressed="false"></button>
+          <button id="copy" class="text"></button>
+        </div>
+        <dl class="now">
+          <div><dt>Gambar</dt><dd id="now-shot"></dd></div>
+          <div><dt>Rencana suara</dt><dd id="now-sound"></dd></div>
+          <div><dt>Masuk ke scene berikutnya</dt><dd id="now-next"></dd></div>
+        </dl>
+      </div>
+
+      <h2>Semua gambar</h2>
+      <div id="all"></div>
+    </main>
+    <script src="icons.js"></script>
+    <script src="shots.js"></script>
+    <script src="player.js"></script>
+  </body>
+</html>

@@ -6,6 +6,11 @@ import tailwindcss from "@tailwindcss/vite"
 import { cloudflare } from "@cloudflare/vite-plugin"
 import { clientNodeGuard } from "./scripts/vite-plugin-client-node-guard"
 
+// Workers Builds runs this for every branch. Only `main` may use the production
+// database, bucket, and accounts; see `env.preview` in wrangler.jsonc.
+const branch = process.env.WORKERS_CI_BRANCH
+if (branch && branch !== "main") process.env.CLOUDFLARE_ENV = "preview"
+
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [

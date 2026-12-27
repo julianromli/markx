@@ -51,5 +51,33 @@
   ],
   "triggers": {
     "crons": ["0 3 * * *"]
+  },
+  "env": {
+    // Branch previews (selected in vite.config.ts). They are versions of the
+    // same Worker, never deployed, with their own database, sign-in, images,
+    // and MCP grants. Never `wrangler deploy` this environment.
+    "preview": {
+      "name": "markx",
+      "routes": [],
+      "triggers": { "crons": [] },
+      "vars": {
+        "NEON_AUTH_BASE_URL": "https://ep-round-cell-azvxi7mw.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth",
+        "NEON_AUTH_JWKS_URL": "https://ep-round-cell-azvxi7mw.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json",
+        // A payment in a preview could never reach the production account.
+        "MAYAR_BILLING_ENABLED": "false",
+        // Versions inherit the Worker's production secrets; blank these out.
+        "DATABASE_URL": "",
+        "MAYAR_API_KEY": ""
+      },
+      "r2_buckets": [
+        { "binding": "MARKX_BUCKET", "bucket_name": "markx-preview" }
+      ],
+      "kv_namespaces": [
+        { "binding": "OAUTH_KV", "id": "d8a8985302df46268ef2cb83a1aa48c9" }
+      ],
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "4cd54e42a2b34ccc8de5269df683cba9" }
+      ]
+    }
   }
 }

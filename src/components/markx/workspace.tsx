@@ -636,10 +636,16 @@ export function Workspace(props: WorkspaceProps) {
   )
 
   const renderItem = useCallback(
-    (item: BoardItemModel, selected: boolean, dragging: boolean) => (
+    (
+      item: BoardItemModel,
+      selected: boolean,
+      dragging: boolean,
+      simple: boolean
+    ) => (
       <WorkspaceBoardItem
         item={item}
         selected={selected}
+        simple={simple}
         interacting={dragging}
         editing={editingNoteId === item.id}
         shared={item.kind === "folder" && sharedBoardByFolder.has(item.id)}

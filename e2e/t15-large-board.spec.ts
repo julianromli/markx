@@ -156,3 +156,55 @@ test("a wheel during the Fit animation takes over @desktop", async ({
   expect(percent).toBeLessThan(200)
   expect(percent).toBeGreaterThan(25)
 })
+
+test("far cards are simple until selected or zoomed into @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  const handle = (id: string) => card(page, id).locator(".cursor-se-resize")
+  await expect(handle("n0")).toHaveCount(1)
+
+  const zoom = page.getByRole("button", { name: /^Zoom \d+%/ })
+  await zoom.click()
+  await page.getByRole("menuitem", { name: "Fit" }).click()
+  await expect(card(page, "n170")).toContainText("Card 170")
+  await expect(handle("n170")).toHaveCount(0)
+  // Already in full detail before zooming out: not swapped back.
+  await expect(handle("n0")).toHaveCount(1)
+
+  await page.waitForTimeout(400)
+  await card(page, "n170").click()
+  await expect(handle("n170")).toBeVisible()
+
+  await expect(handle("n150")).toHaveCount(0)
+  await card(page, "n150").focus()
+  await zoom.click()
+  await page.getByRole("menuitemradio", { name: "50%", exact: true }).click()
+  await card(page, "n150").focus()
+  await expect(handle("n150")).toHaveCount(1)
+  await expect(card(page, "n150")).toContainText("Card 150")
+})
+
+test("a right click does not keep later selections simple @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  await page.getByRole("button", { name: /^Zoom \d+%/ }).click()
+  await page.getByRole("menuitem", { name: "Fit" }).click()
+  await expect(card(page, "n170")).toContainText("Card 170")
+  await page.waitForTimeout(400)
+
+  // The menu's backdrop takes the release, so the board never hears it.
+  await card(page, "n170").hover()
+  await page.mouse.down({ button: "right" })
+  await expect(page.getByRole("menu")).toBeVisible()
+  await page.mouse.up({ button: "right" })
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("menu")).toHaveCount(0)
+
+  await card(page, "n170").focus()
+  await page.keyboard.press("ArrowRight")
+  const next = card(page, "n171")
+  await expect(next).toHaveAttribute("aria-pressed", "true")
+  await expect(next.locator(".cursor-se-resize")).toBeVisible()
+})

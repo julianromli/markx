@@ -42,6 +42,15 @@ export const NOTE_FONT_SIZES: Record<NoteSize, number> = {
   xl: 32,
 }
 
+export function EmptyNoteHint() {
+  const isMobile = useIsMobile()
+  return (
+    <p className="text-ink/70">
+      {isMobile ? "Double-tap to edit" : "Double-click to edit"}
+    </p>
+  )
+}
+
 export function NoteCard({
   note,
   selected,
@@ -68,9 +77,7 @@ export function NoteCard({
       dangerouslySetInnerHTML={{ __html: note.content }}
     />
   ) : (
-    <p className="text-ink/70">
-      {isMobile ? "Double-tap to edit" : "Double-click to edit"}
-    </p>
+    <EmptyNoteHint />
   )
 
   return (

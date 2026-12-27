@@ -94,7 +94,9 @@ type BoardProps = {
   renderItem: (
     item: BoardItemModel,
     selected: boolean,
-    dragging: boolean
+    dragging: boolean,
+    /** Render a cheap stand-in; the board is large and zoomed far out. */
+    simple: boolean
   ) => ReactNode
   trashRef: React.RefObject<HTMLElement | null>
   /** Desktop sidebar trash (and any host chrome) can mirror armed feedback. */
@@ -232,6 +234,8 @@ export function Board({
   const touchOpenIdRef = useRef<string | null>(null)
   const touchEndedRef = useRef(false)
   const onOpenItemRef = useRef(onOpenItem)
+  /** Item that shows full detail because it is the only one selected. */
+  const [detailId, setDetailId] = useState<string | null>(null)
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectedRef = useRef(selectedIds)
   const itemsRef = useRef(items)
@@ -758,6 +762,18 @@ export function Board({
     }
   }, [])
 
+  /**
+   * Full detail swaps the card's elements. Never during a press: a touch keeps
+   * sending its events to the element it started on, so replacing that one
+   * loses the `touchend` (which keeps a long-press menu open).
+   */
+  const updateDetail = useCallback(() => {
+    if (gestureRef.current.mode !== null) return
+    const ids = selectedRef.current
+    setDetailId(ids.size === 1 ? [...ids][0] : null)
+  }, [])
+  useEffect(updateDetail, [selectedIds, updateDetail])
+
   const focusItem = (id: string) => {
     itemElsRef.current.get(id)?.focus()
   }
@@ -1074,11 +1090,14 @@ export function Board({
       e.currentTarget,
       gestureRef.current.pointerUp(toInput(e), gestureContext())
     )
+    // `touchend` follows `pointerup`, so wait for it.
+    setTimeout(updateDetail)
   }
 
   const onPointerCancel = (e: ReactPointerEvent<HTMLDivElement>) => {
     runQueuedMoves()
     runEffects(e.currentTarget, gestureRef.current.pointerCancel(toInput(e)))
+    setTimeout(updateDetail)
   }
 
   const moveCameraRef = useRef(moveCamera)
@@ -1219,6 +1238,14 @@ export function Board({
           !leaving && (draggingIds.has(id) || resize !== undefined)
         const mounted =
           cull === null || id === editingId || cull.mounted.has(id)
+        // A card selected on its own is about to be resized or opened, so it
+        // gets its handle. A marquee can select hundreds: they stay simple.
+        // See `updateDetail`.
+        const simple =
+          cull !== null &&
+          !cull.detailed.has(id) &&
+          id !== editingId &&
+          id !== detailId
         return (
           <BoardItem
             key={id}
@@ -1241,6 +1268,7 @@ export function Board({
               !itemIds.has(id) ||
               cull.visible.has(id)
             }
+            simple={simple}
             renderItem={renderItem}
             getItemLabel={getItemLabel}
             register={registerItem}
@@ -1251,6 +1279,7 @@ export function Board({
       }),
     [
       cull,
+      detailId,
       draggingIds,
       editingId,
       exitingIds,

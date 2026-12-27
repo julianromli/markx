@@ -36,7 +36,8 @@ async function openFarBoard(page: Page) {
   const card = page.locator('[data-board-item="n75"]')
   await expect(card).toContainText("Card 75")
   await page.waitForTimeout(400)
-  await expect(card.locator(".cursor-se-resize")).toHaveCount(0)
+  // `.group` is the full note card; touch hides the handle on both kinds.
+  await expect(card.locator(".group")).toHaveCount(0)
   return card
 }
 

@@ -768,7 +768,7 @@ export function Board({
    * loses the `touchend` (which keeps a long-press menu open).
    */
   const updateDetail = useCallback(() => {
-    if (gestureRef.current.activePointerCount > 0) return
+    if (gestureRef.current.mode !== null) return
     const ids = selectedRef.current
     setDetailId(ids.size === 1 ? [...ids][0] : null)
   }, [])

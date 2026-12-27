@@ -18,3 +18,12 @@ Open it with any static server, for example `npx serve launch-video`.
 | `art/` | Source of those previews; `node art/render.mjs` redraws them |
 
 Not part of the app build.
+
+## Sound option B
+
+`assets/sound/b/` is not in git: the pack is free to download but states no
+licence, and this repository is public. Get "Text SFX Pack" from the Google
+Drive link under https://www.youtube.com/watch?v=XM461HUXH_8 and save the files
+as `whip`, `cork`, `rip`, `whoosh`, `trill`, `droplet`, `typing`, `punch`,
+`chime` and `gurgle` (`.mp3`), after the last or main word of each name. Without
+them, option B plays music only.

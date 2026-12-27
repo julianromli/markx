@@ -75,6 +75,7 @@ const SCENES = [
     name: "Tab numpuk",
     start: 0,
     sound: "Paper: open tiap tab, not-found di pertanyaan, lalu collapse",
+    soundB: "Pop gabus tiap tab, gelembung, lalu robekan kertas",
     next: "Tab terakhir tetap di layar, lalu shortcut ditekan",
     shots: [
       {
@@ -174,6 +175,7 @@ const SCENES = [
     name: "Simpan",
     start: 4,
     sound: "Paper: command, select, lalu success",
+    soundB: "Pop berat di shortcut, pop di folder, lalu chime",
     next: "Popup putih melebar jadi kanvas, favicon biru tumbuh jadi kartu",
     shots: [
       {
@@ -218,6 +220,7 @@ const SCENES = [
     name: "Mendarat di kanvas",
     start: 8,
     sound: "Paper: drop tiap kartu, lift dan snap waktu digeser",
+    soundB: "Pop gabus tiap kartu, whoosh pelan waktu kamera gerak",
     next: "Kursor lanjut ke ruang kosong dan narik keluar sebuah note",
     shots: [
       {
@@ -258,6 +261,7 @@ const SCENES = [
     name: "Bukan cuma link",
     start: 12,
     sound: "Paper: open, key tiap huruf, lalu drop",
+    soundB: "Robekan kertas, ketikan, lalu whip waktu foto jatuh",
     next: "Kamera terus mundur sampai board jadi kecil",
     shots: [
       {
@@ -303,6 +307,7 @@ const SCENES = [
     name: "Masuk folder",
     start: 16,
     sound: "Reel: zoom-out, drop di 0:17 (paling keras), lalu zoom-in",
+    soundB: "Whoosh, pukulan di 0:17 (paling keras), lalu whoosh",
     next: "Biru folder jadi latar scene AI",
     shots: [
       {
@@ -345,6 +350,7 @@ const SCENES = [
     name: "Suruh AI",
     start: 21,
     sound: "Paper: key, click, send, lalu drop makin tinggi tiap note",
+    soundB: "Ketikan, pop di tombol kirim, lalu tetes air makin tinggi",
     next: "Tiga folder menyatu di tengah, menggelap, lalu jadi kotak logo",
     shots: [
       {
@@ -384,6 +390,7 @@ const SCENES = [
     name: "Logo",
     start: 27,
     sound: "Paper: snap empat kali, lalu Reel: success",
+    soundB: "Empat pop makin tinggi, lalu chime penutup",
     next: "Selesai, gambar terakhir ditahan 2,5 detik",
     shots: [
       {

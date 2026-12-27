@@ -1,4 +1,6 @@
-// Every sound in the video, from Tonette (MIT, assets/sound/LICENSE).
+// Every sound in the video, in two sets to compare.
+//
+// Option A: Tonette (MIT, assets/sound/LICENSE).
 // Paper is the hand: taps, cards, typing. Reel is the camera, the folder
 // moment and the last note.
 //
@@ -7,7 +9,7 @@
 // `level` is in decibels against files brought to one loudness. `pitch` keeps
 // repeats from sounding like a machine.
 
-const CUES = (() => {
+const CUES_A = (() => {
   const cues = []
   const paper = (at, name, level = -4, pitch = 1) =>
     cues.push({ at, file: `paper-${name}`, level, pitch })
@@ -99,6 +101,74 @@ const CUES = (() => {
   return cues.sort((a, b) => a.at - b.at)
 })()
 
+// Option B: Frame House's "Text SFX Pack" (see README.md for where to get it).
+// Ten sounds, most of them made of several hits, so `length` cuts out just the
+// first hit where one short sound is needed.
+const CUES_B = (() => {
+  const cues = []
+  const add = (at, file, level, pitch = 1, length) =>
+    cues.push({ at, file: `b/${file}`, level, pitch, length })
+  const cork = (at, level, pitch) => add(at, "cork", level, pitch, 0.11)
+  const drip = (at, level, pitch) => add(at, "droplet", level, pitch, 0.055)
+
+  // 1. Tabs pile up
+  ;[0.5, 0.75, 1, 1.125, 1.25, 1.375].forEach((at, i) =>
+    cork(at, -7, 0.9 + i * 0.07)
+  )
+  add(1.6, "gurgle", -7)
+  add(2, "trill", -9, 0.8, 0.3)
+  add(3.18, "rip", -9)
+  cork(3.48, -8, 0.85)
+
+  // 2. Shortcut and popup
+  ;[3.86, 3.93, 4].forEach((at, i) => drip(at, -11, 0.9 + i * 0.08))
+  cork(4.5, -2, 0.7)
+  add(4.86, "gurgle", -10, 1.2)
+  cork(6, -4, 1.1)
+  add(7, "chime", -6)
+  add(7.8, "whoosh", -12, 1.5)
+
+  // 3. The canvas
+  cork(8, -3, 0.8)
+  drip(8.5, -7, 1.1)
+  cork(9, -5, 1)
+  cork(9.5, -3, 0.88)
+  cork(10, -3, 0.78)
+  add(10.42, "whoosh", -13, 1.5)
+  add(11.76, "whoosh", -12, 1.35)
+
+  // 4. Notes and images
+  add(12, "rip", -7, 1.15)
+  add(12.27, "typing", -9)
+  add(13.5, "whip", -9, 1, 0.3)
+  add(14.2, "whoosh", -13, 1.4)
+
+  // 5. Into the folder: the one big moment
+  add(15.85, "whoosh", -4)
+  add(17, "punch", 2)
+  cork(17.8, -8, 1)
+  cork(17.88, -8, 1.15)
+  add(20.75, "whoosh", -2, 1.1)
+
+  // 6. Ask the AI
+  add(21, "trill", -9, 1, 0.42)
+  add(21.87, "typing", -9)
+  add(22.48, "typing", -10, 1.08, 0.5)
+  cork(23.5, -3, 1.1)
+  add(23.74, "whoosh", -7, 1.25)
+  ;[24.5, 24.75, 25].forEach((at, i) => drip(at, -2, [1, 1.122, 1.26][i]))
+
+  // 7. The name
+  add(26.95, "punch", -8, 1.2, 0.35)
+  ;[27.25, 27.5, 27.75, 28].forEach((at, i) =>
+    cork(at, -5 + i * 0.4, [1, 1.06, 1.122, 1.19][i])
+  )
+  add(28.5, "whoosh", -13, 1.5)
+  add(29, "chime", -4)
+
+  return cues.sort((a, b) => a.at - b.at)
+})()
+
 // "Digital Lemonade" by Kevin MacLeod, CC BY 4.0 (assets/sound/CREDITS.md).
 // 120 BPM. It opens up exactly 16 seconds in, so starting it at 1 s puts that
 // on the folder moment at 17 s. `level`: [second, decibels]; it dips just
@@ -130,7 +200,7 @@ const SOUND = (() => {
   const MASTER = 0.9
   const LOUD = 0.13 // each file's loudest 40 ms is brought here
   const files = {}
-  let loading
+  const pending = {}
 
   /** Where the file hits, and how much to turn it up or down. */
   function measure(buffer) {
@@ -161,22 +231,31 @@ const SOUND = (() => {
     }
   }
 
-  /** Fetches and decodes every file once. Works for live and offline audio. */
-  const load = (context) =>
-    (loading ??= Promise.all(
-      [...new Set([...CUES.map((c) => c.file), MUSIC.file])].map(
-        async (name) => {
-          const reply = await fetch(`assets/sound/${name}.mp3`)
-          if (!reply.ok) throw new Error(`${name}.mp3: ${reply.status}`)
-          files[name] = measure(
-            await context.decodeAudioData(await reply.arrayBuffer())
-          )
-        }
-      )
-    ).catch((error) => {
-      loading = undefined
-      throw error
-    }))
+  const SETS = { a: CUES_A, b: CUES_B }
+
+  /** Fetches and decodes a set's files, each only once. A file that is missing
+   *  is skipped, so the rest still plays. */
+  async function load(context, set = "a") {
+    const names = new Set([...SETS[set].map((c) => c.file), MUSIC.file])
+    await Promise.all(
+      [...names].map((name) => {
+        pending[name] ??= fetch(`assets/sound/${name}.mp3`)
+          .then((reply) => {
+            if (!reply.ok) throw new Error(`${reply.status}`)
+            return reply.arrayBuffer()
+          })
+          .then((bytes) => context.decodeAudioData(bytes))
+          .then((buffer) => {
+            files[name] = measure(buffer)
+          })
+          .catch((error) => {
+            delete pending[name]
+            console.warn(`Sound ${name}.mp3 is missing:`, error.message)
+          })
+        return pending[name]
+      })
+    )
+  }
 
   /** The music, joined at any moment. Decoders pad files differently, so the
    *  first audible sample is what counts as its start. */
@@ -201,13 +280,18 @@ const SOUND = (() => {
   }
 
   /** Queues every cue after `from`, so that `from` plays at `when`. */
-  function play(context, from, when, rate = 1, music = true) {
+  function play(
+    context,
+    from,
+    when,
+    { rate = 1, music = true, set = "a" } = {}
+  ) {
     const out = context.createGain()
     out.gain.value = MASTER
     out.connect(context.destination)
     // Slowed down, the music would change key: leave it out.
     if (music && rate === 1) playMusic(context, out, from, when)
-    for (const cue of CUES) {
+    for (const cue of SETS[set]) {
       const file = files[cue.file]
       if (!file || cue.at < from) continue
       const source = context.createBufferSource()
@@ -216,24 +300,34 @@ const SOUND = (() => {
       source.playbackRate.value = cue.pitch
       gain.gain.value = file.gain * 10 ** (cue.level / 20)
       source.connect(gain).connect(out)
-      const at = when + (cue.at - from) / rate - file.hit / cue.pitch
+      // A cut starts just before its hit; a whole file plays from the top.
+      const lead = cue.length ? Math.min(file.hit, 0.012) : file.hit
+      const skip = file.hit - lead
+      const at = when + (cue.at - from) / rate - lead / cue.pitch
       const late = Math.max(0, context.currentTime - at)
-      source.start(Math.max(0, at), late * cue.pitch)
+      const start = Math.max(0, at)
+      source.start(start, skip + late * cue.pitch)
+      if (cue.length) {
+        const end = start + cue.length / cue.pitch
+        gain.gain.setValueAtTime(gain.gain.value, end - 0.025)
+        gain.gain.linearRampToValueAtTime(0, end)
+        source.stop(end)
+      }
     }
     return () => out.disconnect()
   }
 
   /** The whole soundtrack as one buffer, for the video file. */
-  async function render(sampleRate = 48000, music = true) {
+  async function render({ sampleRate = 48000, music = true, set = "a" } = {}) {
     const context = new OfflineAudioContext(
       2,
       DURATION * sampleRate,
       sampleRate
     )
-    await load(context)
-    play(context, 0, 0, 1, music)
+    await load(context, set)
+    play(context, 0, 0, { music, set })
     return context.startRendering()
   }
 
-  return { load, play, render, files }
+  return { load, play, render, files, SETS }
 })()

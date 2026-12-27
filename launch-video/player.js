@@ -62,7 +62,8 @@
     $("seek").setAttribute("aria-valuetext", `${clock(time)}, ${shot.name}`)
     $("now-shot").textContent =
       `Scene ${shot.s + 1}, gambar ${shot.i + 1}: ${shot.name}`
-    $("now-sound").textContent = shot.scene.sound
+    $("now-sound").textContent =
+      soundSet === "a" ? shot.scene.sound : shot.scene.soundB
     $("now-next").textContent = shot.scene.next
   }
   window.seek = seek
@@ -72,6 +73,7 @@
   let audio
   let soundOn = true
   let musicOn = true
+  let soundSet = "a"
   let stopSound = () => {}
   const now = () =>
     audio?.state === "running"
@@ -80,7 +82,7 @@
   async function wake() {
     audio ??= new AudioContext({ latencyHint: "interactive" })
     // Never let a blocked or failed sound hold up the picture.
-    const ready = Promise.all([audio.resume(), SOUND.load(audio)])
+    const ready = Promise.all([audio.resume(), SOUND.load(audio, soundSet)])
     const patience = new Promise((done) => setTimeout(done, 4000))
     try {
       await Promise.race([ready, patience])
@@ -96,13 +98,11 @@
     const lead = 0.06
     startedAt += lead
     const late = audio.outputLatency || audio.baseLatency || 0
-    stopSound = SOUND.play(
-      audio,
-      time,
-      startedAt + time / rate + late,
+    stopSound = SOUND.play(audio, time, startedAt + time / rate + late, {
       rate,
-      musicOn
-    )
+      music: musicOn,
+      set: soundSet,
+    })
   }
 
   // The beat, scheduled on the same clock.
@@ -184,6 +184,20 @@
   $("slow").onclick = () => {
     rate = rate === 1 ? 0.5 : 1
     $("slow").setAttribute("aria-pressed", rate !== 1)
+    if (playing) sync()
+  }
+  const setLabel = () =>
+    ($("set").textContent =
+      soundSet === "a" ? "SFX A: Tonette" : "SFX B: Frame House")
+  setLabel()
+  // Swaps in place, so the same moment can be heard both ways.
+  $("set").onclick = async () => {
+    soundSet = soundSet === "a" ? "b" : "a"
+    setLabel()
+    current = -1
+    seek(time)
+    if (!playing) return
+    await wake()
     if (playing) sync()
   }
   $("music").onclick = () => {

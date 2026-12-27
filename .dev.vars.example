@@ -1,4 +1,5 @@
 # Local development secrets — copy to .dev.vars (gitignored).
+# Optional: without this file `bun run dev` starts in guest mode.
 # In dev the Cloudflare Vite plugin reads these via the `cloudflare:workers`
 # `env` object.
 
@@ -16,17 +17,7 @@ DATABASE_URL="postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DBNAME
 # secret) — the launch script handles that for you.
 # CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="<same as DATABASE_URL>"
 
-# Neon Auth — non-secret, also declared as `vars` in wrangler.jsonc.
-# NEON_AUTH_BASE_URL and NEON_AUTH_JWKS_URL are read from vars, not secrets.
-
-# Cookie secret for Neon Auth server-side session caching (32+ chars).
-# Generate with: openssl rand -base64 32
-NEON_AUTH_COOKIE_SECRET="dev-only-secret-replace-in-production-32chars"
-
-# Mayar billing (Markx Pro, custom QRIS checkout). Use sandbox key locally.
-# Feature flag (also in wrangler.jsonc vars). "true" enables limits + checkout UI.
-# MAYAR_BILLING_ENABLED=false
-MAYAR_API_KEY=
-MAYAR_ENV=sandbox
-# Pro price in IDR per 30-day period. Optional — defaults to 49000.
-# MAYAR_PRO_PRICE_IDR=49000
+# Neon Auth of your own project. Without these two, the app uses the hosted
+# markx sign-in from `vars` in wrangler.jsonc.
+# NEON_AUTH_BASE_URL="https://YOUR-ENDPOINT.neonauth.REGION.aws.neon.tech/neondb/auth"
+# NEON_AUTH_JWKS_URL="https://YOUR-ENDPOINT.neonauth.REGION.aws.neon.tech/neondb/auth/.well-known/jwks.json"

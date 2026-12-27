@@ -6,10 +6,6 @@ import { createEmptyState } from "@/lib/markx/seed"
 import type { MarkxState } from "@/lib/markx/types"
 import { reconcileAssetRows } from "@/lib/server/assets.server"
 import {
-  assertWorkspaceEntityLimit,
-  getEntitlementsForUser,
-} from "@/lib/server/subscription.server"
-import {
   hasWorkspaceItems,
   parseWorkspaceState,
   toConflictResult,
@@ -41,18 +37,12 @@ export async function loadWorkspaceForUser(
       .limit(1)
 
     if (rows.length === 0) return null
-    const snapshot = toWorkspaceSnapshot(rows[0])
-    const entitlements = await getEntitlementsForUser(
-      userId,
-      snapshot.state,
-      db
-    )
-    return { ...snapshot, entitlements }
+    return toWorkspaceSnapshot(rows[0])
   })
 }
 
 /**
- * Cheap poll probe: read only `version` (no JSONB state, no entitlements).
+ * Cheap poll probe: read only `version` (no JSONB state).
  * Returns null when the user has no workspace row yet.
  */
 export async function getWorkspaceVersionForUser(
@@ -65,24 +55,8 @@ export async function getWorkspaceVersionForUser(
       .where(eq(workspaces.userId, userId))
       .limit(1)
     if (rows.length === 0) return null
-    return rows[0]!.version
+    return rows[0].version
   })
-}
-
-async function enforceEntityLimitForUser(
-  userId: string,
-  state: MarkxState
-): Promise<Extract<SaveResult, { reason: "entity_limit" }> | null> {
-  const entitlements = await getEntitlementsForUser(userId, state)
-  const check = assertWorkspaceEntityLimit(entitlements, state)
-  if (check.ok) return null
-  return {
-    ok: false,
-    reason: "entity_limit",
-    entityCount: check.count,
-    limit: check.limit,
-    message: `Free plan is limited to ${check.limit} items. Upgrade to Pro or remove items.`,
-  }
 }
 
 export async function saveWorkspaceForUser(
@@ -93,8 +67,6 @@ export async function saveWorkspaceForUser(
     deletedImageIds?: string[]
   }
 ): Promise<SaveResult> {
-  const entitlements = await getEntitlementsForUser(userId)
-
   return withDb(async ({ db }) => {
     const outcome = await db.transaction(async (tx) => {
       const currentRows = await tx
@@ -116,15 +88,6 @@ export async function saveWorkspaceForUser(
         return { kind: "conflict" as const, workspace: current }
       }
       const stateToWrite = input.state
-
-      const limit = assertWorkspaceEntityLimit(entitlements, stateToWrite)
-      if (!limit.ok) {
-        return {
-          kind: "entity_limit" as const,
-          entityCount: limit.count,
-          limit: limit.limit,
-        }
-      }
 
       const rows = await tx
         .update(workspaces)
@@ -161,15 +124,6 @@ export async function saveWorkspaceForUser(
     if (outcome.kind === "not_found") {
       return { ok: false, reason: "error", message: "Workspace not found" }
     }
-    if (outcome.kind === "entity_limit") {
-      return {
-        ok: false,
-        reason: "entity_limit",
-        entityCount: outcome.entityCount,
-        limit: outcome.limit,
-        message: `Free plan is limited to ${outcome.limit} items. Upgrade to Pro or remove items.`,
-      }
-    }
     if (outcome.kind === "conflict") {
       return toConflictResult(outcome.workspace)
     }
@@ -199,9 +153,6 @@ export async function importGuestWorkspaceForUser(
   userId: string,
   state: MarkxState
 ): Promise<SaveResult> {
-  const limitError = await enforceEntityLimitForUser(userId, state)
-  if (limitError) return limitError
-
   return withDb(async ({ db }) => {
     const outcome = await db.transaction(async (tx) => {
       const insertedRows = await tx
@@ -279,9 +230,6 @@ export async function overwriteWorkspaceForUser(
   userId: string,
   input: { state: MarkxState; deletedImageIds?: string[] }
 ): Promise<SaveResult> {
-  const limitError = await enforceEntityLimitForUser(userId, input.state)
-  if (limitError) return limitError
-
   return withDb(async ({ db }) => {
     const updated = await db.transaction(async (tx) => {
       const rows = await tx

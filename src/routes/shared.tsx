@@ -16,9 +16,9 @@ export const Route = createFileRoute("/shared")({
 
 function SharedWithMeRoute() {
   const navigate = useNavigate()
-  const [boards, setBoards] = useState<
-    SharedWithMeBoard[] | null | undefined
-  >(undefined)
+  const [boards, setBoards] = useState<SharedWithMeBoard[] | null | undefined>(
+    undefined
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -46,7 +46,11 @@ function SharedWithMeRoute() {
     <main className="container mx-auto p-4 pt-10">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-lg font-medium">Shared with me</h1>
-        <Button variant="outline" size="sm" onClick={() => void navigate({ to: "/" })}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void navigate({ to: "/" })}
+        >
           Back to my canvas
         </Button>
       </div>
@@ -67,7 +71,7 @@ function SharedWithMeRoute() {
                   "--stagger-index": Math.min(index, 4),
                 } as CSSProperties
               }
-              className="shared-board-list-item-in flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-3"
+              className="shared-board-list-item-in border-line flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
             >
               <div className="min-w-0">
                 <p className="truncate font-medium">{b.title}</p>

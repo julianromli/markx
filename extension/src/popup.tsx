@@ -5,14 +5,11 @@ import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwis
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check"
 import { CheckCircleIcon } from "@phosphor-icons/react/dist/csr/CheckCircle"
 import { CloudWarningIcon } from "@phosphor-icons/react/dist/csr/CloudWarning"
-import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy"
-import { CrownIcon } from "@phosphor-icons/react/dist/csr/Crown"
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlass"
 import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning"
 import "@fontsource-variable/geist"
 import "./popup.css"
-import "./copy-url-motion.css"
 import { fetchFolders, fetchSession, saveBookmark } from "./lib/api"
 import type { ExtensionFolder, SaveBookmarkResult } from "./lib/api"
 import {
@@ -32,7 +29,6 @@ type View =
   | { kind: "signed-out" }
   | { kind: "picker"; folders: ExtensionFolder[] }
   | { kind: "saved"; folderName: string; folderId: string }
-  | { kind: "board-full"; count: number; limit: number }
   | {
       kind: "error"
       variant: "network" | "session" | "generic"
@@ -43,83 +39,6 @@ type TabInfo = {
   url: string | null
   title: string
   favIconUrl: string | null
-}
-
-function CopyUrlButton({ url }: { url: string }) {
-  const [state, setState] = useState<"idle" | "copied" | "error">("idle")
-  const timer = useRef<number | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (timer.current) window.clearTimeout(timer.current)
-    }
-  }, [])
-
-  async function onClick() {
-    const already = state === "copied"
-    try {
-      await navigator.clipboard.writeText(url)
-      if (!already) setState("copied")
-      const live = document.getElementById("copy-url-live")
-      if (live) live.textContent = "URL copied"
-    } catch {
-      setState("error")
-      const live = document.getElementById("copy-url-live")
-      if (live) live.textContent = "Couldn't copy"
-    }
-    if (timer.current) window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => {
-      setState("idle")
-      const live = document.getElementById("copy-url-live")
-      if (live) live.textContent = ""
-    }, 1500)
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        className="copy-url"
-        data-state={state}
-        onClick={() => void onClick()}
-        aria-label="Copy URL"
-      >
-        <span className="copy-url__lock" aria-hidden="true">
-          <span className="copy-url__lock-icon" />
-          Couldn't copy
-        </span>
-        <span className="copy-url__cluster">
-          <span className="copy-url__icons" aria-hidden="true">
-            <span className="copy-url__icon copy-url__icon--copy">
-              <CopyIcon size={16} weight="regular" />
-            </span>
-            <span className="copy-url__icon copy-url__icon--check">
-              <CheckCircleIcon size={16} weight="fill" />
-            </span>
-            <span className="copy-url__icon copy-url__icon--warning">
-              <WarningIcon size={16} weight="fill" />
-            </span>
-          </span>
-          <span className="copy-url__labels">
-            <span className="copy-url__label" data-label="idle">
-              Copy URL
-            </span>
-            <span className="copy-url__label" data-label="copied">
-              Copied
-            </span>
-            <span className="copy-url__label" data-label="error">
-              Couldn't copy
-            </span>
-          </span>
-        </span>
-      </button>
-      <span
-        id="copy-url-live"
-        className="copy-url-live sr-only"
-        aria-live="polite"
-      />
-    </>
-  )
 }
 
 function TabFavicon({ tab }: { tab: TabInfo }) {
@@ -336,10 +255,6 @@ function PopupApp() {
     window.close()
   }
 
-  async function openUpgrade() {
-    await chrome.tabs.create({ url: `${baseUrl}/?upgrade=1` })
-  }
-
   async function openFolder(folderId: string) {
     if (closeTimer.current) window.clearTimeout(closeTimer.current)
     await chrome.tabs.create({ url: `${baseUrl}/folder/${folderId}` })
@@ -366,14 +281,6 @@ function PopupApp() {
         kind: "saved",
         folderName: result.folder.name,
         folderId: result.folder.id,
-      })
-      return
-    }
-    if (result.reason === "board_full") {
-      setView({
-        kind: "board-full",
-        count: result.count,
-        limit: result.limit,
       })
       return
     }
@@ -526,31 +433,6 @@ function PopupApp() {
         >
           Open folder
         </button>
-      </div>
-    )
-  }
-
-  if (view.kind === "board-full") {
-    return (
-      <div className="popup popup--status">
-        <div className="status-icon">
-          <WarningIcon size={32} weight="regular" />
-        </div>
-        <h1 className="title">
-          Your board is full ({view.count}/{view.limit} items)
-        </h1>
-        <p className="lede">Free plan is limited to {view.limit} items.</p>
-        <div className="actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void openUpgrade()}
-          >
-            <CrownIcon size={16} weight="fill" />
-            Upgrade to Pro
-          </button>
-          {tab.url ? <CopyUrlButton url={tab.url} /> : null}
-        </div>
       </div>
     )
   }

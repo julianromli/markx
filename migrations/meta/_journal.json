@@ -33,12 +33,26 @@
     {
       "idx": 4,
       "version": "7",
+      "when": 1786250000000,
+      "tag": "0004_live_reference",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786251000000,
+      "tag": "0005_single_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
       "when": 1786364400000,
       "tag": "0006_shared_board_analytics",
       "breakpoints": true
     },
     {
-      "idx": 5,
+      "idx": 7,
       "version": "7",
       "when": 1798348800000,
       "tag": "0007_shared_board_slugs",

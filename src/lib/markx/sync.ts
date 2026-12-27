@@ -623,23 +623,6 @@ export class SyncEngine {
           adoptedMerged
         )
         void this.uploadRemainingAssets()
-      } else if (result.reason === "entity_limit") {
-        await this.dependencies.storage.setPendingSnapshot(
-          this.userId,
-          sentState
-        )
-        this.setStatus("error")
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent("markx:entity-limit", {
-              detail: {
-                message: result.message,
-                limit: result.limit,
-                entityCount: result.entityCount,
-              },
-            })
-          )
-        }
       } else {
         // Generic error — keep the pending snapshot and mark as error
         // so the UI shows a retry indicator instead of "saved".

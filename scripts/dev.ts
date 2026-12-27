@@ -30,19 +30,19 @@ function parseDevVars(contents: string): Record<string, string> {
   return vars
 }
 
-if (!existsSync(DEV_VARS_PATH)) {
-  console.error(
-    `Missing ${DEV_VARS_PATH}. Copy .dev.vars.example to .dev.vars and set DATABASE_URL.`
+// Nothing listens here. Wrangler needs a well-formed URL to start, and guest
+// mode keeps the board in the browser, so it never opens a connection.
+const GUEST_DATABASE_URL = "postgresql://guest:guest@127.0.0.1:1/markx"
+
+const devVars = existsSync(DEV_VARS_PATH)
+  ? parseDevVars(readFileSync(DEV_VARS_PATH, "utf8"))
+  : {}
+const databaseUrl = devVars.DATABASE_URL || GUEST_DATABASE_URL
+
+if (databaseUrl === GUEST_DATABASE_URL) {
+  console.warn(
+    "No DATABASE_URL in .dev.vars: starting in guest mode. Boards work and stay in your browser; sign-in, sync, sharing, and MCP do not. See CONTRIBUTING.md."
   )
-  process.exit(1)
-}
-
-const devVars = parseDevVars(readFileSync(DEV_VARS_PATH, "utf8"))
-const databaseUrl = devVars.DATABASE_URL
-
-if (!databaseUrl) {
-  console.error("DATABASE_URL is required in .dev.vars for local development.")
-  process.exit(1)
 }
 
 if (databaseUrl.includes("ep-lingering-dust-azywq1po")) {

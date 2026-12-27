@@ -15,7 +15,6 @@ executed.
 | 004 | Crossfade image previews into view | MEDIUM | IMPLEMENTED | `src/styles.css`, `src/components/markx/image-card.tsx` |
 | 005 | Transition the empty workspace state | MEDIUM | IMPLEMENTED | `src/styles.css`, `src/components/markx/workspace.tsx` |
 | 006 | Animate canvas items out on deletion | MEDIUM | IMPLEMENTED | `src/styles.css`, `src/components/markx/board.tsx`, `src/components/markx/workspace.tsx` |
-| 007 | Transition the payment success state | LOW | IMPLEMENTED | `src/styles.css`, `src/components/markx/account-menu.tsx` |
 | 008 | Stagger shared-board list entrances | LOW | IMPLEMENTED | `src/styles.css`, `src/routes/shared.tsx` |
 
 ## Recommended execution order
@@ -32,8 +31,7 @@ executed.
    handling and needs a focused state-transition test.
 6. **006** (canvas item deletion exit) — do after 005; it changes deletion
    retention and needs drag, keyboard, and undo checks.
-7. **007** (payment success) — independent; do after functional payment checks.
-8. **008** (shared-board list stagger) — independent and lowest priority.
+7. **008** (shared-board list stagger) — independent and lowest priority.
 
 ## Dependencies
 

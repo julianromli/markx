@@ -68,11 +68,9 @@ export type Asset = typeof assets.$inferSelect
 export type NewAsset = typeof assets.$inferInsert
 
 /**
- * Billing state for a Neon Auth user (one row per user).
- *
- * `plan` is derived from Mayar membership status and webhook events.
- * `email` is denormalized for webhook matching when only the Mayar
- * customer email is available.
+ * Records of the retired Pro plan. The app no longer reads or writes these two
+ * tables. They stay in the schema so `db:generate` does not create a migration
+ * that drops past payment records.
  */
 export const userSubscriptions = pgTable("user_subscriptions", {
   userId: text("user_id").primaryKey().notNull(),
@@ -81,9 +79,7 @@ export const userSubscriptions = pgTable("user_subscriptions", {
   status: text("status").notNull().default("inactive"),
   mayarMemberId: text("mayar_member_id"),
   mayarCustomerId: text("mayar_customer_id"),
-  /** Current-term membership invoice transaction; paid proof is re-fetched via API. */
   mayarTransactionId: text("mayar_transaction_id"),
-  /** Last time Mayar was re-checked; throttles verify-on-read calls. */
   mayarCheckedAt: timestamp("mayar_checked_at", { withTimezone: true }),
   currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -94,9 +90,7 @@ export const userSubscriptions = pgTable("user_subscriptions", {
     .default(sql`now()`),
 })
 
-/**
- * Idempotent webhook processing — one row per Mayar transaction ID.
- */
+/** Retired, see {@link userSubscriptions}. */
 export const mayarProcessedTransactions = pgTable(
   "mayar_processed_transactions",
   {
@@ -107,10 +101,6 @@ export const mayarProcessedTransactions = pgTable(
       .default(sql`now()`),
   }
 )
-
-export type UserSubscription = typeof userSubscriptions.$inferSelect
-export type MayarProcessedTransaction =
-  typeof mayarProcessedTransactions.$inferSelect
 
 /**
  * A board shared by an owner with other users or via a public link.

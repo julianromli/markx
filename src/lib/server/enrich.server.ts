@@ -121,9 +121,7 @@ export function clearEnrichCache(): void {
 }
 
 function pickImageUrl(
-  images:
-    | Array<{ url?: string; secureUrl?: string } | undefined>
-    | undefined
+  images: Array<{ url?: string; secureUrl?: string } | undefined> | undefined
 ): string | undefined {
   if (!images?.length) return undefined
   for (const image of images) {
@@ -150,7 +148,8 @@ async function enrichFromOgs(url: string): Promise<LinkMetadata | null> {
     const { response } = fetched
     finalUrl = fetched.finalUrl
     if (!response.ok) return null
-    const contentType = response.headers.get("content-type")?.toLowerCase() ?? ""
+    const contentType =
+      response.headers.get("content-type")?.toLowerCase() ?? ""
     if (
       contentType &&
       !contentType.includes("text/html") &&
@@ -238,7 +237,7 @@ function mergeMetadata(
   const b = secondary
   // Prefer whichever source actually found a preview image; fill gaps from
   // the other. Title/description prefer the primary (OGS) when present.
-  const withImage = a?.imageUrl ? a : b?.imageUrl ? b : a ?? b
+  const withImage = a?.imageUrl ? a : b?.imageUrl ? b : (a ?? b)
   return {
     title: a?.title || b?.title || fallback.title,
     description: a?.description || b?.description,
@@ -286,8 +285,7 @@ async function resolveYoutubeThumbnailUrl(videoId: string): Promise<string> {
     })
     // Missing maxres is usually 404; some edges return a tiny placeholder.
     const length = Number(response.headers.get("content-length") || 0)
-    const usable =
-      response.ok && (length === 0 || length > 5_000)
+    const usable = response.ok && (length === 0 || length > 5_000)
     void response.body?.cancel()
     if (usable) return maxres
   } catch {
@@ -314,8 +312,7 @@ async function enrichYoutube(
   videoId: string
 ): Promise<LinkMetadata> {
   const watchUrl = youtubeWatchUrl(videoId)
-  const cached =
-    readEnrichCache(url) ?? readEnrichCache(watchUrl)
+  const cached = readEnrichCache(url) ?? readEnrichCache(watchUrl)
   if (cached) return cached
 
   const [title, imageUrl] = await Promise.all([

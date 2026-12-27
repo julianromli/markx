@@ -3,7 +3,6 @@ import { and, eq } from "drizzle-orm"
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
 import { sharedBoardMembers, sharedBoards, workspaces } from "@/lib/db/schema"
-import { countMarkxEntities } from "@/lib/markx/entity-count"
 import { createEmptyState } from "@/lib/markx/seed"
 import type { MarkxState } from "@/lib/markx/types"
 import { reconcileAssetRows } from "@/lib/server/assets.server"
@@ -12,11 +11,6 @@ import {
   applySliceToOwner,
   extractSlice,
 } from "@/lib/server/shared-board.server"
-import {
-  assertWorkspaceEntityLimit,
-  getEntitlementsForUser,
-} from "@/lib/server/subscription.server"
-import type { UserEntitlements } from "@/lib/server/subscription.server"
 import { parseWorkspaceState } from "@/lib/server/workspace-helpers"
 
 /** The caller's own workspace, or a board someone shared with them. */
@@ -91,23 +85,6 @@ export async function loadBoard(target: BoardTarget): Promise<{
   })
 }
 
-function assertRoomToGrow(
-  entitlements: UserEntitlements,
-  before: MarkxState,
-  after: MarkxState,
-  ownWorkspace: boolean
-): void {
-  // Someone over the cap (an expired Pro plan) can still edit and clean up.
-  if (countMarkxEntities(after) <= countMarkxEntities(before)) return
-  const limit = assertWorkspaceEntityLimit(entitlements, after)
-  if (limit.ok) return
-  throw new ToolError(
-    ownWorkspace
-      ? `Nothing was saved: the free plan is limited to ${limit.limit} items and this would make ${limit.count}. Remove items or upgrade to Pro (see get_account).`
-      : "Nothing was saved: this would exceed the board owner's plan limit. Remove enough items from the board, or ask the owner to make room or upgrade."
-  )
-}
-
 async function lockWorkspace(tx: Transaction, userId: string) {
   const row = (
     await tx
@@ -149,12 +126,6 @@ export async function mutateBoard<T>(
         })
         .onConflictDoNothing()
     }
-    // Outside the transaction: this may call the payment provider.
-    const entitlements = await getEntitlementsForUser(
-      ownerUserId,
-      undefined,
-      db
-    )
 
     return db.transaction(async (tx) => {
       // Same lock order as saveSharedBoardForUser: board, then workspace.
@@ -171,12 +142,6 @@ export async function mutateBoard<T>(
       const after = board
         ? applySliceToOwner(before, board.folderId, state)
         : state
-      assertRoomToGrow(
-        entitlements,
-        before,
-        after,
-        ownerUserId === target.userId
-      )
 
       await tx
         .update(workspaces)

@@ -32,10 +32,7 @@ function makeBookmark(overrides: Partial<Bookmark> = {}): Bookmark {
   }
 }
 
-function renderCard(
-  bookmark: Bookmark,
-  props: { interacting?: boolean } = {}
-) {
+function renderCard(bookmark: Bookmark, props: { interacting?: boolean } = {}) {
   return render(
     <TooltipProvider delay={500}>
       <BookmarkCard bookmark={bookmark} {...props} />
@@ -200,9 +197,7 @@ describe("BookmarkCard", () => {
         await vi.advanceTimersByTimeAsync(500)
       })
 
-      expect(
-        document.querySelector('[data-slot="tooltip-content"]')
-      ).toBeNull()
+      expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull()
     } finally {
       vi.useRealTimers()
     }

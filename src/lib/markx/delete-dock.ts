@@ -18,7 +18,10 @@ export function pointInElement(
 }
 
 export function vibrateDeleteFeedback(kind: "armed" | "commit"): void {
-  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.vibrate !== "function"
+  ) {
     return
   }
   try {

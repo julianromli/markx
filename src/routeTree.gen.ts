@@ -17,7 +17,6 @@ import { Route as BBoardIdRouteImport } from './routes/b.$boardId'
 import { Route as FolderFolderIdRouteImport } from './routes/folder.$folderId'
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 import { Route as STokenRouteImport } from './routes/s.$token'
-import { Route as SubscriptionSuccessRouteImport } from './routes/subscription/success'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -59,11 +58,6 @@ const STokenRoute = STokenRouteImport.update({
   path: '/s/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SubscriptionSuccessRoute = SubscriptionSuccessRouteImport.update({
-  id: '/subscription/success',
-  path: '/subscription/success',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -74,7 +68,6 @@ export interface FileRoutesByFullPath {
   '/folder/$folderId': typeof FolderFolderIdRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
   '/s/$token': typeof STokenRoute
-  '/subscription/success': typeof SubscriptionSuccessRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -85,7 +78,6 @@ export interface FileRoutesByTo {
   '/folder/$folderId': typeof FolderFolderIdRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
   '/s/$token': typeof STokenRoute
-  '/subscription/success': typeof SubscriptionSuccessRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -97,7 +89,6 @@ export interface FileRoutesById {
   '/folder/$folderId': typeof FolderFolderIdRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
   '/s/$token': typeof STokenRoute
-  '/subscription/success': typeof SubscriptionSuccessRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -110,7 +101,6 @@ export interface FileRouteTypes {
     | '/folder/$folderId'
     | '/oauth/authorize'
     | '/s/$token'
-    | '/subscription/success'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -121,7 +111,6 @@ export interface FileRouteTypes {
     | '/folder/$folderId'
     | '/oauth/authorize'
     | '/s/$token'
-    | '/subscription/success'
   id:
     | '__root__'
     | '/'
@@ -132,7 +121,6 @@ export interface FileRouteTypes {
     | '/folder/$folderId'
     | '/oauth/authorize'
     | '/s/$token'
-    | '/subscription/success'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -144,7 +132,6 @@ export interface RootRouteChildren {
   FolderFolderIdRoute: typeof FolderFolderIdRoute
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
   STokenRoute: typeof STokenRoute
-  SubscriptionSuccessRoute: typeof SubscriptionSuccessRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -205,13 +192,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof STokenRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/subscription/success': {
-      id: '/subscription/success'
-      path: '/subscription/success'
-      fullPath: '/subscription/success'
-      preLoaderRoute: typeof SubscriptionSuccessRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -224,7 +204,6 @@ const rootRouteChildren: RootRouteChildren = {
   FolderFolderIdRoute: FolderFolderIdRoute,
   OauthAuthorizeRoute: OauthAuthorizeRoute,
   STokenRoute: STokenRoute,
-  SubscriptionSuccessRoute: SubscriptionSuccessRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

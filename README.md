@@ -1,102 +1,77 @@
-# markx
+<div align="center">
+  <img src="public/brand/markx-logo-flat.svg" width="88" height="88" alt="" />
+  <h1>markx</h1>
+  <p>A spatial bookmark board. Drop links, notes, images, and folders onto an<br />infinite canvas and arrange them your way.</p>
+  <p>
+    <a href="https://markx.app"><strong>Open markx.app</strong></a> ·
+    <a href="CONTRIBUTING.md">Contribute</a> ·
+    <a href="https://github.com/julianromli/markx/issues">Report a bug</a>
+  </p>
+  <p>
+    <a href="https://github.com/julianromli/markx/actions/workflows/ci.yml"><img src="https://github.com/julianromli/markx/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
+  </p>
+</div>
 
-A spatial bookmark board — drop links, notes, images, and folders onto an infinite canvas and arrange them your way. Everything is stored locally in your browser (IndexedDB), so your board is private and works offline.
+![A markx folder with four link previews and two sticky notes on a dotted canvas](docs/images/board.webp)
 
-## Stack
+markx is free for everyone and open source. There is no paid plan and no item
+limit.
 
-- [TanStack Start](https://tanstack.com/start) + React 19 + TypeScript
-- [shadcn/ui](https://ui.shadcn.com/) (base-luma) + Tailwind CSS v4
-- [Tiptap](https://tiptap.dev/) for notes
-- IndexedDB for local persistence
+## What it does
 
-## Getting started
+<img src="docs/images/mobile.webp" width="160" align="right" alt="The same kind of board on a phone" />
+
+- **Works without an account.** Your board stays in your browser and works
+  offline.
+- **Syncs when you sign in.** Use the same board on every device.
+- **Shares folders.** Send a link that lets people view, or edit with you.
+- **Saves from any tab** with the [Chrome extension](extension/README.md).
+- **Connects to AI apps** through a remote MCP server.
+
+<br clear="both" />
+
+## Run it locally
+
+You need [Bun](https://bun.sh). No accounts or keys are required.
 
 ```bash
 bun install
 bun run dev      # http://localhost:3000
 ```
 
-Other scripts:
+This starts guest mode. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add
+sign-in, sync, and sharing.
 
-```bash
-bun run build    # production build
-bun run preview  # preview the build
-bun run typecheck
-bun run test
-npx playwright install chromium webkit  # once, browser binaries
-bun run test:e2e # Playwright phone, tablet, and desktop flows; starts
-                 # `bun run dev` itself (needs .dev.vars) unless MARKX_URL is set
-node scripts/bench/canvas.mjs --url http://localhost:4173 --sizes 100,1000
-                 # canvas frame cost against a running `bun run preview`
-```
+## Connect an AI app
 
-## MCP server
-
-`https://mcp.markx.app` is a remote [MCP](https://modelcontextprotocol.io)
-server (Streamable HTTP, stateless) that lets AI apps manage a signed-in user's workspace:
-folders, bookmarks, notes, images, layout, search, sharing, shared boards, and
-Pro billing. Users add the URL to their app and sign in with their markx
-account; `/connect` has per-app setup steps and lists connected apps with a
-Disconnect button.
+Add `https://mcp.markx.app` to any app that supports remote
+[MCP](https://modelcontextprotocol.io) servers, then sign in with your markx
+account. It can read and organize your folders, links, notes, and images, and
+you choose whether it may make changes. Setup steps for each app are at
+[markx.app/connect](https://markx.app/connect).
 
 ```bash
 claude mcp add --transport http markx https://mcp.markx.app
 ```
 
-Locally (and on `workers.dev`) it shares the app's origin at `/mcp`, for
-example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
+## Built with
 
-| Where | What |
+| | |
 | --- | --- |
-| `src/lib/server/mcp/tools.server.ts` | Tool definitions |
-| `src/lib/server/mcp/board-ops.ts` | Pure board edits, and what the model sees |
-| `src/lib/server/mcp/board-store.server.ts` | One locked transaction per change |
-| `src/lib/server/mcp/oauth.server.ts` | OAuth provider and the MCP request handler |
-| `src/routes/oauth.authorize.tsx` | Consent page |
+| App | [TanStack Start](https://tanstack.com/start), React 19, TypeScript |
+| Interface | [shadcn/ui](https://ui.shadcn.com/), Tailwind CSS v4, [Tiptap](https://tiptap.dev/) |
+| Storage | IndexedDB in the browser, [Neon](https://neon.tech) Postgres and Auth |
+| Hosting | Cloudflare Workers, R2, and KV |
 
-- **Access.** Neon Auth still owns sign-in. The consent page then issues a
-  separate OAuth grant, read-only or read and write. Read-only connections do
-  not get the write tools at all.
-- **Domains.** `wrangler.jsonc` lists every custom domain of the Worker,
-  because a deploy detaches the ones it does not list. The consent page stays on
-  `markx.app`, where the session cookie is.
-- **Storage.** Grants and tokens live in the `OAUTH_KV` namespace. Tokens only
-  work on the host that issued them.
-- **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
-  `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
-- **Errors.** Throw `ToolError` for messages the model should read. Anything
-  else is logged and replaced with a generic message.
+[docs/architecture.md](docs/architecture.md) covers the MCP server and how the
+hosted app is run.
 
-## Branch previews
+## Contributing
 
-Workers Builds deploys `main` to production and uploads every other branch as a
-preview. `vite.config.ts` selects `env.preview` from `wrangler.jsonc` for those
-builds, so a preview never touches production data:
+Everyone is welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), pick an
+[issue](https://github.com/julianromli/markx/issues), or open one with your idea.
 
-| | Production | Preview |
-| --- | --- | --- |
-| Database and sign-in | Neon branch `production` | Neon branch `preview` (starts empty) |
-| Images | R2 `markx` | R2 `markx-preview` |
-| MCP grants | KV `markx-oauth-kv` | KV `markx-preview-oauth-kv` |
-| Billing | on | off |
+## License
 
-- All previews share one database. If your branch adds a migration, run its SQL
-  on the Neon branch `preview` before testing, and on `production` before
-  merging.
-- Sign in to a preview with any email; accounts there are separate.
-- Never give a variable in `env.preview` the name of a Worker secret. A deploy
-  takes its secrets from the latest uploaded version, which may be a preview, so
-  that would delete the secret from production.
-- Bindings are not inherited: add a new one to both places in `wrangler.jsonc`.
-
-## Adding shadcn components
-
-```bash
-npx shadcn@latest add button
-```
-
-Components live in `src/components/ui` and are imported as:
-
-```tsx
-import { Button } from "@/components/ui/button";
-```
+[MIT](LICENSE)

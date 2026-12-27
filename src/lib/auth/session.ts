@@ -1,3 +1,4 @@
+import { startActivePoll } from "@/lib/active-poll"
 import { getAuthClient } from "@/lib/auth/client"
 import type { AuthUser } from "@/lib/auth/types"
 import { NEON_IDLE_POLL_MS } from "@/lib/neon-compute"
@@ -42,20 +43,9 @@ let snapshot = serverSnapshot
 let inFlight: Promise<AuthSessionSnapshot> | null = null
 let activeRequestId: symbol | null = null
 let generation = 0
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let stopPoll: (() => void) | null = null
 let browserListenersBound = false
 const listeners = new Set<() => void>()
-
-function isDocumentHidden(): boolean {
-  return (
-    typeof document !== "undefined" && document.visibilityState === "hidden"
-  )
-}
-
-function refreshIfVisible(): void {
-  if (isDocumentHidden()) return
-  void refreshAuthSession()
-}
 
 function refreshSessionForForeground(): void {
   const age =
@@ -256,17 +246,20 @@ export function subscribeAuthSession(listener: () => void): () => void {
   listeners.add(listener)
   if (listeners.size === 1) {
     void getAuthSession()
-    pollTimer = setInterval(refreshIfVisible, SESSION_POLL_MS)
+    if (typeof window !== "undefined") {
+      stopPoll = startActivePoll(
+        () => void refreshAuthSession(),
+        SESSION_POLL_MS
+      )
+    }
     bindBrowserSessionListeners()
   }
 
   return () => {
     listeners.delete(listener)
     if (listeners.size === 0) {
-      if (pollTimer) {
-        clearInterval(pollTimer)
-        pollTimer = null
-      }
+      stopPoll?.()
+      stopPoll = null
       unbindBrowserSessionListeners()
     }
   }

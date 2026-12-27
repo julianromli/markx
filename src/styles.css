@@ -286,20 +286,6 @@
       scale 150ms var(--ease-out-strong);
   }
 
-  .payment-success-in {
-    opacity: 1;
-    scale: 1;
-    transition:
-      opacity 200ms var(--ease-out-strong),
-      scale 200ms var(--ease-out-strong);
-  }
-  @starting-style {
-    .payment-success-in {
-      opacity: 0;
-      scale: 0.97;
-    }
-  }
-
   /* Share page "Make your own" pill: fade + 6px slide down once, after the
    * board has painted. Reduced motion keeps the fade only. */
   .share-cta-in {

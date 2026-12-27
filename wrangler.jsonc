@@ -25,9 +25,7 @@
   },
   "vars": {
     "NEON_AUTH_BASE_URL": "https://ep-lingering-dust-azywq1po.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth",
-    "NEON_AUTH_JWKS_URL": "https://ep-lingering-dust-azywq1po.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json",
-    // Pro limits + Mayar checkout UI. Set "true" to enable (dashboard vars or deploy).
-    "MAYAR_BILLING_ENABLED": "true"
+    "NEON_AUTH_JWKS_URL": "https://ep-lingering-dust-azywq1po.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json"
   },
   "r2_buckets": [
     {
@@ -62,9 +60,7 @@
       "triggers": { "crons": [] },
       "vars": {
         "NEON_AUTH_BASE_URL": "https://ep-round-cell-azvxi7mw.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth",
-        "NEON_AUTH_JWKS_URL": "https://ep-round-cell-azvxi7mw.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json",
-        // A payment in a preview could never reach the production account.
-        "MAYAR_BILLING_ENABLED": "false"
+        "NEON_AUTH_JWKS_URL": "https://ep-round-cell-azvxi7mw.neonauth.c-3.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json"
         // Never reuse a secret's name here. Previews are versions of the
         // production Worker, and a deploy takes its secrets from the latest
         // version, so overriding one deletes it from production.

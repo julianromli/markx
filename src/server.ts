@@ -1,9 +1,10 @@
 /// <reference types="@cloudflare/vite-plugin" />
 import handler from "@tanstack/react-start/server-entry"
-import { cleanupExpiredAssets } from "@/lib/server/assets.server"
+import { cleanupExpiredAssetsIfDue } from "@/lib/server/assets.server"
 import {
   buildAuthProxyHeaders,
   buildAuthTargetUrl,
+  isAnonymousSessionCheck,
   isAuthProxyPath,
   isEmailOtpSendPath,
   rewriteAuthCookie,
@@ -27,8 +28,24 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url)
   if (!isAuthProxyPath(url.pathname)) return null
 
+  // Neon Auth reads its config from the database on every request, so a guest
+  // visit would wake the compute only to learn that there is no session.
+  if (isAnonymousSessionCheck(request)) {
+    return Response.json(null, { headers: { "Cache-Control": "no-store" } })
+  }
+
   // Throttle OTP email sends before they hit Neon Auth / SMTP.
   if (request.method === "POST" && isEmailOtpSendPath(url.pathname)) {
+    if (import.meta.env.VITE_GUEST_MODE === "true") {
+      return Response.json(
+        {
+          code: "GUEST_MODE",
+          message:
+            "Sign-in needs a database. CONTRIBUTING.md explains how to add one.",
+        },
+        { status: 503 }
+      )
+    }
     const limited = checkOtpSendRateLimit(request)
     if (limited) return limited
   }
@@ -118,6 +135,6 @@ export default {
     _env: Env,
     ctx: ExecutionContext
   ): Promise<void> {
-    ctx.waitUntil(cleanupExpiredAssets())
+    ctx.waitUntil(cleanupExpiredAssetsIfDue(new Date()))
   },
 }

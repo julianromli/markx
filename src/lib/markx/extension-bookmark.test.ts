@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 
-import { FREE_TIER_ENTITY_LIMIT } from "@/lib/markx/entity-count"
 import {
   BOOKMARK_SIZE,
   SLOT_OVERLAP_LIMIT,
@@ -10,11 +9,9 @@ import {
   FOLDER_BOARD_ORIGIN,
   FOLDER_STACK_GAP,
   addBookmarkToFolderState,
-  boardFullResult,
   findSlotFromTopLeft,
   listFoldersLastUsedFirst,
   prioritizeLastUsedFolder,
-  wouldExceedFreeLimit,
 } from "@/lib/markx/extension-bookmark"
 import { createEmptyState } from "@/lib/markx/seed"
 import type { Bookmark, Folder, MarkxState } from "@/lib/markx/types"
@@ -235,23 +232,5 @@ describe("addBookmarkToFolderState", () => {
       url: "javascript:alert(1)",
     })
     expect(result).toEqual({ ok: false, reason: "invalid_url" })
-  })
-})
-
-describe("wouldExceedFreeLimit", () => {
-  it("is false below the cap and true once the cap is full", () => {
-    const state = createEmptyState()
-    expect(wouldExceedFreeLimit(state)).toBe(false)
-    for (let i = 0; i < FREE_TIER_ENTITY_LIMIT; i += 1) {
-      state.folders.push(folder(`f${i}`, `F${i}`, i + 1))
-    }
-    expect(state.folders).toHaveLength(FREE_TIER_ENTITY_LIMIT)
-    expect(wouldExceedFreeLimit(state)).toBe(true)
-    expect(boardFullResult(state)).toEqual({
-      ok: false,
-      reason: "board_full",
-      count: FREE_TIER_ENTITY_LIMIT,
-      limit: FREE_TIER_ENTITY_LIMIT,
-    })
   })
 })

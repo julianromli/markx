@@ -159,19 +159,6 @@ export class SharedBoardSyncEngine {
         }
         this.cloudVersion = result.cloudVersion
         this.setStatus("conflict")
-      } else if (result.reason === "entity_limit") {
-        this.setStatus("error")
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent("markx:entity-limit", {
-              detail: {
-                message: result.message,
-                limit: result.limit,
-                entityCount: result.entityCount,
-              },
-            })
-          )
-        }
       } else {
         this.setStatus("error")
       }
@@ -199,8 +186,7 @@ export class SharedBoardSyncEngine {
       return result
     }
 
-    const localBase = this.currentState ?? state
-    const merged = mergeWorkspaceStates(localBase, result.cloudState)
+    const merged = mergeWorkspaceStates(this.currentState, result.cloudState)
     this.currentState = merged
     this.cloudVersion = result.cloudVersion
 

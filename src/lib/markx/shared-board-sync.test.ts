@@ -53,12 +53,9 @@ describe("SharedBoardSyncEngine", () => {
       updatedAt: new Date().toISOString(),
       state: input.state,
     }))
-    const engine = new SharedBoardSyncEngine(
-      "board-1",
-      createEmptyState(),
-      3,
-      { save }
-    )
+    const engine = new SharedBoardSyncEngine("board-1", createEmptyState(), 3, {
+      save,
+    })
     const next = stateWithNote("n1")
     engine.onStateChange(next)
     expect(save).not.toHaveBeenCalled()
@@ -73,10 +70,7 @@ describe("SharedBoardSyncEngine", () => {
     const local = stateWithNote("local-note")
     const merged: MarkxState = {
       ...createEmptyState(),
-      notes: [
-        ...stateWithNote("cloud-note").notes,
-        ...local.notes,
-      ],
+      notes: [...stateWithNote("cloud-note").notes, ...local.notes],
     }
     const save = makeSave(async () => ({
       ok: true,
@@ -143,12 +137,9 @@ describe("SharedBoardSyncEngine", () => {
       cloudState,
       cloudUpdatedAt: new Date().toISOString(),
     }))
-    const engine = new SharedBoardSyncEngine(
-      "board-1",
-      createEmptyState(),
-      1,
-      { save }
-    )
+    const engine = new SharedBoardSyncEngine("board-1", createEmptyState(), 1, {
+      save,
+    })
     engine.onStateChange(createEmptyState())
     vi.advanceTimersByTime(DEBOUNCE)
     await vi.waitFor(() => expect(engine.getStatus()).toBe("conflict"))
@@ -160,33 +151,6 @@ describe("SharedBoardSyncEngine", () => {
     expect(engine.getConflict()).toBeUndefined()
   })
 
-  it("emits an entity-limit event and stops saving", async () => {
-    const handler = vi.fn()
-    window.addEventListener("markx:entity-limit", handler)
-    const save = makeSave(async () => ({
-      ok: false,
-      reason: "entity_limit",
-      entityCount: 101,
-      limit: 100,
-      message: "limit",
-    }))
-    const engine = new SharedBoardSyncEngine(
-      "board-1",
-      createEmptyState(),
-      1,
-      { save }
-    )
-    engine.onStateChange(createEmptyState())
-    vi.advanceTimersByTime(DEBOUNCE)
-    await vi.waitFor(() => expect(engine.getStatus()).toBe("error"))
-    expect(handler).toHaveBeenCalledTimes(1)
-    expect((handler.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
-      limit: 100,
-      entityCount: 101,
-    })
-    window.removeEventListener("markx:entity-limit", handler)
-  })
-
   it("does not save while offline", async () => {
     const save = makeSave(async (input) => ({
       ok: true,
@@ -194,12 +158,9 @@ describe("SharedBoardSyncEngine", () => {
       updatedAt: new Date().toISOString(),
       state: input.state,
     }))
-    const engine = new SharedBoardSyncEngine(
-      "board-1",
-      createEmptyState(),
-      1,
-      { save }
-    )
+    const engine = new SharedBoardSyncEngine("board-1", createEmptyState(), 1, {
+      save,
+    })
     window.dispatchEvent(new Event("offline"))
     expect(engine.getStatus()).toBe("offline")
     engine.onStateChange(createEmptyState())

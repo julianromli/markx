@@ -85,11 +85,13 @@ describe("shared auth session", () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect(authMocks.getSession).toHaveBeenCalledTimes(1)
 
+    window.dispatchEvent(new Event("pointermove"))
     await vi.advanceTimersByTimeAsync(SESSION_POLL_MS)
     expect(authMocks.getSession).toHaveBeenCalledTimes(2)
 
     unsubscribeFirst()
     unsubscribeSecond()
+    window.dispatchEvent(new Event("pointermove"))
     await vi.advanceTimersByTimeAsync(SESSION_POLL_MS)
     expect(authMocks.getSession).toHaveBeenCalledTimes(2)
   })

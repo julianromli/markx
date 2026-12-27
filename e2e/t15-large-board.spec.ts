@@ -139,15 +139,13 @@ test("a wheel during the Fit animation takes over @desktop", async ({
         ]
         item.find((el) => el.textContent === "Fit")!.click()
         setTimeout(() => {
-          document
-            .querySelector('[aria-label="Board"]')!
-            .dispatchEvent(
-              new WheelEvent("wheel", {
-                deltaX: 1,
-                bubbles: true,
-                cancelable: true,
-              })
-            )
+          document.querySelector('[aria-label="Board"]')!.dispatchEvent(
+            new WheelEvent("wheel", {
+              deltaX: 1,
+              bubbles: true,
+              cancelable: true,
+            })
+          )
           resolve()
         }, 80)
       })

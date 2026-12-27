@@ -94,10 +94,9 @@ function PrivacyPage() {
             of public boards using a random identifier.
           </li>
           <li>
-            <Term>Pro payments.</Term> We send your name or the first part of
-            your email address, your email address, and the phone number you
-            enter to our payment provider, Mayar. We store your plan, its end
-            date, and payment references.
+            <Term>Past payments.</Term> markx is free and no longer takes
+            payments. If you bought the former Pro plan, we still hold your plan
+            history and payment references.
           </li>
           <li>
             <Term>Connected AI apps.</Term> If you connect an app through the
@@ -125,9 +124,6 @@ function PrivacyPage() {
           </li>
           <li>
             <Term>Neon</Term> for the database, sign-in, and sign-in codes.
-          </li>
-          <li>
-            <Term>Mayar</Term> for Pro payments.
           </li>
           <li>
             <Term>Microlink</Term> receives the address of a saved link when we
@@ -188,7 +184,9 @@ function PrivacyPage() {
             Data stored in your browser stays there until you clear the site
             data for markx.app.
           </li>
-          <li>We may keep payment records for as long as the law requires.</li>
+          <li>
+            We may keep past payment records for as long as the law requires.
+          </li>
         </List>
         <p>
           To get a copy of your data, or to have your account and its data

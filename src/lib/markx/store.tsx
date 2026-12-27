@@ -334,11 +334,12 @@ export function createMarkxStore(
     const run = () => {
       saveTimer = null
       pendingSave = null
-      void dependencies.storage
-        .save(state)
-        .then(() =>
-          dependencies.channel?.post({ type: "guest-saved", from: instanceId() })
-        )
+      void dependencies.storage.save(state).then(() =>
+        dependencies.channel?.post({
+          type: "guest-saved",
+          from: instanceId(),
+        })
+      )
     }
     pendingSave = run
     saveTimer = setTimeout(run, STORE_PERSIST_DEBOUNCE_MS)

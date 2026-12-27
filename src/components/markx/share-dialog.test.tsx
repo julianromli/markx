@@ -1,0 +1,99 @@
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { ShareDialog } from "./share-dialog"
+import type {
+  SharedBoardAccessView,
+  UpdateShareSlugResult,
+} from "@/lib/markx/shared-board"
+
+const server = vi.hoisted(() => ({
+  getSharedBoardAccess: vi.fn(),
+  updateSharedBoardLinkSlug: vi.fn(),
+}))
+
+vi.mock("@/lib/server/shared-board", () => ({
+  ...server,
+  createSharedBoard: vi.fn(),
+  deleteSharedBoard: vi.fn(),
+  regenerateSharedBoardLink: vi.fn(),
+  removeSharedBoardMember: vi.fn(),
+  updateSharedBoardLinkToggles: vi.fn(),
+}))
+
+function accessView(token: string): SharedBoardAccessView {
+  return {
+    boardId: "b1",
+    title: "UI Resources",
+    link: {
+      id: "l1",
+      token,
+      allowRead: true,
+      allowEdit: false,
+      createdAt: "2026-12-27T00:00:00.000Z",
+    },
+    members: [],
+    viewCount: 0,
+    recentViewerSeeds: [],
+  }
+}
+
+function dialog(open: boolean) {
+  return (
+    <ShareDialog
+      open={open}
+      onOpenChange={() => {}}
+      folder={{ id: "f1", name: "UI Resources", x: 0, y: 0, z: 1 }}
+      initialBoardId="b1"
+      onShared={() => {}}
+      onUnshared={() => {}}
+    />
+  )
+}
+
+const linkValue = async () =>
+  (await screen.findByLabelText<HTMLInputElement>("Share link")).value
+
+describe("ShareDialog custom link", () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it("suggests the folder name, then shows the saved link", async () => {
+    server.getSharedBoardAccess.mockResolvedValue(accessView("kYrB2ZWm"))
+    server.updateSharedBoardLinkSlug.mockResolvedValue({
+      ok: true,
+      token: "ui-resources",
+    })
+    render(dialog(true))
+    fireEvent.click(await screen.findByLabelText("Customize link"))
+    expect(await linkValue()).toBe("ui-resources")
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByLabelText("Customize link")
+    expect(await linkValue()).toMatch(/\/s\/ui-resources$/)
+  })
+
+  it("keeps the new name when a reopened dialog loads the old one late", async () => {
+    server.getSharedBoardAccess.mockResolvedValueOnce(accessView("kYrB2ZWm"))
+    const save = Promise.withResolvers<UpdateShareSlugResult>()
+    server.updateSharedBoardLinkSlug.mockReturnValue(save.promise)
+    const view = render(dialog(true))
+    fireEvent.click(await screen.findByLabelText("Customize link"))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    const reload = Promise.withResolvers<SharedBoardAccessView>()
+    server.getSharedBoardAccess.mockReturnValueOnce(reload.promise)
+    view.rerender(dialog(false))
+    view.rerender(dialog(true))
+    await act(async () => {
+      save.resolve({ ok: true, token: "ui-resources" })
+      await save.promise
+    })
+    await act(async () => {
+      reload.resolve(accessView("kYrB2ZWm"))
+      await reload.promise
+    })
+    await screen.findByLabelText("Customize link")
+    expect(await linkValue()).toMatch(/\/s\/ui-resources$/)
+  })
+})

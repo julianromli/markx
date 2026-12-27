@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { isValidShareSlug } from "@/lib/markx/share-slug"
 import {
   generateShareToken,
   isUniqueViolation,
@@ -12,6 +13,14 @@ describe("generateShareToken", () => {
     for (let i = 0; i < 200; i++) {
       expect(generateShareToken()).toMatch(/^[2-9a-km-zA-HJKMNP-Z]{8}$/)
     }
+  })
+
+  it("never produces a code that could be a custom name", () => {
+    let nameLike = 0
+    for (let i = 0; i < 5000; i++) {
+      if (isValidShareSlug(generateShareToken())) nameLike += 1
+    }
+    expect(nameLike).toBe(0)
   })
 
   it("does not collide across many generations", () => {

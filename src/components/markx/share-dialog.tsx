@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork"
@@ -208,6 +208,9 @@ export function ShareDialog({
   const [busyToken, setBusyToken] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [editingLink, setEditingLink] = useState(false)
+  /** Name saved since the current access load started. That load may have
+   *  read the old name (dialog closed and reopened mid-save), so this wins. */
+  const renamedToken = useRef<string | null>(null)
   /** userId of the member row currently animating out before removal. */
   const [removingId, setRemovingId] = useState<string | null>(null)
   /** Which warning is shown. Kept mounted (clipped) while collapsing so the
@@ -220,6 +223,7 @@ export function ShareDialog({
   // Load the manage-access view when the folder is already shared.
   useEffect(() => {
     setEditingLink(false)
+    renamedToken.current = null
     if (!open || !boardId) {
       setAccess(null)
       return
@@ -229,7 +233,12 @@ export function ShareDialog({
     getSharedBoardAccess({ data: { boardId } })
       .then((view) => {
         if (cancelled) return
-        setAccess(view)
+        const token = renamedToken.current
+        setAccess(
+          view?.link && token
+            ? { ...view, link: { ...view.link, token } }
+            : view
+        )
         if (view?.link) {
           setAllowRead(view.link.allowRead)
           setAllowEdit(view.link.allowEdit)
@@ -449,6 +458,7 @@ export function ShareDialog({
                   folderName={folder.name}
                   onCancel={() => setEditingLink(false)}
                   onSaved={(token) => {
+                    renamedToken.current = token
                     setAccess((prev) =>
                       prev?.link
                         ? { ...prev, link: { ...prev.link, token } }

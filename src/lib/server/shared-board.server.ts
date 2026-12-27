@@ -38,15 +38,24 @@ import {
 } from "@/lib/server/workspace-helpers"
 import type { SaveResult } from "@/lib/server/workspace-helpers"
 
+const randomShareCode = customAlphabet(
+  "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ",
+  8
+)
+
 /**
  * Random part of a share link. 8 characters from 55 (no look-alikes such as
  * 0/O or 1/l/I) is about 46 bits: short enough to read out, still far too
  * many to guess. Links created before this used 22 characters and stay valid.
+ *
+ * A code that could also be a custom name (all lowercase, about 1 in 75) is
+ * skipped, so the dialog can tell the two apart.
  */
-export const generateShareToken = customAlphabet(
-  "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ",
-  8
-)
+export function generateShareToken(): string {
+  let token = randomShareCode()
+  while (isValidShareSlug(token)) token = randomShareCode()
+  return token
+}
 
 /** True for a Postgres unique violation, including one wrapped by drizzle. */
 export function isUniqueViolation(error: unknown): boolean {

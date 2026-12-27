@@ -23,6 +23,8 @@ import type { Bookmark } from "@/lib/markx/types"
 
 const URL_TOOLTIP_DELAY_MS = 500
 const COPIED_RESET_MS = 1500
+/** Matches the board's long press: a longer touch opens the context menu. */
+const TAP_MAX_MS = 500
 
 type BookmarkCardProps = {
   bookmark: Bookmark
@@ -45,9 +47,9 @@ export const BookmarkCard = memo(function BookmarkCard({
   const [failedFavicon, setFailedFavicon] = useState<string | null>(null)
   const [urlOpen, setUrlOpen] = useState(false)
   const [copied, setCopied] = useState(false)
-  const longPressCleanupRef = useRef<(() => void) | null>(null)
   const copiedResetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const interactingRef = useRef(interacting)
+  /** The last press on the card was a finger, not a mouse. */
+  const touchedRef = useRef(false)
 
   const hasImage =
     Boolean(bookmark.imageUrl) && failedPreview !== bookmark.imageUrl
@@ -65,6 +67,12 @@ export const BookmarkCard = memo(function BookmarkCard({
     setPrevInteracting(interacting)
     if (interacting && urlOpen) setUrlOpen(false)
   }
+  // A tapped card keeps its URL up while it is selected.
+  const [prevSelected, setPrevSelected] = useState(selected)
+  if (selected !== prevSelected) {
+    setPrevSelected(selected)
+    if (!selected && urlOpen) setUrlOpen(false)
+  }
 
   function clearCopiedReset() {
     if (copiedResetRef.current == null) return
@@ -72,22 +80,8 @@ export const BookmarkCard = memo(function BookmarkCard({
     copiedResetRef.current = null
   }
 
-  function clearLongPress() {
-    longPressCleanupRef.current?.()
-    longPressCleanupRef.current = null
-  }
-
-  useEffect(() => {
-    interactingRef.current = interacting
-    if (!interacting) return
-    longPressCleanupRef.current?.()
-    longPressCleanupRef.current = null
-  }, [interacting])
-
   useEffect(() => {
     return () => {
-      longPressCleanupRef.current?.()
-      longPressCleanupRef.current = null
       if (copiedResetRef.current != null) {
         clearTimeout(copiedResetRef.current)
         copiedResetRef.current = null
@@ -95,47 +89,38 @@ export const BookmarkCard = memo(function BookmarkCard({
     }
   }, [])
 
-  function armTouchLongPress(e: ReactPointerEvent) {
-    if (e.pointerType !== "touch" || interactingRef.current) return
+  /** Touch has no hover, so a tap shows the URL. A hold opens the menu. */
+  function openUrlOnTap(e: ReactPointerEvent) {
+    touchedRef.current = e.pointerType === "touch"
+    if (!touchedRef.current || !e.isPrimary) return
 
-    clearLongPress()
-
-    const pointerId = e.pointerId
-    const startX = e.clientX
-    const startY = e.clientY
-
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return
-      if (
-        Math.hypot(ev.clientX - startX, ev.clientY - startY) >= DRAG_THRESHOLD
-      ) {
-        clearLongPress()
-      }
-    }
-
-    const onEnd = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return
-      clearLongPress()
-    }
-
-    const timer = setTimeout(() => {
-      longPressCleanupRef.current = null
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onEnd)
-      window.removeEventListener("pointercancel", onEnd)
-      if (!interactingRef.current) setUrlOpen(true)
-    }, URL_TOOLTIP_DELAY_MS)
-
-    longPressCleanupRef.current = () => {
-      clearTimeout(timer)
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onEnd)
-      window.removeEventListener("pointercancel", onEnd)
-    }
-
-    window.addEventListener("pointermove", onMove)
-    window.addEventListener("pointerup", onEnd)
-    window.addEventListener("pointercancel", onEnd)
+    const { pointerId, clientX, clientY, timeStamp } = e
+    const controller = new AbortController()
+    const { signal } = controller
+    // On window: the board captures the pointer, so the card never hears it.
+    window.addEventListener(
+      "pointerup",
+      (ev) => {
+        if (ev.pointerId !== pointerId) return
+        controller.abort()
+        const moved = Math.hypot(ev.clientX - clientX, ev.clientY - clientY)
+        if (moved < DRAG_THRESHOLD && ev.timeStamp - timeStamp < TAP_MAX_MS) {
+          setUrlOpen(true)
+        }
+      },
+      { signal }
+    )
+    window.addEventListener("pointercancel", () => controller.abort(), {
+      signal,
+    })
+    // A second finger makes it a pinch.
+    window.addEventListener(
+      "pointerdown",
+      (ev) => {
+        if (ev.pointerId !== pointerId) controller.abort()
+      },
+      { signal }
+    )
   }
 
   async function copyUrl(e: ReactMouseEvent) {
@@ -157,7 +142,9 @@ export const BookmarkCard = memo(function BookmarkCard({
   return (
     <Tooltip
       open={urlOpen && !interacting}
-      onOpenChange={(next) => {
+      onOpenChange={(next, { reason }) => {
+        // The click that follows a tap must not close what the tap opened.
+        if (!next && reason === "trigger-press" && touchedRef.current) return
         if (interacting) {
           setUrlOpen(false)
           clearCopiedReset()
@@ -202,7 +189,7 @@ export const BookmarkCard = memo(function BookmarkCard({
               }}
               onPointerDown={(e) => {
                 onPointerDown?.(e)
-                armTouchLongPress(e)
+                openUrlOnTap(e)
               }}
             >
               {hasImage ? (
@@ -283,7 +270,7 @@ export const BookmarkCard = memo(function BookmarkCard({
             "absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-lg",
             "text-background/80 outline-none",
             // Extend hit area without changing visible size (dense desktop ≥40px).
-            "before:absolute before:top-1/2 before:left-1/2 before:size-10 before:-translate-x-1/2 before:-translate-y-1/2",
+            "before:absolute before:top-1/2 before:left-1/2 before:size-10 before:-translate-x-1/2 before:-translate-y-1/2 pointer-coarse:before:size-11",
             "transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)]",
             "focus-visible:ring-2 focus-visible:ring-background/40",
             "active:scale-[0.96]",

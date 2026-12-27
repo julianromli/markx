@@ -162,8 +162,42 @@ describe("BoardGesture", () => {
     const g = new BoardGesture()
     g.pointerDown(input({ x: 150, y: 150, time: 0 }), ctx())
     g.pointerUp(input({ x: 150, y: 150, time: 50 }), ctx())
-    const effects = g.pointerDown(input({ x: 150, y: 150, time: 200 }), ctx())
+    const effects = g.pointerDown(
+      input({ x: 150, y: 150, time: 200, pointerType: "mouse" }),
+      ctx()
+    )
     expect(effects).toEqual([{ type: "open", id: "n1" }])
+  })
+
+  it("opens a double tap when the finger lifts, not when it lands", () => {
+    const secondTap = (
+      act: (g: BoardGesture) => GestureEffect[]
+    ): GestureEffect[] => {
+      const g = new BoardGesture()
+      g.pointerDown(input({ x: 150, y: 150, time: 0 }), ctx())
+      g.pointerUp(input({ x: 150, y: 150, time: 50 }), ctx())
+      const down = g.pointerDown(input({ x: 150, y: 150, time: 200 }), ctx())
+      expect(types(down)).not.toContain("open")
+      return act(g)
+    }
+    expect(
+      secondTap((g) => g.pointerUp(input({ x: 152, y: 151, time: 260 }), ctx()))
+    ).toContainEqual({ type: "open", id: "n1" })
+
+    const notTaps: Array<(g: BoardGesture) => GestureEffect[]> = [
+      // Slid away before lifting.
+      (g) => g.pointerUp(input({ x: 150, y: 190, time: 260 }), ctx()),
+      // Held, which opens the context menu instead.
+      (g) => g.pointerUp(input({ x: 150, y: 150, time: 900 }), ctx()),
+      // A second finger landed: a pinch.
+      (g) => {
+        g.pointerDown(input({ pointerId: 2, x: 300, y: 150, time: 220 }), ctx())
+        return g.pointerUp(input({ x: 150, y: 150, time: 260 }), ctx())
+      },
+    ]
+    for (const act of notTaps) {
+      expect(types(secondTap(act))).not.toContain("open")
+    }
   })
 
   it("reports a press on empty canvas", () => {
@@ -357,9 +391,10 @@ describe("BoardGesture", () => {
     const c = ctx({ readOnly: true })
     g.pointerDown(input({ x: 150, y: 150, time: 0 }), c)
     g.pointerUp(input({ x: 150, y: 150, time: 40 }), c)
-    expect(g.pointerDown(input({ x: 150, y: 150, time: 200 }), c)).toEqual([
-      { type: "open", id: "n1" },
-    ])
+    g.pointerDown(input({ x: 150, y: 150, time: 200 }), c)
+    expect(g.pointerUp(input({ x: 150, y: 150, time: 240 }), c)).toContainEqual(
+      { type: "open", id: "n1" }
+    )
   })
 
   it("on a read-only board a mouse drag on blank space pans without a marquee", () => {

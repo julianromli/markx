@@ -424,6 +424,14 @@ export function findSharedBoardImageByToken(token: string, imageId: string) {
   )
 }
 
+/** Serve an image of a board opened through its link. */
+export async function fetchSharedBoardImageByToken(
+  token: string,
+  imageId: string
+): Promise<Response> {
+  return streamPrivateAsset(await findSharedBoardImageByToken(token, imageId))
+}
+
 /** Serve an image of a shared board to its owner or an editor. */
 export async function fetchSharedBoardImageForUser(
   callerUserId: string,

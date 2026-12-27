@@ -90,6 +90,14 @@ describe("parseSharedBoardAssetPath", () => {
     })
   })
 
+  it("decodes both parts and rejects malformed escapes", () => {
+    expect(parseSharedBoardAssetPath("/s/tok/asset/a%2Fb")).toEqual({
+      token: "tok",
+      imageId: "a/b",
+    })
+    expect(parseSharedBoardAssetPath("/s/tok/asset/%E0%A4")).toBeNull()
+  })
+
   it("rejects non-asset /s/:token paths (the viewer route)", () => {
     expect(parseSharedBoardAssetPath("/s/abc123")).toBeNull()
     expect(parseSharedBoardAssetPath("/s/abc123/")).toBeNull()

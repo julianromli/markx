@@ -84,7 +84,10 @@ function useOriginalUrl(
       const img = new Image()
       img.src = objectUrl
       await img.decode().catch(() => undefined)
-      if (!cancelled()) setUrl(objectUrl)
+      if (cancelled()) return
+      // decode() can also reject for very large images that still render, so
+      // go by whether the file loaded. If not, the preview stays up.
+      setUrl(img.naturalWidth > 0 ? objectUrl : null)
     })()
     return () => controller.abort()
     // Only the asset matters: moving the card must not reload the original.
@@ -95,7 +98,7 @@ function useOriginalUrl(
 
 function ViewerContent({ image }: { image: BoardImage }) {
   const source = useContext(ImageSourceContext)
-  const previewUrl = usePreviewUrl(image)
+  const preview = usePreviewUrl(image)
   const originalUrl = useOriginalUrl(image, source)
   const [actualSize, setActualSize] = useState(false)
   const [copying, setCopying] = useState(false)
@@ -128,10 +131,11 @@ function ViewerContent({ image }: { image: BoardImage }) {
             actualSize ? "cursor-zoom-out" : "cursor-zoom-in"
           )}
         >
-          {previewUrl ? (
+          {preview.url ? (
             <img
-              src={previewUrl}
+              src={preview.url}
               alt=""
+              onError={preview.onError}
               className="absolute inset-0 size-full"
               draggable={false}
             />

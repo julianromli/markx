@@ -91,7 +91,7 @@ function BasicsSection() {
     },
     {
       icon: <ImageIcon className="size-4" weight="regular" />,
-      text: "Choose Image or paste an image onto the board. Double-click it to view, copy, or download the original.",
+      text: "Choose Image or paste an image onto the board. Double-click or double-tap it to view, copy, or download the original.",
     },
     {
       icon: <HandIcon className="size-4" weight="regular" />,

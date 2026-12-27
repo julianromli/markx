@@ -75,6 +75,8 @@ export type PendingAsset = {
   mime: string
   /** Upload after the workspace is saved, so a large file never delays it. */
   deferred?: boolean
+  /** When it was queued (ms). Absent on entries from older versions. */
+  queuedAt?: number
 }
 
 type LegacyPendingAsset = { imageId: string; mime: string; dataUrl: string }

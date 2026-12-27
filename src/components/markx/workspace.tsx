@@ -984,6 +984,9 @@ export function Workspace(props: WorkspaceProps) {
 
       {shareFolder ? (
         <ShareDialog
+          // The dialog keeps its board id in state; remount it per folder so
+          // one folder never shows (or edits) another folder's link.
+          key={shareFolder.id}
           open={shareOpen}
           onOpenChange={setShareOpen}
           folder={shareFolder}

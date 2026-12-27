@@ -458,11 +458,11 @@ export function searchItems(
   })
 }
 
-/** Accept a full `/s/<token>` link or a bare token. */
+/** Accept a full `/s/<token>` link, or just its random code or custom name. */
 export function parseShareToken(input: string): string {
   const trimmed = input.trim()
   const token = /\/s\/([^/?#]+)/.exec(trimmed)?.[1] ?? trimmed
-  if (!/^[\w-]{16,64}$/.test(token)) {
+  if (!/^[\w-]{3,64}$/.test(token)) {
     throw new ToolError(
       "That is not a markx share link. Expected something like https://markx.app/s/<token>."
     )

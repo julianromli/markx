@@ -19,6 +19,11 @@ import {
   noteFontSchema,
   noteSizeSchema,
 } from "@/lib/markx/schema"
+import {
+  SHARE_SLUG_MAX,
+  SHARE_SLUG_MIN,
+  toShareSlug,
+} from "@/lib/markx/share-slug"
 import type { LinkMetadata, MarkxState } from "@/lib/markx/types"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { bytesToBase64 } from "@/lib/data-url"
@@ -62,6 +67,7 @@ import {
   loadSharedBoardSnapshotForCaller,
   regenerateLinkForUser,
   removeMemberForUser,
+  updateLinkSlugForUser,
   updateLinkTogglesForUser,
 } from "@/lib/server/shared-board.server"
 import {
@@ -1001,6 +1007,13 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
       .boolean()
       .optional()
       .describe("Replace the link. The old one stops working."),
+    custom_link: z
+      .string()
+      .max(200)
+      .optional()
+      .describe(
+        `Custom name for the link (/s/<name>): ${SHARE_SLUG_MIN}-${SHARE_SLUG_MAX} lowercase letters, numbers, and hyphens. The old link stops working.`
+      ),
     remove_editor: z
       .string()
       .email()
@@ -1012,7 +1025,7 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
     {
       title: "Update folder sharing",
       description:
-        "Change what a folder's link allows, replace the link, or remove an editor. People who already joined as editors keep access until removed.",
+        "Change what a folder's link allows, replace or name the link, or remove an editor. People who already joined as editors keep access until removed.",
       inputSchema: sharingSchema,
       annotations: { ...DESTROY, openWorldHint: true },
     },
@@ -1022,20 +1035,36 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
         if (args.allow_view === false && args.allow_edit) {
           throw new ToolError("Editing needs viewing. Turn allow_view on.")
         }
+        if (args.custom_link != null && args.new_link) {
+          throw new ToolError("Use either custom_link or new_link, not both.")
+        }
         const board = await requireOwnedBoard(caller, args.folder_id)
         const access = await getSharedBoardAccessForUser(user.id, board)
         if (!access) throw new ToolError("That folder is no longer shared.")
 
-        if (args.remove_editor) {
-          const email = args.remove_editor.toLowerCase()
-          const member = access.members.find(
-            (entry) => entry.email.toLowerCase() === email
-          )
-          if (!member) {
-            throw new ToolError(`${args.remove_editor} is not an editor.`)
-          }
-          await removeMemberForUser(user.id, board, member.userId)
+        const email = args.remove_editor?.toLowerCase()
+        const member = access.members.find(
+          (entry) => entry.email.toLowerCase() === email
+        )
+        if (email && !member) {
+          throw new ToolError(`${args.remove_editor} is not an editor.`)
         }
+        // Before the other changes, because the name can be refused.
+        if (args.custom_link != null) {
+          const result = await updateLinkSlugForUser(
+            user.id,
+            board,
+            toShareSlug(args.custom_link)
+          )
+          if (!result.ok) {
+            throw new ToolError(
+              result.reason === "taken"
+                ? "Nothing was changed: that link name is already taken."
+                : `Nothing was changed: a link name needs ${SHARE_SLUG_MIN}-${SHARE_SLUG_MAX} lowercase letters, numbers, or hyphens.`
+            )
+          }
+        }
+        if (member) await removeMemberForUser(user.id, board, member.userId)
         if (args.allow_view != null || args.allow_edit != null) {
           // Same coupling as the share dialog: edit implies view.
           const edit =

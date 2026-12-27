@@ -217,11 +217,14 @@ describe("reading", () => {
 })
 
 describe("parseShareToken", () => {
-  const token = "AbCdEfGhIjKlMnOpQrSt_-"
-  it("accepts links and bare tokens", () => {
-    expect(parseShareToken(`https://markx.app/s/${token}?x=1`)).toBe(token)
-    expect(parseShareToken(` ${token} `)).toBe(token)
-  })
+  // Old random token, short random code, custom name.
+  it.each(["AbCdEfGhIjKlMnOpQrSt_-", "aB3dEf7H", "my-board"])(
+    "accepts %s as a link or on its own",
+    (token) => {
+      expect(parseShareToken(`https://markx.app/s/${token}?x=1`)).toBe(token)
+      expect(parseShareToken(` ${token} `)).toBe(token)
+    }
+  )
   it("rejects anything else", () => {
     expect(() => parseShareToken("https://markx.app/folder/1")).toThrow(
       ToolError

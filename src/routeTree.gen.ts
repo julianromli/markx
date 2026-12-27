@@ -16,6 +16,7 @@ import { Route as SharedRouteImport } from './routes/shared'
 import { Route as BBoardIdRouteImport } from './routes/b.$boardId'
 import { Route as FolderFolderIdRouteImport } from './routes/folder.$folderId'
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
+import { Route as RealtimeBoardRouteImport } from './routes/realtime.$board'
 import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as SubscriptionSuccessRouteImport } from './routes/subscription/success'
 
@@ -54,6 +55,11 @@ const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
   path: '/oauth/authorize',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RealtimeBoardRoute = RealtimeBoardRouteImport.update({
+  id: '/realtime/$board',
+  path: '/realtime/$board',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
   path: '/s/$token',
@@ -73,6 +79,7 @@ export interface FileRoutesByFullPath {
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/realtime/$board': typeof RealtimeBoardRoute
   '/s/$token': typeof STokenRoute
   '/subscription/success': typeof SubscriptionSuccessRoute
 }
@@ -84,6 +91,7 @@ export interface FileRoutesByTo {
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/realtime/$board': typeof RealtimeBoardRoute
   '/s/$token': typeof STokenRoute
   '/subscription/success': typeof SubscriptionSuccessRoute
 }
@@ -96,6 +104,7 @@ export interface FileRoutesById {
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/realtime/$board': typeof RealtimeBoardRoute
   '/s/$token': typeof STokenRoute
   '/subscription/success': typeof SubscriptionSuccessRoute
 }
@@ -109,6 +118,7 @@ export interface FileRouteTypes {
     | '/b/$boardId'
     | '/folder/$folderId'
     | '/oauth/authorize'
+    | '/realtime/$board'
     | '/s/$token'
     | '/subscription/success'
   fileRoutesByTo: FileRoutesByTo
@@ -120,6 +130,7 @@ export interface FileRouteTypes {
     | '/b/$boardId'
     | '/folder/$folderId'
     | '/oauth/authorize'
+    | '/realtime/$board'
     | '/s/$token'
     | '/subscription/success'
   id:
@@ -131,6 +142,7 @@ export interface FileRouteTypes {
     | '/b/$boardId'
     | '/folder/$folderId'
     | '/oauth/authorize'
+    | '/realtime/$board'
     | '/s/$token'
     | '/subscription/success'
   fileRoutesById: FileRoutesById
@@ -143,6 +155,7 @@ export interface RootRouteChildren {
   BBoardIdRoute: typeof BBoardIdRoute
   FolderFolderIdRoute: typeof FolderFolderIdRoute
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  RealtimeBoardRoute: typeof RealtimeBoardRoute
   STokenRoute: typeof STokenRoute
   SubscriptionSuccessRoute: typeof SubscriptionSuccessRoute
 }
@@ -198,6 +211,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OauthAuthorizeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/realtime/$board': {
+      id: '/realtime/$board'
+      path: '/realtime/$board'
+      fullPath: '/realtime/$board'
+      preLoaderRoute: typeof RealtimeBoardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/s/$token': {
       id: '/s/$token'
       path: '/s/$token'
@@ -223,6 +243,7 @@ const rootRouteChildren: RootRouteChildren = {
   BBoardIdRoute: BBoardIdRoute,
   FolderFolderIdRoute: FolderFolderIdRoute,
   OauthAuthorizeRoute: OauthAuthorizeRoute,
+  RealtimeBoardRoute: RealtimeBoardRoute,
   STokenRoute: STokenRoute,
   SubscriptionSuccessRoute: SubscriptionSuccessRoute,
 }

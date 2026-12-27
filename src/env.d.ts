@@ -4,6 +4,8 @@ interface ViteTypeOptions {
 
 interface ImportMetaEnv {
   readonly VITE_NEON_AUTH_URL?: string
+  /** Local Convex deployment for the realtime prototype. */
+  readonly VITE_CONVEX_URL?: string
 }
 
 declare namespace Cloudflare {

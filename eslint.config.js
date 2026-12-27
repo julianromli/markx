@@ -15,6 +15,6 @@ export default [
     },
   },
   {
-    ignores: ["eslint.config.js", ".prettierrc", "extension/**"],
+    ignores: ["eslint.config.js", ".prettierrc", "extension/**", "convex/_generated/**"],
   },
 ]

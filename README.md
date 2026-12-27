@@ -98,3 +98,22 @@ Components live in `src/components/ui` and are imported as:
 ```tsx
 import { Button } from "@/components/ui/button";
 ```
+
+## Realtime prototype (Convex)
+
+An experiment: a shared board at `/realtime/<any-name>` where every edit shows
+up for everyone at once. It uses the normal canvas and cards, stores one Convex
+document per card, and is separate from the Neon data.
+
+```sh
+bun run convex:local   # local backend, no Convex account; writes .env.local
+bun run dev            # then open /realtime/demo in two browsers
+```
+
+- **Never run plain `convex dev` or `convex deploy` here** while
+  `CONVEX_DEPLOY_KEY` is set: they push to whatever deployment it names. The
+  script above ignores the key.
+- **There is no sign-in or access check yet**, so keep it local. The route does
+  not exist when `VITE_CONVEX_URL` is unset.
+- Not covered: images, link previews, plan limits, undo, and opening a board
+  while offline. Two people typing in one note overwrite each other.

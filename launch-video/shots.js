@@ -339,7 +339,7 @@ const SCENES = [
   {
     name: "Suruh AI",
     start: 21,
-    sound: "Paper: key, send, lalu drop tiap note masuk",
+    sound: "Paper: key, klik send, lalu drop tiap note masuk",
     next: "Tiga folder menyatu di tengah, menggelap, lalu jadi kotak logo",
     shots: [
       {

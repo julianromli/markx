@@ -679,6 +679,7 @@ const FILM = (() => {
       [23.8, 60, 60, 200],
     ])
     const go = press(t, 23.5)
+    const hover = span(t, 23.2, 23.34, land) * (1 - span(t, 23.5, 23.6))
     const away = 1 - span(t, 23.6, 23.82, leave)
     const s = pop(t, 21) * away
     const o = live ? 1 : 0
@@ -688,13 +689,24 @@ const FILM = (() => {
       y,
       w: 50,
       h: 50,
-      s: s * (1 - go * 0.16),
+      s: s * (1 + hover * 0.08 - go * 0.2),
       o,
     })
     css(el.hint, { opacity: show(t, 21.32, 21.5, 21.66, 21.78) })
     type(el.typed, PROMPT, span(t, 21.85, 23))
     css(el.typed, { opacity: 1 - span(t, 23.52, 23.6) })
     say(el.apps, t, 22.25, 23.4, 0.05)
+
+    // The hand arrives a little early, presses send on the beat, then leaves.
+    if (t > 22.8 && t < 24) {
+      const button = [562, 167]
+      place(
+        t < 23.56
+          ? arc([700, 400], button, span(t, 22.82, 23.32, land), -0.16)
+          : arc(button, [710, 330], span(t, 23.56, 23.78, leave), 0.12),
+        go
+      )
+    }
   }
 
   function logoScene(t) {

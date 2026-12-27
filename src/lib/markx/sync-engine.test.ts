@@ -263,8 +263,10 @@ describe("SyncEngine optimistic sync", () => {
 
     const engine = await SyncEngine.createFromCache("user-1", dependencies)
     await vi.advanceTimersByTimeAsync(SYNC_VERSION_POLL_MS)
+    expect(dependencies.workspace.getVersion).not.toHaveBeenCalled()
 
-    expect(dependencies.workspace.getVersion).toHaveBeenCalled()
+    window.dispatchEvent(new Event("pointermove"))
+    expect(dependencies.workspace.getVersion).toHaveBeenCalledTimes(1)
     expect(dependencies.workspace.load).not.toHaveBeenCalled()
     expect(engine.isStale()).toBe(false)
     engine.destroy()

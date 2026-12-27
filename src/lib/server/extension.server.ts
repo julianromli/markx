@@ -10,6 +10,7 @@ import {
 } from "@/lib/markx/extension-bookmark"
 import type { ExtensionFolder } from "@/lib/markx/extension-bookmark"
 import type { Bookmark, LinkMetadata } from "@/lib/markx/types"
+import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
 import { parseWorkspaceState } from "@/lib/server/workspace-helpers"
 
 export const EXTENSION_VERSION_ATTEMPTS = 4
@@ -103,6 +104,7 @@ export async function addBookmarkForUser(
       return { ok: false, reason: "no_workspace" }
     }
     if (outcome.kind === "add_failed") return outcome.result
+    await publishWorkspaceVersion(userId, outcome.version)
     return {
       ok: true,
       bookmark: outcome.bookmark,
@@ -120,7 +122,7 @@ export async function applyBookmarkEnrichmentForUser(
   metadata: LinkMetadata
 ): Promise<void> {
   for (let attempt = 0; attempt < EXTENSION_VERSION_ATTEMPTS; attempt += 1) {
-    const retried = await withDb(async ({ db }) => {
+    const outcome = await withDb(async ({ db }) => {
       return db.transaction(async (tx) => {
         const rows = await tx
           .select()
@@ -128,11 +130,11 @@ export async function applyBookmarkEnrichmentForUser(
           .where(eq(workspaces.userId, userId))
           .limit(1)
           .for("update")
-        if (rows.length === 0) return false
+        if (rows.length === 0) return { kind: "skipped" as const }
         const current = rows[0]
         const state = parseWorkspaceState(current.state)
         const existing = state.bookmarks.find((item) => item.id === bookmarkId)
-        if (!existing) return false
+        if (!existing) return { kind: "skipped" as const }
         const nextState = {
           ...state,
           bookmarks: state.bookmarks.map((item) =>
@@ -156,8 +158,14 @@ export async function applyBookmarkEnrichmentForUser(
           )
           .returning({ version: workspaces.version })
         return updated.length === 0
+          ? { kind: "retry" as const }
+          : { kind: "saved" as const, version: updated[0].version }
       })
     })
-    if (!retried) return
+    if (outcome.kind === "retry") continue
+    if (outcome.kind === "saved") {
+      await publishWorkspaceVersion(userId, outcome.version)
+    }
+    return
   }
 }

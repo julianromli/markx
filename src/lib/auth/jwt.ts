@@ -1,20 +1,64 @@
-import { createRemoteJWKSet, jwtVerify } from "jose"
+import { createRemoteJWKSet, jwksCache, jwtVerify } from "jose"
+import type { JWKSCacheInput } from "jose"
 import type { VerifiedAuthUser } from "./types"
 
-/**
- * JWKS key set cached at module scope. Workers reuse the same isolate
- * across requests, so this cache persists between invocations. The JWKS
- * endpoint is fetched lazily on first verification and refreshed
- * automatically by `jose` when keys rotate.
- */
-let jwksCache: ReturnType<typeof createRemoteJWKSet> | null = null
-let cachedIssuer: string | null = null
+type JwtEnv = {
+  NEON_AUTH_JWKS_URL: string
+  NEON_AUTH_BASE_URL: string
+  OAUTH_KV?: Pick<KVNamespace, "get" | "put">
+}
 
-function getJwks(jwksUrl: string, issuer: string) {
-  if (jwksCache && cachedIssuer === issuer) return jwksCache
-  jwksCache = createRemoteJWKSet(new URL(jwksUrl))
-  cachedIssuer = issuer
-  return jwksCache
+type KeySet = {
+  issuer: string
+  getKey: ReturnType<typeof createRemoteJWKSet>
+  /** `jose` updates this object in place whenever it fetches the keys. */
+  cache: { uat?: number }
+  /** `cache.uat` of the copy KV already has. */
+  storedAt: number | undefined
+}
+
+/**
+ * The JWKS endpoint reads its keys from the database, so every fetch wakes
+ * the Neon compute. Keep them for a day: in the isolate, and in KV for new
+ * isolates. A token signed with an unknown key still makes `jose` fetch the
+ * current keys at once, so a rotation needs no wait. A key that was removed
+ * stays trusted until the copy expires.
+ */
+const JWKS_MAX_AGE_S = 24 * 60 * 60
+let keySet: KeySet | null = null
+
+async function getKeySet(env: JwtEnv, issuer: string): Promise<KeySet> {
+  if (keySet?.issuer === issuer) return keySet
+  const stored = await env.OAUTH_KV?.get<{ uat: number }>(
+    `markx:jwks:${issuer}`,
+    "json"
+  ).catch(() => null)
+  const cache = stored ?? {}
+  keySet = {
+    issuer,
+    getKey: createRemoteJWKSet(new URL(env.NEON_AUTH_JWKS_URL), {
+      cacheMaxAge: JWKS_MAX_AGE_S * 1000,
+      [jwksCache]: cache as JWKSCacheInput,
+    }),
+    cache,
+    storedAt: stored?.uat,
+  }
+  return keySet
+}
+
+/** Only after a token verified, so forged tokens cannot cause KV writes. */
+async function storeFetchedKeys(env: JwtEnv, keys: KeySet): Promise<void> {
+  if (keys.cache.uat === undefined || keys.cache.uat === keys.storedAt) return
+  const previous = keys.storedAt
+  keys.storedAt = keys.cache.uat
+  await env.OAUTH_KV?.put(
+    `markx:jwks:${keys.issuer}`,
+    JSON.stringify(keys.cache),
+    { expirationTtl: JWKS_MAX_AGE_S }
+  ).catch(() => {
+    // Let a later request try again.
+    keys.storedAt = previous
+  })
 }
 
 /**
@@ -26,19 +70,20 @@ function getJwks(jwksUrl: string, issuer: string) {
  */
 export async function verifyNeonJwt(
   token: string | null | undefined,
-  env: { NEON_AUTH_JWKS_URL: string; NEON_AUTH_BASE_URL: string }
+  env: JwtEnv
 ): Promise<VerifiedAuthUser | null> {
   if (!token) return null
 
   const issuer = new URL(env.NEON_AUTH_BASE_URL).origin
-  const jwks = getJwks(env.NEON_AUTH_JWKS_URL, issuer)
+  const keys = await getKeySet(env, issuer)
 
   try {
-    const { payload } = await jwtVerify(token, jwks, {
+    const { payload } = await jwtVerify(token, keys.getKey, {
       issuer,
       audience: issuer,
       algorithms: ["EdDSA"],
     })
+    await storeFetchedKeys(env, keys)
 
     const id = payload.sub
     if (typeof id !== "string" || !id) return null

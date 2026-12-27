@@ -6,7 +6,9 @@
 export const NEON_AUTOSUSPEND_MS = 5 * 60 * 1000
 
 /**
- * Idle poll interval for session and workspace version checks. Must stay
- * greater than {@link NEON_AUTOSUSPEND_MS} so an open tab can still sleep.
+ * Poll interval for session and workspace version checks, which also only run
+ * while someone uses the tab (see `startActivePoll`). A poll usually finds the
+ * 15-minute JWT expired, and renewing it wakes the compute for
+ * {@link NEON_AUTOSUSPEND_MS}, so this stays several times longer.
  */
-export const NEON_IDLE_POLL_MS = 10 * 60 * 1000
+export const NEON_IDLE_POLL_MS = 30 * 60 * 1000

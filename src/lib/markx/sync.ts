@@ -1,4 +1,5 @@
 import type { SaveResult, WorkspaceSnapshot } from "@/lib/server/workspace"
+import { startActivePoll } from "@/lib/active-poll"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
 import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
@@ -250,7 +251,7 @@ export class SyncEngine {
   private conflict: ConflictData | undefined
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private flushTimer: ReturnType<typeof setTimeout> | null = null
-  private refreshTimer: ReturnType<typeof setInterval> | null = null
+  private stopRefresh: (() => void) | null = null
   private isSyncing = false
   /** The save in flight, so sign-out can wait for it. */
   private activeSync: Promise<void> | null = null
@@ -1092,16 +1093,16 @@ export class SyncEngine {
   }
 
   /**
-   * Version poll while visible, on an interval longer than Neon autosuspend.
+   * Version poll while the tab is in use, far apart so Neon can suspend.
    * Returning to the tab also probes. Full reload is user-driven via the
    * stale banner ({@link reloadFromCloud}).
    */
   private startRealtimeRefresh(): void {
-    if (typeof window === "undefined" || this.refreshTimer) return
-    this.refreshTimer = setInterval(() => {
-      if (document.visibilityState === "hidden") return
-      void this.checkRemoteVersion()
-    }, SYNC_VERSION_POLL_MS)
+    if (typeof window === "undefined" || this.stopRefresh) return
+    this.stopRefresh = startActivePoll(
+      () => void this.checkRemoteVersion(),
+      SYNC_VERSION_POLL_MS
+    )
     document.addEventListener("visibilitychange", this.handleVisibilityChange)
   }
 
@@ -1181,7 +1182,7 @@ export class SyncEngine {
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     if (this.flushTimer) clearTimeout(this.flushTimer)
     if (this.uploadRetryTimer) clearTimeout(this.uploadRetryTimer)
-    if (this.refreshTimer) clearInterval(this.refreshTimer)
+    this.stopRefresh?.()
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline)
       window.removeEventListener("offline", this.handleOffline)

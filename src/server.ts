@@ -1,9 +1,10 @@
 /// <reference types="@cloudflare/vite-plugin" />
 import handler from "@tanstack/react-start/server-entry"
-import { cleanupExpiredAssets } from "@/lib/server/assets.server"
+import { cleanupExpiredAssetsIfDue } from "@/lib/server/assets.server"
 import {
   buildAuthProxyHeaders,
   buildAuthTargetUrl,
+  isAnonymousSessionCheck,
   isAuthProxyPath,
   isEmailOtpSendPath,
   rewriteAuthCookie,
@@ -26,6 +27,12 @@ import { serveSharedBoardAsset } from "@/lib/server/shared-board-asset"
 async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url)
   if (!isAuthProxyPath(url.pathname)) return null
+
+  // Neon Auth reads its config from the database on every request, so a guest
+  // visit would wake the compute only to learn that there is no session.
+  if (isAnonymousSessionCheck(request)) {
+    return Response.json(null, { headers: { "Cache-Control": "no-store" } })
+  }
 
   // Throttle OTP email sends before they hit Neon Auth / SMTP.
   if (request.method === "POST" && isEmailOtpSendPath(url.pathname)) {
@@ -128,6 +135,6 @@ export default {
     _env: Env,
     ctx: ExecutionContext
   ): Promise<void> {
-    ctx.waitUntil(cleanupExpiredAssets())
+    ctx.waitUntil(cleanupExpiredAssetsIfDue(new Date()))
   },
 }

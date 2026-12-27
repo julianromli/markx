@@ -30,6 +30,7 @@ import {
   reconcileAssetRows,
   streamPrivateAsset,
 } from "@/lib/server/assets.server"
+import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
 import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
@@ -561,6 +562,7 @@ export async function saveSharedBoardForUser(
         version: boardUpdated[0].version,
         updatedAt: boardUpdated[0].updatedAt,
         state: sliceToWrite,
+        workspaceVersion: wsUpdated[0].version,
       }
     })
 
@@ -580,6 +582,7 @@ export async function saveSharedBoardForUser(
         : { ok: false, reason: "error", message: "Board not found" }
     }
 
+    await publishWorkspaceVersion(board.ownerUserId, outcome.workspaceVersion)
     return {
       ok: true,
       version: outcome.version,
@@ -750,6 +753,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
         : { ok: false, reason: "error", message: "Workspace not found" }
     }
 
+    await publishWorkspaceVersion(userId, updated.version)
     return {
       ok: true,
       version: updated.version,

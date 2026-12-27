@@ -41,6 +41,20 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
 
+## Keeping the database asleep
+
+Neon bills compute for as long as it is awake, and on the Launch plan it only
+suspends after 5 idle minutes. Our queries take milliseconds, so the number of
+wakes drives the bill, and checks that run often must not reach Postgres. Neon Auth
+counts too: its endpoints, the JWKS one included, read from the same database.
+
+- `server.ts` answers a session check without a session cookie itself.
+- `markx:` keys in `OAUTH_KV` hold the JWKS (24 hours), each workspace's
+  version, and when the next deleted image is due for cleanup. They are hints;
+  Postgres stays the source of truth. Call `publishWorkspaceVersion` after every
+  committed write to `workspaces`.
+- `startActivePoll` polls only while someone uses the tab.
+
 ## Branch previews
 
 Workers Builds deploys `main` to production and uploads every other branch as a

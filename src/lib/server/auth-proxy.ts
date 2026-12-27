@@ -16,6 +16,22 @@ export function isEmailOtpSendPath(pathname: string): boolean {
   return pathname === "/api/auth/email-otp/send-verification-otp"
 }
 
+/**
+ * True for a session check that cannot find a session: no auth cookie, no
+ * bearer token, and no verifier from an OAuth return.
+ * Neon Auth answers these with `null`. Any cookie that could be one of its
+ * own counts as signed in, so a renamed cookie costs a request, not a login.
+ */
+export function isAnonymousSessionCheck(request: Request): boolean {
+  if (request.method !== "GET") return false
+  const url = new URL(request.url)
+  if (url.pathname !== "/api/auth/get-session") return false
+  if (url.searchParams.has("neon_auth_session_verifier")) return false
+  if (request.headers.has("authorization")) return false
+  const cookies = (request.headers.get("cookie") ?? "").split(";")
+  return !cookies.some((cookie) => /auth|session/i.test(cookie.split("=")[0]))
+}
+
 export function buildAuthTargetUrl(
   requestUrl: string,
   authBaseUrl: string

@@ -34,7 +34,8 @@ const Toaster = ({ theme = "light", ...props }: ToasterProps) => {
     <Sonner
       theme={theme}
       className="toaster group"
-      // Phones: clear the iOS home indicator and any bottom chrome.
+      // Clear any bottom chrome and, on phones, the iOS home indicator.
+      offset={{ bottom: `calc(var(${BOTTOM_CHROME_VAR}, 0px) + 24px)` }}
       mobileOffset={{
         bottom: `calc(var(${BOTTOM_CHROME_VAR}, 0px) + max(12px, env(safe-area-inset-bottom)))`,
       }}

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { CopySimpleIcon } from "@phosphor-icons/react/dist/csr/CopySimple"
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple"
@@ -17,6 +17,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { useReserveBottomChrome } from "@/hooks/use-reserve-bottom-chrome"
 import { resolveOriginal } from "@/lib/markx/images"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
@@ -97,18 +98,20 @@ function ViewerContent({ image }: { image: BoardImage }) {
   const originalUrl = useOriginalUrl(image, shareToken)
   const [actualSize, setActualSize] = useState(false)
   const [copying, setCopying] = useState(false)
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  useReserveBottomChrome(toolbarRef)
   const { naturalWidth, naturalHeight } = image
 
   const frameStyle: CSSProperties = {
     aspectRatio: `${naturalWidth} / ${naturalHeight}`,
     width: actualSize
       ? naturalWidth
-      : `min(${naturalWidth}px, 100vw - 2rem, (100dvh - 6.5rem) * ${naturalWidth / naturalHeight})`,
+      : `min(${naturalWidth}px, 100vw - 2rem, (100dvh - 7rem) * ${naturalWidth / naturalHeight})`,
   }
 
   return (
     <>
-      <div className="flex size-full overflow-auto overscroll-contain px-4 pt-[4.5rem] pb-8">
+      <div className="flex size-full overflow-auto overscroll-contain px-4 pt-6 pb-22">
         <DialogClose
           aria-hidden
           tabIndex={-1}
@@ -145,8 +148,9 @@ function ViewerContent({ image }: { image: BoardImage }) {
       </div>
 
       <div
+        ref={toolbarRef}
         className={cn(
-          "fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 flex items-center gap-1 p-1",
+          "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 flex w-max -translate-x-1/2 items-center gap-1 p-1",
           floatingSurface
         )}
       >

@@ -231,8 +231,8 @@ const FILM = (() => {
         "gem",
         `<img src="assets/kit.jpg" alt="" data-a="gemPhoto"><span data-a="tick">${icon("check", 36, "var(--white)")}</span>`
       ) +
-      words("list", "A canvas, not a list.") +
-      words("kinds", "Links, notes, images.") +
+      words("list", "A canvas, not a list") +
+      words("kinds", "Links, notes, images") +
       LOOSE.map((n, i) => a(`loose${i}`, `note ${n[1]}`, n[0])).join("") +
       FOLDERS.map(
         (n, i) =>
@@ -241,8 +241,8 @@ const FILM = (() => {
       ).join("") +
       `<span class="label mid soft" data-a="count">3 bookmarks, 1 note, 1 image</span>` +
       words("main1", "Everything you save", "main") +
-      words("main2", "has a place.", "main") +
-      words("tidy", "Or let your AI tidy up.") +
+      words("main2", "has a place", "main") +
+      words("tidy", "Or let your AI tidy up") +
       `<div class="ground blue" data-a="blue"></div>` +
       a(
         "pill",

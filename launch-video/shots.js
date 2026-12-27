@@ -248,7 +248,7 @@ const SCENES = [
           photo("kit", 140, 24, 170, 89) +
             plans(330, 54, 170, 89, 18) +
             photo("saas", 190, 134, 170, 89) +
-            `<div class="line" style="top:262px">A canvas, not a list.</div>`
+            `<div class="line" style="top:262px">A canvas, not a list</div>`
         ),
       },
     ],
@@ -293,7 +293,7 @@ const SCENES = [
             photo("saas", 78, 120, 130, 68) +
             note(334, 88, 116, 16, NOTE_TEXT) +
             photo("app", 470, 60, 142, 106) +
-            `<div class="line" style="top:262px">Links, notes, images.</div>`
+            `<div class="line" style="top:262px">Links, notes, images</div>`
         ),
       },
     ],
@@ -328,7 +328,7 @@ const SCENES = [
         t: 18,
         name: "Kalimat utama",
         html: canvas(
-          `<div class="center col" style="gap:24px">${homeFolders(88, 40)}<div class="main-line">Everything you save<br>has a place.</div></div>`
+          `<div class="center col" style="gap:24px">${homeFolders(88, 40)}<div class="main-line">Everything you save<br>has a place</div></div>`
         ),
       },
       {
@@ -374,7 +374,7 @@ const SCENES = [
         t: 25.5,
         name: "Home rapi lagi",
         html: canvas(
-          `<div class="center col" style="gap:30px">${homeFolders(100, 57)}<div class="line flow">Or let your AI tidy up.</div></div>`
+          `<div class="center col" style="gap:30px">${homeFolders(100, 57)}<div class="line flow">Or let your AI tidy up</div></div>`
         ),
       },
     ],

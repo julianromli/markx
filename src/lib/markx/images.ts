@@ -1,125 +1,234 @@
-import { compressImage } from "./compress"
+import { MAX_IMAGE_BYTES } from "./image-limits"
+import { cacheImageUrl, getCachedImageUrl, sharedAssetUrl } from "./image-urls"
 import { store } from "./store"
 import { getImageBlob } from "./storage"
+import type { BoardImage } from "./types"
 
-const MAX_FILE_SIZE = 20 * 1024 * 1024 // 20 MB
+/**
+ * Preview target: a card is 480 units on its long side, so this is crisp at
+ * 100% zoom on a 2x display. The short side keeps a floor so a full-page
+ * screenshot stays readable, and the area cap bounds decode memory.
+ */
+const PREVIEW_LONG_SIDE = 960
+const PREVIEW_MIN_SHORT_SIDE = 480
+const PREVIEW_MAX_PIXELS = 4_000_000
+const PREVIEW_QUALITY = 0.82
+/** An unscaled original this light is its own preview. */
+const PREVIEW_SKIP_BYTES = 150 * 1024
+/** A raster preview would freeze a GIF and only make an SVG heavier. */
+const NO_PREVIEW_TYPES = new Set(["image/gif", "image/svg+xml"])
 
 export type PreparedImage = {
-  blob: Blob
+  /** The file's bytes, untouched. */
+  original: Blob
+  /** Compressed copy for the board, or null to render the original. */
+  preview: Blob | null
   mime: string
   naturalWidth: number
   naturalHeight: number
 }
 
-const objectUrlCache = new Map<string, string>()
+type Size = { width: number; height: number }
 
-export function getImageObjectUrl(imageId: string, blob: Blob): string {
-  const cached = objectUrlCache.get(imageId)
-  if (cached) return cached
-  const url = URL.createObjectURL(blob)
-  objectUrlCache.set(imageId, url)
-  return url
-}
-
-export function revokeImageObjectUrl(imageId: string): void {
-  const url = objectUrlCache.get(imageId)
-  if (url) {
-    URL.revokeObjectURL(url)
-    objectUrlCache.delete(imageId)
+export function previewSize({ width, height }: Size): Size {
+  const long = Math.max(width, height)
+  const short = Math.min(width, height)
+  const scale = Math.min(
+    1,
+    Math.max(PREVIEW_LONG_SIDE / long, PREVIEW_MIN_SHORT_SIDE / short),
+    Math.sqrt(PREVIEW_MAX_PIXELS / (width * height))
+  )
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Resolving stored assets                                            */
+/* ------------------------------------------------------------------ */
+
+const pendingBlobs = new Map<string, Promise<Blob | undefined>>()
 
 /**
  * Resolve an image blob: local IndexedDB cache first, then cloud (R2)
  * via the active SyncEngine if one is attached. Returns `undefined`
- * when the blob cannot be found (e.g. offline and not cached).
+ * when the blob cannot be found (e.g. offline and not cached). Concurrent
+ * callers share one lookup.
  */
-export async function resolveImageBlob(
-  imageId: string
-): Promise<Blob | undefined> {
-  const cached = await getImageBlob(imageId)
-  if (cached) return cached
-  const engine = store.getSyncEngine()
-  if (engine) return engine.fetchAsset(imageId)
+export function resolveImageBlob(assetId: string): Promise<Blob | undefined> {
+  const pending = pendingBlobs.get(assetId)
+  if (pending) return pending
+  const request = (async () => {
+    const cached = await getImageBlob(assetId)
+    return cached ?? store.getSyncEngine()?.fetchAsset(assetId)
+  })().finally(() => pendingBlobs.delete(assetId))
+  pendingBlobs.set(assetId, request)
+  return request
+}
+
+/** Object URL for the board preview, falling back to the original. */
+export async function resolvePreviewUrl(
+  image: Pick<BoardImage, "imageId" | "thumbId">
+): Promise<string | undefined> {
+  for (const assetId of [image.thumbId, image.imageId]) {
+    if (!assetId) continue
+    const cached = getCachedImageUrl(assetId)
+    if (cached) return cached
+    const blob = await resolveImageBlob(assetId)
+    if (blob) return cacheImageUrl(assetId, blob)
+  }
   return undefined
 }
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const result = reader.result as string
-      const commaIndex = result.indexOf(",")
-      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result)
-    }
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(file)
-  })
+/** Full-resolution bytes. `shareToken` reads from a shared board instead. */
+export async function resolveOriginal(
+  image: Pick<BoardImage, "imageId">,
+  shareToken: string | null
+): Promise<Blob | undefined> {
+  if (!shareToken) return resolveImageBlob(image.imageId)
+  const response = await fetch(sharedAssetUrl(shareToken, image.imageId))
+  return response.ok ? response.blob() : undefined
 }
 
-function getNaturalDimensions(
-  blob: Blob
-): Promise<{ width: number; height: number }> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(blob)
-    const img = new Image()
-    img.onload = () => {
-      const { naturalWidth, naturalHeight } = img
-      URL.revokeObjectURL(url)
-      resolve({ width: naturalWidth, height: naturalHeight })
-    }
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      resolve({ width: 0, height: 0 })
-    }
-    img.src = url
-  })
-}
+/* ------------------------------------------------------------------ */
+/* Preparing new files                                                */
+/* ------------------------------------------------------------------ */
 
-export async function prepareImage(file: File): Promise<PreparedImage | null> {
-  if (!file.type.startsWith("image/")) return null
-  if (file.size > MAX_FILE_SIZE) return null
-
-  // GIFs: store as-is to preserve animation
-  if (file.type === "image/gif") {
-    const blob = new Blob([file], { type: "image/gif" })
-    const { width, height } = await getNaturalDimensions(blob)
-    return {
-      blob,
-      mime: "image/gif",
-      naturalWidth: width,
-      naturalHeight: height,
-    }
-  }
-
+async function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(blob)
   try {
-    const base64 = await fileToBase64(file)
-    const result = await compressImage({ data: { base64, mime: file.type } })
-    const blob = base64ToBlob(result.base64, result.mime)
-    return {
-      blob,
-      mime: result.mime,
-      naturalWidth: result.width,
-      naturalHeight: result.height,
-    }
-  } catch {
-    // Fallback: store original bytes
-    const blob = new Blob([file], { type: file.type })
-    const { width, height } = await getNaturalDimensions(blob)
-    return {
-      blob,
-      mime: file.type,
-      naturalWidth: width,
-      naturalHeight: height,
-    }
+    const img = new Image()
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error("Image could not be decoded"))
+      img.src = url
+    })
+    return img
+  } finally {
+    URL.revokeObjectURL(url)
   }
 }
 
-function base64ToBlob(base64: string, mime: string): Blob {
-  const bytes = atob(base64)
-  const arr = new Uint8Array(bytes.length)
-  for (let i = 0; i < bytes.length; i++) {
-    arr[i] = bytes.charCodeAt(i)
+function encode(
+  source: CanvasImageSource,
+  { width, height }: Size,
+  type: string,
+  quality?: number
+): Promise<Blob | null> {
+  const canvas = document.createElement("canvas")
+  canvas.width = width
+  canvas.height = height
+  canvas.getContext("2d")?.drawImage(source, 0, 0, width, height)
+  return new Promise((resolve) => canvas.toBlob(resolve, type, quality))
+}
+
+async function createPreview(file: File, natural: Size): Promise<Blob | null> {
+  if (NO_PREVIEW_TYPES.has(file.type)) return null
+  const size = previewSize(natural)
+  const downscaled = size.width < natural.width
+  if (!downscaled && file.size <= PREVIEW_SKIP_BYTES) return null
+
+  // Decodes and downsamples off the main thread, straight to preview size.
+  const bitmap = await createImageBitmap(file, {
+    resizeWidth: size.width,
+    resizeHeight: size.height,
+    resizeQuality: "high",
+  })
+  try {
+    let preview = await encode(bitmap, size, "image/webp", PREVIEW_QUALITY)
+    // Browsers without a WebP encoder return PNG, which is heavy for photos.
+    if (preview?.type !== "image/webp" && file.type === "image/jpeg") {
+      preview = await encode(bitmap, size, "image/jpeg", PREVIEW_QUALITY)
+    }
+    // A smaller bitmap is worth keeping even when the file is not smaller:
+    // decoded pixels are what make panning a full board slow.
+    return preview && (downscaled || preview.size < file.size) ? preview : null
+  } finally {
+    bitmap.close()
   }
-  return new Blob([arr], { type: mime })
+}
+
+/** Returns null when the file is too large or the browser can't show it. */
+export async function prepareImage(file: File): Promise<PreparedImage | null> {
+  if (!file.type.startsWith("image/") || file.size > MAX_IMAGE_BYTES) {
+    return null
+  }
+
+  const element = await loadImageElement(file).catch(() => null)
+  if (!element?.naturalWidth || !element.naturalHeight) return null
+  const { naturalWidth, naturalHeight } = element
+
+  const preview = await createPreview(file, {
+    width: naturalWidth,
+    height: naturalHeight,
+  }).catch(() => null)
+
+  return {
+    original: new Blob([file], { type: file.type }),
+    preview,
+    mime: file.type,
+    naturalWidth,
+    naturalHeight,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Copy + download                                                    */
+/* ------------------------------------------------------------------ */
+
+/** PNG is the only image type every browser can put on the clipboard. */
+async function toPng(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/png") return blob
+  const element = await loadImageElement(blob)
+  const size = { width: element.naturalWidth, height: element.naturalHeight }
+  const png = await encode(element, size, "image/png")
+  if (!png) throw new Error("Image could not be converted")
+  return png
+}
+
+async function requireOriginal(
+  image: BoardImage,
+  shareToken: string | null
+): Promise<Blob> {
+  const blob = await resolveOriginal(image, shareToken)
+  if (!blob) throw new Error("Original is not available")
+  return blob
+}
+
+/**
+ * Copy the original at full resolution. The clipboard gets a promise rather
+ * than finished bytes: Safari only allows the write inside the user gesture.
+ */
+export async function copyOriginal(
+  image: BoardImage,
+  shareToken: string | null
+): Promise<void> {
+  const png = requireOriginal(image, shareToken).then(toPng)
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })])
+}
+
+const EXTENSIONS: Partial<Record<string, string>> = {
+  "image/jpeg": "jpg",
+  "image/svg+xml": "svg",
+}
+
+export function imageFileName(id: string, mime: string): string {
+  const extension = EXTENSIONS[mime] ?? mime.replace(/^image\//, "")
+  return `markx-${id}.${extension}`
+}
+
+/** Save the original file, byte for byte. */
+export async function downloadOriginal(
+  image: BoardImage,
+  shareToken: string | null
+): Promise<void> {
+  const blob = await requireOriginal(image, shareToken)
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = imageFileName(image.id, blob.type || image.mime)
+  link.click()
+  // The download reads the URL after this task; release it once it has.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

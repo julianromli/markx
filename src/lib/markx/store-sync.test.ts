@@ -59,7 +59,7 @@ function makeEngineDeps(
     },
     assets: {
       upload: vi.fn(async () => ({ ok: true })),
-      fetch: vi.fn(async () => ({ ok: false as const })),
+      fetch: vi.fn(async () => undefined),
     },
     storage: {
       loadGuestState: vi.fn(async () => createEmptyState()),
@@ -77,9 +77,10 @@ function makeEngineDeps(
       getDeletedImageIds: vi.fn(async () => []),
       clearDeletedImageIds: vi.fn(async () => {}),
       getAssetQueue: vi.fn(async () => []),
-      enqueueAsset: vi.fn(async () => {}),
+      enqueueAssets: vi.fn(async () => {}),
       removeAssetsFromQueue: vi.fn(async () => {}),
       saveImageBlob: vi.fn(async () => {}),
+      saveImageBlobs: vi.fn(async () => {}),
       getImageBlob: vi.fn(async () => undefined),
     },
   }
@@ -277,8 +278,10 @@ describe("store persistence with a sync engine", () => {
       })
     )
     const engine = await SyncEngine.createFromCache("u1", deps)
-    // enqueueAsset schedules the 500ms retry/flush timer.
-    await engine.enqueueAsset("img", new Blob(["x"]), "image/png")
+    // enqueueAssets schedules the 500ms retry/flush timer.
+    await engine.enqueueAssets([
+      { imageId: "img", blob: new Blob(["x"]), mime: "image/png" },
+    ])
     engine.flushPending()
     await vi.advanceTimersByTimeAsync(0)
     expect(calls).toBe(1)

@@ -28,7 +28,9 @@ import {
   assertWorkspaceEntityLimit,
   getEntitlementsForUser,
 } from "@/lib/server/subscription.server"
-import { assetKey } from "@/lib/server/asset-helpers"
+import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
+import { mapWithConcurrency } from "@/lib/concurrency"
+import { imageAssetIds } from "@/lib/markx/board-items"
 import {
   parseWorkspaceState,
   toConflictResult,
@@ -542,10 +544,16 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       id: crypto.randomUUID(),
       folderId: newFolderId,
     }))
+    const sourceAssetIds = slice.slice.images.flatMap(imageAssetIds)
+    const newAssetIds = new Map(
+      sourceAssetIds.map((id) => [id, crypto.randomUUID() as string])
+    )
     const newImages = slice.slice.images.map((i) => ({
       ...i,
       id: crypto.randomUUID(),
       folderId: newFolderId,
+      imageId: newAssetIds.get(i.imageId) ?? i.imageId,
+      ...(i.thumbId ? { thumbId: newAssetIds.get(i.thumbId) } : {}),
     }))
 
     // Copy image blobs from the owner's R2 keys into the caller's namespace.
@@ -556,44 +564,31 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       .where(
         and(
           eq(assets.userId, loaded.board.ownerUserId),
-          inArray(
-            assets.id,
-            slice.slice.images.map((i) => i.imageId)
-          )
+          inArray(assets.id, sourceAssetIds)
         )
       )
-    const assetByOldImageId = new Map(ownerAssetRows.map((r) => [r.id, r]))
 
-    const newAssetRows: {
-      id: string
-      userId: string
-      objectKey: string
-      mime: string
-    }[] = []
-    for (const img of newImages) {
-      const source = assetByOldImageId.get(img.imageId)
-      if (!source) continue
-      const newImageId = img.id
-      const newKey = assetKey(userId, newImageId)
-      try {
-        const obj = await env.MARKX_BUCKET.get(source.objectKey)
-        if (obj) {
-          const bytes = new Uint8Array(await obj.arrayBuffer())
-          await env.MARKX_BUCKET.put(newKey, bytes, {
-            httpMetadata: { contentType: img.mime },
+    const copied = await mapWithConcurrency(
+      ownerAssetRows,
+      ASSET_COPY_CONCURRENCY,
+      async (source) => {
+        const id = newAssetIds.get(source.id)
+        if (!id) return null
+        const objectKey = assetKey(userId, id)
+        try {
+          const obj = await env.MARKX_BUCKET.get(source.objectKey)
+          if (!obj) return null
+          await env.MARKX_BUCKET.put(objectKey, obj.body, {
+            httpMetadata: { contentType: source.mime },
           })
-          newAssetRows.push({
-            id: newImageId,
-            userId,
-            objectKey: newKey,
-            mime: img.mime,
-          })
+          return { id, userId, objectKey, mime: source.mime }
+        } catch {
+          // Skip images that fail to copy.
+          return null
         }
-      } catch {
-        // Skip images that fail to copy.
       }
-      img.imageId = newImageId
-    }
+    )
+    const newAssetRows = copied.filter((row) => row !== null)
 
     const newState: MarkxState = {
       folders: [...state.folders, newFolder],

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import { decodeDataUrl, encodeDataUrl } from "@/lib/data-url"
 import { createEmptyState } from "@/lib/markx/seed"
-import { assetKey, mapWithConcurrency } from "@/lib/server/asset-helpers"
+import { mapWithConcurrency } from "@/lib/concurrency"
+import { assetKey } from "@/lib/server/asset-helpers"
 import {
   hasWorkspaceItems,
   parseWorkspaceState,

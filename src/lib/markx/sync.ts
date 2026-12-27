@@ -1,5 +1,6 @@
 import type { SaveResult, WorkspaceSnapshot } from "@/lib/server/workspace"
-import { blobToDataUrl, dataUrlToBlob } from "@/lib/data-url"
+import { mapWithConcurrency } from "@/lib/concurrency"
+import { imageAssetIds } from "@/lib/markx/board-items"
 import {
   filterDeletedImageIdsForState,
   threeWayMergeWorkspaceStates,
@@ -14,7 +15,7 @@ import {
   getDeletedImageIds,
   getImageBlob,
   getPendingSnapshot,
-  enqueueAsset,
+  enqueueAssets,
   isGuestImported,
   loadState,
   loadUserState,
@@ -22,6 +23,7 @@ import {
   removeAssetsFromQueue,
   resetGuestState,
   saveImageBlob,
+  saveImageBlobs,
   saveUserState,
   setCloudVersion,
   setPendingSnapshot,
@@ -33,6 +35,10 @@ import {
   SYNC_VERSION_POLL_MS,
 } from "@/lib/markx/sync-timings"
 import type { MarkxState } from "@/lib/markx/types"
+
+/** Previews are small; originals can be 20 MB each. */
+const PREVIEW_UPLOAD_CONCURRENCY = 6
+const ORIGINAL_UPLOAD_CONCURRENCY = 2
 
 /**
  * Sync status shown in the header.
@@ -76,10 +82,13 @@ export type WorkspaceSyncDependency = {
 }
 
 export type AssetSyncDependency = {
-  upload: (asset: PendingAsset) => Promise<{ ok: boolean }>
-  fetch: (
+  upload: (input: {
     imageId: string
-  ) => Promise<{ ok: true; dataUrl: string } | { ok: false }>
+    mime: string
+    blob: Blob
+  }) => Promise<{ ok: boolean }>
+  /** `undefined` when the asset does not exist or is not the caller's. */
+  fetch: (imageId: string) => Promise<Blob | undefined>
 }
 
 export type SyncStorageDependency = {
@@ -101,12 +110,18 @@ export type SyncStorageDependency = {
   getDeletedImageIds: (userId: string) => Promise<string[]>
   clearDeletedImageIds: (userId: string) => Promise<void>
   getAssetQueue: (userId: string) => Promise<PendingAsset[]>
-  enqueueAsset: (userId: string, asset: PendingAsset) => Promise<void>
+  enqueueAssets: (
+    userId: string,
+    assets: readonly PendingAsset[]
+  ) => Promise<void>
   removeAssetsFromQueue: (
     userId: string,
     uploadedImageIds: readonly string[]
   ) => Promise<void>
   saveImageBlob: (id: string, blob: Blob) => Promise<void>
+  saveImageBlobs: (
+    entries: ReadonlyArray<{ id: string; blob: Blob }>
+  ) => Promise<void>
   getImageBlob: (id: string) => Promise<Blob | undefined>
 }
 
@@ -140,13 +155,18 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
     },
   },
   assets: {
-    async upload(asset) {
+    async upload({ imageId, mime, blob }) {
       const { uploadImageAsset } = await import("@/lib/server/assets")
-      return uploadImageAsset({ data: asset })
+      // Multipart carries the raw bytes: no base64 inflation, no JSON parse.
+      const data = new FormData()
+      data.set("imageId", imageId)
+      data.set("file", new File([blob], imageId, { type: mime }))
+      return uploadImageAsset({ data })
     },
     async fetch(imageId) {
       const { fetchImageAsset } = await import("@/lib/server/assets")
-      return fetchImageAsset({ data: { imageId } })
+      const response = await fetchImageAsset({ data: { imageId } })
+      return response.ok ? response.blob() : undefined
     },
   },
   storage: {
@@ -165,9 +185,10 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
     getDeletedImageIds,
     clearDeletedImageIds,
     getAssetQueue,
-    enqueueAsset,
+    enqueueAssets,
     removeAssetsFromQueue,
     saveImageBlob,
+    saveImageBlobs,
     getImageBlob,
   },
 }
@@ -205,6 +226,7 @@ export class SyncEngine {
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private refreshTimer: ReturnType<typeof setInterval> | null = null
   private isSyncing = false
+  private remainingUploads: Promise<void> | null = null
   private online = true
   private listeners = new Set<SyncListener>()
   private destroyed = false
@@ -448,6 +470,8 @@ export class SyncEngine {
     this.localEditsSinceLoad = false
     this.clearStale(false)
     this.setStatus("saved", snapshot.state)
+    // Resume uploads a closed tab left behind.
+    void this.uploadRemainingAssets()
     return snapshot.state
   }
 
@@ -496,8 +520,11 @@ export class SyncEngine {
     this.setStatus("saving")
 
     try {
-      // Flush any queued image assets first.
-      await this.flushAssetQueue()
+      // Previews go first, so other devices can render what this save adds.
+      await this.uploadQueuedAssets(
+        (asset) => !asset.deferred,
+        PREVIEW_UPLOAD_CONCURRENCY
+      )
 
       const sentState = this.currentState
       const generationAtStart = this.editGeneration
@@ -546,6 +573,7 @@ export class SyncEngine {
           deletedImageIds,
           adoptedMerged
         )
+        void this.uploadRemainingAssets()
       } else if (result.reason === "entity_limit") {
         await this.dependencies.storage.setPendingSnapshot(
           this.userId,
@@ -631,46 +659,84 @@ export class SyncEngine {
   }
 
   /**
-   * Upload any queued image assets to R2. Called before a snapshot sync
-   * so the server has the blobs by the time it records the metadata.
+   * Upload queued assets and drop the confirmed ones from the queue; failed
+   * uploads stay for the next sync. Assets the board no longer refers to are
+   * skipped but kept, because an undo can still bring the image back.
    */
-  private async flushAssetQueue(): Promise<void> {
-    const queue = await this.dependencies.storage.getAssetQueue(this.userId)
-    if (queue.length === 0) return
+  private async uploadQueuedAssets(
+    accepts: (asset: PendingAsset) => boolean,
+    concurrency: number
+  ): Promise<number> {
+    const { storage, assets } = this.dependencies
+    const queue = (await this.getReferencedAssetQueue()).filter(accepts)
+    if (queue.length === 0) return 0
 
-    const results = await Promise.all(
-      queue.map(async (asset) => {
+    const settled = await mapWithConcurrency(
+      queue,
+      concurrency,
+      async ({ imageId, mime }) => {
+        if (this.destroyed) return false
         try {
-          const result = await this.dependencies.assets.upload(asset)
-          return result.ok ? asset.imageId : null
+          const blob = await storage.getImageBlob(imageId)
+          const done =
+            blob === undefined ||
+            (await assets.upload({ imageId, mime, blob })).ok
+          if (done) await storage.removeAssetsFromQueue(this.userId, [imageId])
+          return done
         } catch {
-          // Keep failed uploads queued for the next sync.
-          return null
+          return false
         }
-      })
+      }
     )
-    const uploadedImageIds = results.filter((id): id is string => id !== null)
-
-    // Remove only confirmed uploads in one transaction. Assets enqueued
-    // while this flush was running remain intact.
-    await this.dependencies.storage.removeAssetsFromQueue(
-      this.userId,
-      uploadedImageIds
-    )
+    return settled.filter(Boolean).length
   }
 
-  private async enqueueAssetInternal(asset: PendingAsset): Promise<void> {
-    await this.dependencies.storage.enqueueAsset(this.userId, asset)
+  private async getReferencedAssetQueue(): Promise<PendingAsset[]> {
+    const queue = await this.dependencies.storage.getAssetQueue(this.userId)
+    const referenced = new Set(this.currentState?.images.flatMap(imageAssetIds))
+    return queue.filter((asset) => referenced.has(asset.imageId))
   }
 
   /**
-   * Enqueue a new image for upload to R2. Also caches the blob locally so
-   * it renders immediately.
+   * Upload originals in the background, outside {@link sync}, so a batch of
+   * large files never holds up saving the board. Single-flight; repeats
+   * while it makes progress to pick up images added meanwhile.
    */
-  async enqueueAsset(imageId: string, blob: Blob, mime: string): Promise<void> {
-    await this.dependencies.storage.saveImageBlob(imageId, blob)
-    const dataUrl = await blobToDataUrl(blob)
-    await this.enqueueAssetInternal({ imageId, mime, dataUrl })
+  private uploadRemainingAssets(): Promise<void> {
+    this.remainingUploads ??= (async () => {
+      try {
+        while (
+          this.online &&
+          !this.destroyed &&
+          (await this.uploadQueuedAssets(
+            () => true,
+            ORIGINAL_UPLOAD_CONCURRENCY
+          )) > 0
+        );
+      } catch (err) {
+        console.error("[markx sync] original upload failed", err)
+      } finally {
+        this.remainingUploads = null
+      }
+    })()
+    return this.remainingUploads
+  }
+
+  /**
+   * Store an image's blobs locally so it renders immediately, and queue
+   * them for upload to R2.
+   */
+  async enqueueAssets(
+    assets: ReadonlyArray<PendingAsset & { blob: Blob }>
+  ): Promise<void> {
+    const { storage } = this.dependencies
+    await storage.saveImageBlobs(
+      assets.map(({ imageId, blob }) => ({ id: imageId, blob }))
+    )
+    await storage.enqueueAssets(
+      this.userId,
+      assets.map(({ blob: _blob, ...asset }) => asset)
+    )
     // Trigger a sync to flush the queue promptly.
     this.scheduleFlush()
   }
@@ -686,10 +752,8 @@ export class SyncEngine {
     if (!this.online) return undefined
 
     try {
-      const result = await this.dependencies.assets.fetch(imageId)
-      if (!result.ok) return undefined
-      const blob = dataUrlToBlob(result.dataUrl)
-      await this.dependencies.storage.saveImageBlob(imageId, blob)
+      const blob = await this.dependencies.assets.fetch(imageId)
+      if (blob) await this.dependencies.storage.saveImageBlob(imageId, blob)
       return blob
     } catch {
       return undefined
@@ -917,11 +981,12 @@ export class SyncEngine {
     // Try one final sync.
     if (this.currentState) {
       await this.sync()
+      if (this.status === "saved") await this.uploadRemainingAssets()
     }
     const [pending, deletedImageIds, assetQueue] = await Promise.all([
       this.dependencies.storage.getPendingSnapshot(this.userId),
       this.dependencies.storage.getDeletedImageIds(this.userId),
-      this.dependencies.storage.getAssetQueue(this.userId),
+      this.getReferencedAssetQueue(),
     ])
     const canClearCache =
       this.status === "saved" &&
@@ -963,5 +1028,4 @@ export class SyncEngine {
   }
 }
 
-export { blobToDataUrl, dataUrlToBlob }
 export { isGuestModified } from "./state"

@@ -115,7 +115,7 @@ describe("board items", () => {
       notes: [note("home-note", null), note("in", VIBE)],
       images: [
         image("home-img", null),
-        image("in-img", VIBE),
+        { ...image("in-img", VIBE), thumbId: "thumb-in-img" },
         image("keep", AI),
       ],
     })
@@ -129,7 +129,11 @@ describe("board items", () => {
     expect(next.bookmarks.some((b) => b.folderId === VIBE)).toBe(false)
     expect(next.bookmarks.map((b) => b.id)).not.toContain("bookmark-openai")
     expect(next.images.map((i) => i.id)).toEqual(["keep"])
-    expect(removedImageIds.sort()).toEqual(["blob-home-img", "blob-in-img"])
+    expect(removedImageIds.sort()).toEqual([
+      "blob-home-img",
+      "blob-in-img",
+      "thumb-in-img",
+    ])
     expect(counts).toEqual({ folders: 1, bookmarks: 4, notes: 2, images: 2 })
   })
 
@@ -149,7 +153,7 @@ describe("board items", () => {
     )
   })
 
-  it("MX-20 opening an image does nothing; folders and notes open", () => {
+  it("MX-20 opening an image views it; folders and notes open", () => {
     const state = demo({
       images: [
         {
@@ -166,7 +170,10 @@ describe("board items", () => {
       ],
       notes: [note("n1", null)],
     })
-    expect(openIntent(state, "img")).toEqual({ type: "none" })
+    expect(openIntent(state, "img")).toEqual({
+      type: "view-image",
+      id: "img",
+    })
     expect(openIntent(state, VIBE)).toEqual({
       type: "open-folder",
       folderId: VIBE,

@@ -175,7 +175,7 @@ export function deleteItems(
       notes: state.notes.length - notes.length,
       images: removedImages.length,
     },
-    removedImageIds: removedImages.map((i) => i.imageId),
+    removedImageIds: removedImages.flatMap(imageAssetIds),
   }
 }
 
@@ -227,6 +227,13 @@ export function describeContents(counts: ContentCounts): string {
   return parts.length > 0 ? parts.join(", ") : "Empty"
 }
 
+/** Every stored asset an image refers to: the original and its preview. */
+export function imageAssetIds(
+  image: Pick<BoardImage, "imageId" | "thumbId">
+): string[] {
+  return image.thumbId ? [image.imageId, image.thumbId] : [image.imageId]
+}
+
 /** Sentence form: "3 bookmarks and 1 note". */
 export function describeContentsSentence(counts: ContentCounts): string {
   const parts = countParts(counts)
@@ -238,6 +245,7 @@ export type OpenIntent =
   | { type: "edit-note"; id: string }
   | { type: "open-folder"; folderId: string }
   | { type: "open-url"; url: string }
+  | { type: "view-image"; id: string }
   | { type: "none" }
 
 export function openIntent(state: MarkxState, id: string): OpenIntent {
@@ -249,6 +257,8 @@ export function openIntent(state: MarkxState, id: string): OpenIntent {
       return { type: "open-folder", folderId: id }
     case "bookmark":
       return { type: "open-url", url: item.data.url }
+    case "image":
+      return { type: "view-image", id }
     default:
       return { type: "none" }
   }

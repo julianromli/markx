@@ -2,6 +2,7 @@ import { nanoid } from "nanoid"
 
 import {
   deleteItems as deleteBoardItems,
+  imageAssetIds,
   moveItems as moveBoardItems,
   parseBookmarkUrl,
 } from "./board-items"
@@ -890,7 +891,7 @@ export function createMarkxStore(
       future = []
       emit()
       void actions.enrichMissingBookmarks()
-      const referencedImageIds = new Set(state.images.map((i) => i.imageId))
+      const referencedImageIds = new Set(state.images.flatMap(imageAssetIds))
       void dependencies.sweepOrphanImages(referencedImageIds)
     },
     finishHydration() {
@@ -898,7 +899,7 @@ export function createMarkxStore(
       state = settleStaleEnrichStatus(state)
       emit()
       void actions.enrichMissingBookmarks()
-      const referencedImageIds = new Set(state.images.map((i) => i.imageId))
+      const referencedImageIds = new Set(state.images.flatMap(imageAssetIds))
       void dependencies.sweepOrphanImages(referencedImageIds)
     },
     async resolveConflictUseCloud() {

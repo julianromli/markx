@@ -1,3 +1,4 @@
+import { imageAssetIds } from "@/lib/markx/board-items"
 import type { MarkxState } from "@/lib/markx/types"
 
 function mergeById<T extends { id: string }>(
@@ -39,7 +40,7 @@ export function filterDeletedImageIdsForState(
   state: MarkxState
 ): string[] {
   if (!deletedImageIds || deletedImageIds.length === 0) return []
-  const retained = new Set(state.images.map((image) => image.imageId))
+  const retained = new Set(state.images.flatMap(imageAssetIds))
   return deletedImageIds.filter((id) => !retained.has(id))
 }
 

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { authMiddleware, requireUser } from "@/lib/auth/middleware"
+import { MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
 import {
   fetchImageAssetForUser,
   uploadImageAssetForUser,
@@ -8,26 +9,25 @@ import {
 
 const uploadSchema = z.object({
   imageId: z.string().min(1),
-  mime: z.string().min(1),
-  // Base64-encoded image bytes. Server functions serialize JSON, so we
-  // transport binary as a data URL string and decode on the server. This
-  // keeps the boundary simple and avoids multipart handling in the RPC
-  // layer; the client converts the Blob before calling.
-  dataUrl: z.string().min(1),
+  file: z
+    .file()
+    .max(MAX_IMAGE_BYTES, "Image exceeds the 20 MB upload limit")
+    .refine((file) => file.type.startsWith("image/"), "File must be an image"),
 })
 
 /**
  * Upload an image to private R2 on behalf of the authenticated caller.
  *
- * The client encodes the `Blob` as a data URL (`data:<mime>;base64,...`).
- * We decode it here, stream the raw bytes into R2 under the caller's
- * user-scoped key, and record the asset row. Owner isolation is enforced
+ * Takes `FormData` with `imageId` and `file`, so the bytes travel as-is
+ * instead of as a base64 string inside JSON. Owner isolation is enforced
  * both by the JWT-derived `userId` and the `users/{userId}/images/...`
  * key prefix.
  */
 export const uploadImageAsset = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(uploadSchema)
+  .validator((data: FormData) =>
+    uploadSchema.parse({ imageId: data.get("imageId"), file: data.get("file") })
+  )
   .handler(async ({ data, context }) => {
     const user = requireUser(context)
     return uploadImageAssetForUser(user.id, data)
@@ -36,13 +36,11 @@ export const uploadImageAsset = createServerFn({ method: "POST" })
 const fetchSchema = z.object({ imageId: z.string().min(1) })
 
 /**
- * Fetch an image blob from private R2 on behalf of the authenticated
- * caller.
+ * Fetch an image from private R2 on behalf of the authenticated caller.
  *
- * Returns the image as a data URL so the client can cache it in
- * IndexedDB and render it via a standard `<img src>`. The Worker verifies
- * the JWT, checks that the asset belongs to the caller, and only then
- * reads from R2 — the browser never touches the bucket binding directly.
+ * Returns the raw `Response` (404 when the asset is missing or not the
+ * caller's). The Worker verifies the JWT and ownership before it reads from
+ * R2 — the browser never touches the bucket binding directly.
  */
 export const fetchImageAsset = createServerFn({ method: "GET" })
   .middleware([authMiddleware])

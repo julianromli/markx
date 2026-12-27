@@ -4,12 +4,15 @@ import { toast } from "sonner"
 import { Board } from "@/components/markx/board"
 import type { BoardApi } from "@/components/markx/board"
 import { AuthDialog } from "@/components/markx/auth-dialog"
+import { ImageViewer } from "@/components/markx/image-viewer"
+import { ShareTokenContext } from "@/components/markx/share-token-context"
 import { ShareCta } from "@/components/markx/share-cta"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
+import { imageAssetIds } from "@/lib/markx/board-items"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { nextZ } from "@/lib/markx/state"
 import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
@@ -50,7 +53,16 @@ type SharedBoardViewProps = {
  * In "view" mode all edit callbacks are no-ops (read-only). In "edit"
  * mode a SharedBoardSyncEngine debounces optimistic saves.
  */
-export function SharedBoardView({ snapshot, token, mode, showDuplicate = true, onRequestEdit, onBack, showCreateCta = false }: SharedBoardViewProps) {
+export function SharedBoardView(props: SharedBoardViewProps) {
+  // The authenticated `/b/:id` route has no token and passes "".
+  return (
+    <ShareTokenContext value={props.token || null}>
+      <SharedBoard {...props} />
+    </ShareTokenContext>
+  )
+}
+
+function SharedBoard({ snapshot, token, mode, showDuplicate = true, onRequestEdit, onBack, showCreateCta = false }: SharedBoardViewProps) {
   const folderId = snapshot.state.folders.at(0)?.id ?? ""
   const [state, setState] = useState<MarkxState>(() => snapshot.state)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -150,7 +162,7 @@ export function SharedBoardView({ snapshot, token, mode, showDuplicate = true, o
         const next = deleteItems(prev, idSet)
         const deletedImageIds = prev.images
           .filter((i) => idSet.has(i.id))
-          .map((i) => i.imageId)
+          .flatMap(imageAssetIds)
         pendingSync.current = { state: next, deletedImageIds }
         return next
       })
@@ -203,12 +215,14 @@ export function SharedBoardView({ snapshot, token, mode, showDuplicate = true, o
     [editable]
   )
 
+  const [viewedImageId, setViewedImageId] = useState<string | null>(null)
   const handleOpenItem = useCallback(
     (id: string) => {
       const item = items.find((i) => i.id === id)
       if (item?.kind === "bookmark" && typeof window !== "undefined") {
         window.open(item.data.url, "_blank", "noopener,noreferrer")
       }
+      if (item?.kind === "image") setViewedImageId(id)
     },
     [items]
   )
@@ -358,6 +372,10 @@ export function SharedBoardView({ snapshot, token, mode, showDuplicate = true, o
         editingId={editingNoteId ?? undefined}
         boardApiRef={boardApiRef}
         readOnly={!editable}
+      />
+      <ImageViewer
+        image={state.images.find((i) => i.id === viewedImageId) ?? null}
+        onClose={() => setViewedImageId(null)}
       />
     </div>
   )

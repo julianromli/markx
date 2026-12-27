@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNotNull, lt } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm"
 
-import { decodeDataUrl, encodeDataUrl } from "@/lib/data-url"
+import { mapWithConcurrency } from "@/lib/concurrency"
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
 import { assets } from "@/lib/db/schema"
@@ -8,7 +8,6 @@ import {
   ASSET_CLEANUP_CONCURRENCY,
   ASSET_RETENTION_DAYS,
   assetKey,
-  mapWithConcurrency,
 } from "@/lib/server/asset-helpers"
 
 type AssetMutationDb = Pick<Database, "update">
@@ -73,18 +72,9 @@ export async function cleanupExpiredAssets(): Promise<void> {
 
 export async function uploadImageAssetForUser(
   userId: string,
-  input: { imageId: string; mime: string; dataUrl: string }
+  input: { imageId: string; file: Blob }
 ) {
-  let decoded: ReturnType<typeof decodeDataUrl>
-  try {
-    decoded = decodeDataUrl(input.dataUrl)
-  } catch {
-    return { ok: false as const, reason: "invalid_data_url" as const }
-  }
-  if (decoded.mime !== input.mime) {
-    return { ok: false as const, reason: "mime_mismatch" as const }
-  }
-
+  const mime = input.file.type
   const objectKey = assetKey(userId, input.imageId)
   const { env } = await import("cloudflare:workers")
 
@@ -96,7 +86,7 @@ export async function uploadImageAssetForUser(
           id: input.imageId,
           userId,
           objectKey,
-          mime: input.mime,
+          mime,
         })
         .onConflictDoNothing()
         .returning({ id: assets.id })
@@ -121,13 +111,13 @@ export async function uploadImageAssetForUser(
       }
 
       try {
-        await env.MARKX_BUCKET.put(objectKey, decoded.bytes, {
-          httpMetadata: { contentType: input.mime },
+        await env.MARKX_BUCKET.put(objectKey, input.file, {
+          httpMetadata: { contentType: mime },
         })
 
         await tx
           .update(assets)
-          .set({ mime: input.mime, deletedAt: null })
+          .set({ mime, deletedAt: null })
           .where(and(eq(assets.id, input.imageId), eq(assets.userId, userId)))
 
         return { ok: true as const, imageId: input.imageId, objectKey }
@@ -150,32 +140,39 @@ export async function uploadImageAssetForUser(
   })
 }
 
-export async function fetchImageAssetForUser(userId: string, imageId: string) {
+/** Streams the object from R2, so its size never counts against Worker memory. */
+export async function fetchImageAssetForUser(
+  userId: string,
+  imageId: string
+): Promise<Response> {
   const { env } = await import("cloudflare:workers")
 
-  return withDb(async ({ db }) => {
-    const ownedRows = await db
-      .select({ mime: assets.mime, deletedAt: assets.deletedAt })
+  const rows = await withDb(({ db }) =>
+    db
+      .select({ mime: assets.mime })
       .from(assets)
-      .where(and(eq(assets.id, imageId), eq(assets.userId, userId)))
+      .where(
+        and(
+          eq(assets.id, imageId),
+          eq(assets.userId, userId),
+          isNull(assets.deletedAt)
+        )
+      )
       .limit(1)
+  )
+  const owned = rows.at(0)
+  const object = owned
+    ? await env.MARKX_BUCKET.get(assetKey(userId, imageId))
+    : null
+  if (!owned || !object) return new Response("Not Found", { status: 404 })
 
-    if (ownedRows.length === 0 || ownedRows[0].deletedAt !== null) {
-      return { ok: false as const, reason: "not_found" as const }
-    }
-    const owned = ownedRows[0]
-
-    const object = await env.MARKX_BUCKET.get(assetKey(userId, imageId))
-    if (!object) {
-      return { ok: false as const, reason: "not_found" as const }
-    }
-
-    const mime = object.httpMetadata?.contentType ?? owned.mime
-    const bytes = new Uint8Array(await object.arrayBuffer())
-    return {
-      ok: true as const,
-      dataUrl: encodeDataUrl(bytes, mime),
-      mime,
-    }
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": object.httpMetadata?.contentType ?? owned.mime,
+      "Content-Length": String(object.size),
+      // The client keeps its own copy in IndexedDB.
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
   })
 }

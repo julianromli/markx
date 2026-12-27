@@ -83,6 +83,12 @@ export async function serveSharedBoardAsset(
   )
   headers.set("Cache-Control", "public, max-age=31536000, immutable")
   headers.set("X-Content-Type-Options", "nosniff")
+  // Originals are stored as uploaded and an SVG can carry scripts. `<img>`
+  // never runs them; this covers opening the URL directly.
+  headers.set(
+    "Content-Security-Policy",
+    "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+  )
 
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers })

@@ -1,8 +1,16 @@
-import { useEffect, useState } from "react"
+import { useContext, useEffect, useState } from "react"
+import { ImageBrokenIcon } from "@phosphor-icons/react/dist/csr/ImageBroken"
 
+import {
+  cardFrame,
+  cardFrameSelected,
+  cardMediaOutline,
+} from "@/components/markx/card-frame"
 import { ResizeHandle } from "@/components/markx/resize-handle"
+import { ShareTokenContext } from "@/components/markx/share-token-context"
 import { fitImageToWidth } from "@/lib/markx/geometry"
-import { getImageObjectUrl, resolveImageBlob } from "@/lib/markx/images"
+import { getCachedImageUrl, sharedAssetUrl } from "@/lib/markx/image-urls"
+import { resolvePreviewUrl } from "@/lib/markx/images"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
 
@@ -12,46 +20,82 @@ type ImageCardProps = {
   className?: string
 }
 
-export function ImageCard({ image, selected, className }: ImageCardProps) {
-  const [url, setUrl] = useState<string | null>(null)
-  const fitSize = fitImageToWidth(image.naturalWidth, image.naturalHeight)
-  const width = image.width ?? fitSize.width
-  const height = image.height ?? fitSize.height
+/** Preview URL, `null` once it is known to be missing, `undefined` meanwhile. */
+export function usePreviewUrl({
+  imageId,
+  thumbId,
+}: Pick<BoardImage, "imageId" | "thumbId">): string | null | undefined {
+  const shareToken = useContext(ShareTokenContext)
+  const assetId = thumbId ?? imageId
+  // A cached URL renders in the first paint, with no placeholder in between.
+  const ready = shareToken
+    ? sharedAssetUrl(shareToken, assetId)
+    : getCachedImageUrl(assetId)
+  const [resolved, setResolved] = useState<{
+    assetId: string
+    url: string | null
+  } | null>(null)
 
   useEffect(() => {
+    if (ready) return
     let cancelled = false
-    void resolveImageBlob(image.imageId).then((blob) => {
-      if (cancelled || !blob) return
-      setUrl(getImageObjectUrl(image.imageId, blob))
-    })
+    void resolvePreviewUrl({ imageId, thumbId })
+      .catch(() => undefined)
+      .then((url) => {
+        if (!cancelled) setResolved({ assetId, url: url ?? null })
+      })
     return () => {
       cancelled = true
     }
-  }, [image.imageId])
+  }, [assetId, imageId, ready, thumbId])
+
+  if (ready) return ready
+  return resolved?.assetId === assetId ? resolved.url : undefined
+}
+
+export function ImageCard({ image, selected, className }: ImageCardProps) {
+  const url = usePreviewUrl(image)
+  const fitSize = fitImageToWidth(image.naturalWidth, image.naturalHeight)
 
   return (
-    <div className={cn("relative", className)} style={{ width, height }}>
-      <div
-        className={cn(
-          "group relative h-full w-full overflow-hidden rounded-[12px] shadow-[3px_3px_8px_rgba(0,0,0,0.08),11px_10px_15px_rgba(0,0,0,0.06)]",
-          selected &&
-            "ring-2 ring-black/80 ring-offset-2 ring-offset-transparent"
-        )}
-      >
-        {url ? (
-          <img
-            src={url}
-            alt=""
-            className="image-preview-in size-full object-contain outline outline-1 outline-black/10"
-            draggable={false}
-            loading="lazy"
-          />
-        ) : (
-          <div className="flex size-full items-center justify-center bg-black/5">
+    <div
+      className={cn(
+        "group relative overflow-hidden bg-white",
+        cardFrame,
+        selected && cardFrameSelected,
+        className
+      )}
+      style={{
+        width: image.width ?? fitSize.width,
+        height: image.height ?? fitSize.height,
+      }}
+    >
+      {url ? (
+        <img
+          src={url}
+          alt=""
+          // The card already has the image's ratio; `cover` only absorbs the
+          // border's few pixels instead of leaving a sliver.
+          className={cn(
+            "image-preview-in size-full object-cover",
+            cardMediaOutline
+          )}
+          draggable={false}
+          loading="lazy"
+          decoding="async"
+        />
+      ) : (
+        <div className="flex size-full items-center justify-center bg-black/5">
+          {url === null ? (
+            <ImageBrokenIcon
+              className="size-6 text-black/35"
+              aria-label="Image unavailable"
+            />
+          ) : (
             <div className="size-6 animate-pulse rounded-full border-2 border-black/15 border-t-black/40" />
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       <ResizeHandle selected={selected} />
     </div>

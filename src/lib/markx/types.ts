@@ -51,7 +51,14 @@ export type Note = {
 export type BoardImage = {
   id: string
   folderId: string | null
+  /** Asset id of the untouched original. Used by view, copy, and download. */
   imageId: string
+  /**
+   * Asset id of the compressed preview the board renders. Absent when the
+   * original is already light, animated, or older than this field; the
+   * original is rendered then.
+   */
+  thumbId?: string
   mime: string
   naturalWidth: number
   naturalHeight: number

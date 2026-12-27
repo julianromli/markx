@@ -15,6 +15,7 @@ import { KeyboardIcon } from "@phosphor-icons/react/dist/csr/Keyboard"
 import { CloudIcon } from "@phosphor-icons/react/dist/csr/Cloud"
 import { CloudSlashIcon } from "@phosphor-icons/react/dist/csr/CloudSlash"
 import { CloudWarningIcon } from "@phosphor-icons/react/dist/csr/CloudWarning"
+import { PRIVACY_PATH } from "@/lib/site-meta"
 import { CursorIcon } from "@phosphor-icons/react/dist/csr/Cursor"
 
 function usePlatformMod() {
@@ -54,6 +55,15 @@ export function HelpDialog({
           <BasicsSection />
           <ShortcutsSection mod={mod} />
           <SyncSection />
+          {/* Full page load: the policy renders outside the workspace. */}
+          <a
+            href={PRIVACY_PATH}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block text-sm text-muted-foreground underline underline-offset-4"
+          >
+            Privacy policy
+          </a>
         </div>
       </DialogContent>
     </Dialog>

@@ -104,11 +104,13 @@ export const fetchSharedBoardImage = createServerFn({ method: "GET" })
 const saveSchema = z.object({
   boardId: z.string(),
   state: markxStateSchema,
+  /** The board the edits were made on. Tabs from an older version omit it. */
+  baseState: markxStateSchema.optional(),
   baseVersion: z.number().int().positive(),
   deletedImageIds: z.array(z.string()).optional(),
 })
 
-/** Save a shared board with optimistic version control (owner/editor). */
+/** Save a shared board, merged with what others changed (owner/editor). */
 export const saveSharedBoard = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(saveSchema)

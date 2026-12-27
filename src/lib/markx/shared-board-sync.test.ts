@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { threeWayMergeWorkspaceStates } from "@/lib/markx/merge-workspace"
 import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
 import type { SharedBoardSaveResult } from "@/lib/markx/shared-board"
 import { SYNC_STATE_DEBOUNCE_MS } from "@/lib/markx/sync-timings"
@@ -12,6 +13,7 @@ function makeSave(
   impl: (input: {
     boardId: string
     state: MarkxState
+    baseState: MarkxState
     baseVersion: number
     deletedImageIds: string[]
   }) => Promise<SharedBoardSaveResult>
@@ -82,7 +84,7 @@ describe("SharedBoardSyncEngine", () => {
       save,
     })
     let authoritative: MarkxState | undefined
-    engine.subscribe((_status, _conflict, state) => {
+    engine.subscribe((_status, state) => {
       if (state) authoritative = state
     })
 
@@ -90,65 +92,105 @@ describe("SharedBoardSyncEngine", () => {
     vi.advanceTimersByTime(DEBOUNCE)
     await vi.waitFor(() => expect(engine.getStatus()).toBe("saved"))
 
-    expect(engine.getConflict()).toBeUndefined()
     expect(authoritative?.notes.map((note) => note.id)).toEqual([
       "cloud-note",
       "local-note",
     ])
   })
 
-  it("keeps mid-save local edits when adopting server state", async () => {
-    const sent = stateWithNote("sent-note")
-    const during = stateWithNote("during-note")
-    let resolveSave!: (value: SharedBoardSaveResult) => void
-    const saveGate = new Promise<SharedBoardSaveResult>((resolve) => {
-      resolveSave = resolve
+  /** A server that merges like the real one, with one save held open. */
+  function createServer(state: MarkxState) {
+    const server = { state, version: 1, during: null as null | (() => void) }
+    const save = makeSave(async (input) => {
+      await Promise.resolve()
+      server.during?.()
+      server.during = null
+      server.state = threeWayMergeWorkspaceStates(
+        input.baseState,
+        input.state,
+        server.state
+      )
+      server.version += 1
+      return {
+        ok: true,
+        version: server.version,
+        updatedAt: "",
+        state: structuredClone(server.state),
+      }
     })
-    const save = makeSave(async () => saveGate)
-    const engine = new SharedBoardSyncEngine("board-1", createEmptyState(), 1, {
-      save,
-    })
+    const engine = new SharedBoardSyncEngine("board-1", state, 1, { save })
+    const settle = () => vi.advanceTimersByTimeAsync(DEBOUNCE * 5)
+    return { server, save, engine, settle }
+  }
 
-    engine.onStateChange(sent)
-    vi.advanceTimersByTime(DEBOUNCE)
-    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+  const twoNotes = (): MarkxState => ({
+    ...createEmptyState(),
+    notes: [...stateWithNote("a").notes, ...stateWithNote("b").notes],
+  })
+  const moved = (state: MarkxState, id: string, x: number): MarkxState => ({
+    ...state,
+    notes: state.notes.map((n) => (n.id === id ? { ...n, x } : n)),
+  })
+  const positions = (state: MarkxState) =>
+    Object.fromEntries(state.notes.map((n) => [n.id, n.x]))
 
-    engine.onStateChange(during)
-    resolveSave({
-      ok: true,
-      version: 5,
-      updatedAt: new Date().toISOString(),
-      state: sent,
-    })
-    await vi.advanceTimersByTimeAsync(0)
-
-    expect(engine.getLoadedState().notes.map((note) => note.id)).toEqual([
-      "sent-note",
-      "during-note",
-    ])
+  it("keeps moves and deletes made here and by others", async () => {
+    const { server, engine, settle } = createServer(twoNotes())
+    server.state = {
+      ...server.state,
+      notes: [server.state.notes[0], ...stateWithNote("theirs").notes],
+    }
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    await settle()
+    expect(positions(engine.getLoadedState())).toEqual({ a: 500, theirs: 0 })
+    expect(server.state).toEqual(engine.getLoadedState())
   })
 
-  it("surfaces a conflict and resolves to cloud-wins", async () => {
-    const cloudState = createEmptyState()
-    const save = makeSave(async () => ({
-      ok: false,
-      reason: "conflict",
-      cloudVersion: 9,
-      cloudState,
-      cloudUpdatedAt: new Date().toISOString(),
-    }))
-    const engine = new SharedBoardSyncEngine("board-1", createEmptyState(), 1, {
-      save,
-    })
-    engine.onStateChange(createEmptyState())
-    vi.advanceTimersByTime(DEBOUNCE)
-    await vi.waitFor(() => expect(engine.getStatus()).toBe("conflict"))
-    expect(engine.getConflict()?.cloudVersion).toBe(9)
+  it("keeps edits and deletes made while a save is on its way", async () => {
+    const { server, save, engine, settle } = createServer(twoNotes())
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    server.during = () => {
+      const now = moved(engine.getLoadedState(), "a", 700)
+      engine.onStateChange({
+        ...now,
+        notes: now.notes.filter((n) => n.id !== "b"),
+      })
+      server.state = {
+        ...server.state,
+        notes: [...server.state.notes, ...stateWithNote("theirs").notes],
+      }
+    }
+    await settle()
+    expect(positions(engine.getLoadedState())).toEqual({ a: 700, theirs: 0 })
+    expect(server.state).toEqual(engine.getLoadedState())
+    expect(save).toHaveBeenCalledTimes(2)
+  })
 
-    const adopted = await engine.resolveConflictUseCloud()
-    expect(adopted).toBe(cloudState)
+  it("only saves on close when there is something to save", async () => {
+    const idle = createServer(twoNotes())
+    await idle.engine.flushAndDestroy()
+    expect(idle.save).not.toHaveBeenCalled()
+
+    const { server, engine, settle } = createServer(twoNotes())
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    server.during = () => {
+      engine.onStateChange(moved(engine.getLoadedState(), "b", 900))
+      void engine.flushAndDestroy()
+    }
+    await settle()
+    expect(positions(server.state)).toEqual({ a: 500, b: 900 })
+  })
+
+  it("sends the edit again after a failed save", async () => {
+    const { server, save, engine, settle } = createServer(twoNotes())
+    save.mockRejectedValueOnce(new Error("network"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    await settle()
+    expect(engine.getStatus()).toBe("offline")
+    window.dispatchEvent(new Event("online"))
+    await settle()
     expect(engine.getStatus()).toBe("saved")
-    expect(engine.getConflict()).toBeUndefined()
+    expect(positions(server.state)).toEqual({ a: 500, b: 0 })
   })
 
   it("does not save while offline", async () => {

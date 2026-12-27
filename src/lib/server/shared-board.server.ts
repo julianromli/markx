@@ -12,7 +12,10 @@ import {
   sharedBoards,
   workspaces,
 } from "@/lib/db/schema"
-import { mergeWorkspaceStates } from "@/lib/markx/merge-workspace"
+import {
+  mergeWorkspaceStates,
+  threeWayMergeWorkspaceStates,
+} from "@/lib/markx/merge-workspace"
 import { isValidShareSlug } from "@/lib/markx/share-slug"
 import type { MarkxState } from "@/lib/markx/types"
 import type {
@@ -456,11 +459,30 @@ export async function fetchSharedBoardImageForUser(
   return streamPrivateAsset(image)
 }
 
+/**
+ * Always merge, even when the version matches: the owner also edits this
+ * folder from their own workspace, and that does not change the version.
+ */
+export function mergeBoardSave(
+  input: { state: MarkxState; baseState?: MarkxState; baseVersion: number },
+  cloud: MarkxState,
+  cloudVersion: number
+): MarkxState {
+  if (input.baseState) {
+    return threeWayMergeWorkspaceStates(input.baseState, input.state, cloud)
+  }
+  // Tabs opened before `baseState` existed.
+  return cloudVersion === input.baseVersion
+    ? input.state
+    : mergeWorkspaceStates(input.state, cloud)
+}
+
 export async function saveSharedBoardForUser(
   userId: string,
   input: {
     boardId: string
     state: MarkxState
+    baseState?: MarkxState
     baseVersion: number
     deletedImageIds?: string[]
   }
@@ -515,10 +537,11 @@ export async function saveSharedBoardForUser(
       const ownerState = parseWorkspaceState(workspace.state)
       const folderId = lockedBoard.folderId
       const cloudSlice = extractSlice(ownerState, folderId)
-      const sliceToWrite =
-        lockedBoard.version === input.baseVersion
-          ? input.state
-          : mergeWorkspaceStates(input.state, cloudSlice)
+      const sliceToWrite = mergeBoardSave(
+        input,
+        cloudSlice,
+        lockedBoard.version
+      )
 
       const newState = applySliceToOwner(ownerState, folderId, sliceToWrite)
 

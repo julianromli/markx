@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Board } from "@/components/markx/board"
@@ -88,27 +81,14 @@ function SharedBoard({
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const boardApiRef = useRef<BoardApi | null>(null)
   const trashRef = useRef<HTMLButtonElement>(null)
-  // Pending sync flushed after the state commit (keeps the setState updater pure).
-  const pendingSync = useRef<{
-    state: MarkxState
-    deletedImageIds: string[]
-  } | null>(null)
-
   const editable = mode === "edit"
-
-  useLayoutEffect(() => {
-    if (!pendingSync.current) return
-    const { state: next, deletedImageIds } = pendingSync.current
-    pendingSync.current = null
-    syncEngine?.onStateChange(next, deletedImageIds)
-  })
 
   // Editable: sync engine backed by the saveSharedBoard server fn.
   const syncEngine = useMemo<SharedBoardSyncEngine | null>(() => {
     if (!editable) return null
     return new SharedBoardSyncEngine(
       snapshot.boardId,
-      state,
+      snapshot.state,
       snapshot.version,
       {
         save: async (input) => {
@@ -125,25 +105,29 @@ function SharedBoard({
     }
   }, [syncEngine])
 
-  // Subscribe to sync status; auto-adopt cloud state on conflict (cloud-wins).
-  const [, forceRender] = useState(0)
-  useEffect(() => {
-    if (!syncEngine) return
-    return syncEngine.subscribe((_status, _conflict, authoritative) => {
-      if (authoritative) setState(authoritative)
-      forceRender((n) => n + 1)
-    })
-  }, [syncEngine])
+  // Every save brings back what others changed meanwhile.
+  useEffect(
+    () =>
+      syncEngine?.subscribe((_status, authoritative) => {
+        if (authoritative) setState(authoritative)
+      }),
+    [syncEngine]
+  )
 
-  useEffect(() => {
-    if (!syncEngine) return
-    if (syncEngine.getConflict()) {
-      void syncEngine.resolveConflictUseCloud().then((cloud) => {
-        setState(cloud)
-        toast.message("Another editor updated this board. Showing the latest.")
-      })
-    }
-  }, [syncEngine])
+  // Edits start from the engine's board, not from the last render, which may
+  // not have what the latest save brought in yet.
+  const edit = useCallback(
+    (
+      change: (prev: MarkxState) => MarkxState,
+      deletedImageIds: string[] = []
+    ) => {
+      if (!syncEngine) return
+      const next = change(syncEngine.getLoadedState())
+      setState(next)
+      syncEngine.onStateChange(next, deletedImageIds)
+    },
+    [syncEngine]
+  )
 
   const items = useMemo(
     () => selectWorkspaceItems(state, { mode: "folder", folderId }),
@@ -152,88 +136,54 @@ function SharedBoard({
 
   const handleMoveItems = useCallback(
     (updates: Array<{ id: string; x: number; y: number }>) => {
-      if (!editable || updates.length === 0) return
+      if (updates.length === 0) return
       const map = new Map(updates.map((u) => [u.id, u]))
-      setState((prev) => {
-        const next = moveItems(prev, map)
-        pendingSync.current = { state: next, deletedImageIds: [] }
-        return next
-      })
+      edit((prev) => moveItems(prev, map))
     },
-    [editable]
+    [edit]
   )
 
   const handleResizeItem = useCallback(
-    (id: string, rect: { x: number; width: number; height: number }) => {
-      if (!editable) return
-      setState((prev) => {
-        const next = resizeItem(prev, id, rect)
-        pendingSync.current = { state: next, deletedImageIds: [] }
-        return next
-      })
-    },
-    [editable]
+    (id: string, rect: { x: number; width: number; height: number }) =>
+      edit((prev) => resizeItem(prev, id, rect)),
+    [edit]
   )
 
   const handleTrashDrop = useCallback(
     (ids: string[]) => {
-      if (!editable || ids.length === 0) return
+      if (!syncEngine || ids.length === 0) return
       const idSet = new Set(ids)
-      setState((prev) => {
-        const next = deleteItems(prev, idSet)
-        const deletedImageIds = prev.images
-          .filter((i) => idSet.has(i.id))
-          .flatMap(imageAssetIds)
-        pendingSync.current = { state: next, deletedImageIds }
-        return next
-      })
+      const deletedImageIds = syncEngine
+        .getLoadedState()
+        .images.filter((i) => idSet.has(i.id))
+        .flatMap(imageAssetIds)
+      edit((prev) => deleteItems(prev, idSet), deletedImageIds)
       setSelectedIds(new Set())
     },
-    [editable]
+    [edit, syncEngine]
   )
 
   const handleCommitNote = useCallback(
-    (id: string, content: string) => {
-      if (!editable) return
-      setState((prev) => {
-        const next = {
-          ...prev,
-          notes: prev.notes.map((n) => (n.id === id ? { ...n, content } : n)),
-        }
-        pendingSync.current = { state: next, deletedImageIds: [] }
-        return next
-      })
-    },
-    [editable]
+    (id: string, content: string) =>
+      edit((prev) => updateNote(prev, id, { content })),
+    [edit]
   )
 
   const handleNoteStyleChange = useCallback(
-    (id: string, style: Partial<Pick<Note, "color" | "font" | "fontSize">>) => {
-      if (!editable) return
-      setState((prev) => {
-        const next = {
-          ...prev,
-          notes: prev.notes.map((n) => (n.id === id ? { ...n, ...style } : n)),
-        }
-        pendingSync.current = { state: next, deletedImageIds: [] }
-        return next
-      })
-    },
-    [editable]
+    (id: string, style: Partial<Pick<Note, "color" | "font" | "fontSize">>) =>
+      edit((prev) => updateNote(prev, id, style)),
+    [edit]
   )
 
   const handleRaiseZ = useCallback(
     (ids: string[]) => {
-      if (!editable || ids.length === 0) return
-      setState((prev) => {
+      if (ids.length === 0) return
+      edit((prev) => {
         const { z, zCounter } = nextZ(prev)
-        const idSet = new Set(ids)
-        const next = raiseZ(prev, idSet, z, zCounter)
-        pendingSync.current = { state: next, deletedImageIds: [] }
-        return next
+        return raiseZ(prev, new Set(ids), z, zCounter)
       })
     },
-    [editable]
+    [edit]
   )
 
   const [viewedImageId, setViewedImageId] = useState<string | null>(null)
@@ -448,6 +398,17 @@ function resizeItem(
     bookmarks: patch(state.bookmarks),
     notes: patch(state.notes),
     images: patch(state.images),
+  }
+}
+
+function updateNote(
+  state: MarkxState,
+  id: string,
+  patch: Partial<Note>
+): MarkxState {
+  return {
+    ...state,
+    notes: state.notes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
   }
 }
 

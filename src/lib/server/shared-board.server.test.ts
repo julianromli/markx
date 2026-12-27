@@ -11,7 +11,7 @@ import { parseSharedBoardAssetPath } from "@/lib/server/shared-board-asset"
 describe("generateShareToken", () => {
   it("produces short tokens without look-alike characters", () => {
     for (let i = 0; i < 200; i++) {
-      expect(generateShareToken()).toMatch(/^[2-9a-km-zA-HJKMNP-Z]{8}$/)
+      expect(generateShareToken()).toMatch(/^[2-9a-km-np-zA-HJKMNP-Z]{8}$/)
     }
   })
 

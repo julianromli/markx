@@ -1,14 +1,26 @@
-# markx
+<div align="center">
+  <img src="public/brand/markx-logo-flat.svg" width="88" height="88" alt="" />
+  <h1>markx</h1>
+  <p>A spatial bookmark board. Drop links, notes, images, and folders onto an<br />infinite canvas and arrange them your way.</p>
+  <p>
+    <a href="https://markx.app"><strong>Open markx.app</strong></a> ·
+    <a href="CONTRIBUTING.md">Contribute</a> ·
+    <a href="https://github.com/julianromli/markx/issues">Report a bug</a>
+  </p>
+  <p>
+    <a href="https://github.com/julianromli/markx/actions/workflows/ci.yml"><img src="https://github.com/julianromli/markx/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
+  </p>
+</div>
 
-A spatial bookmark board. Drop links, notes, images, and folders onto an infinite
-canvas and arrange them your way.
+![A markx folder with four link previews and two sticky notes on a dotted canvas](docs/images/board.webp)
 
-**[Open markx.app](https://markx.app)** · [Report a bug](https://github.com/julianromli/markx/issues) · [Contribute](CONTRIBUTING.md)
-
-markx is free for everyone, with no paid plan and no item limit, and open source
-under the MIT License.
+markx is free for everyone and open source. There is no paid plan and no item
+limit.
 
 ## What it does
+
+<img src="docs/images/mobile.webp" width="160" align="right" alt="The same kind of board on a phone" />
 
 - **Works without an account.** Your board stays in your browser and works
   offline.
@@ -16,6 +28,8 @@ under the MIT License.
 - **Shares folders.** Send a link that lets people view, or edit with you.
 - **Saves from any tab** with the [Chrome extension](extension/README.md).
 - **Connects to AI apps** through a remote MCP server.
+
+<br clear="both" />
 
 ## Run it locally
 
@@ -29,27 +43,29 @@ bun run dev      # http://localhost:3000
 This starts guest mode. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add
 sign-in, sync, and sharing.
 
-## MCP server
+## Connect an AI app
 
-`https://mcp.markx.app` is a remote [MCP](https://modelcontextprotocol.io)
-server (Streamable HTTP, stateless) that lets AI apps manage a signed-in user's workspace:
-folders, bookmarks, notes, images, layout, search, sharing, and shared boards.
-Users add the URL to their app and sign in with their markx
-account; `/connect` has per-app setup steps and lists connected apps with a
-Disconnect button.
+Add `https://mcp.markx.app` to any app that supports remote
+[MCP](https://modelcontextprotocol.io) servers, then sign in with your markx
+account. It can read and organize your folders, links, notes, and images, and
+you choose whether it may make changes. Setup steps for each app are at
+[markx.app/connect](https://markx.app/connect).
 
 ```bash
 claude mcp add --transport http markx https://mcp.markx.app
 ```
 
-[docs/architecture.md](docs/architecture.md) covers how it works.
-
 ## Built with
 
-[TanStack Start](https://tanstack.com/start), React 19, and TypeScript ·
-[shadcn/ui](https://ui.shadcn.com/) and Tailwind CSS v4 ·
-[Tiptap](https://tiptap.dev/) for notes · IndexedDB in the browser ·
-[Neon](https://neon.tech) Postgres and Auth · Cloudflare Workers, R2, and KV
+| | |
+| --- | --- |
+| App | [TanStack Start](https://tanstack.com/start), React 19, TypeScript |
+| Interface | [shadcn/ui](https://ui.shadcn.com/), Tailwind CSS v4, [Tiptap](https://tiptap.dev/) |
+| Storage | IndexedDB in the browser, [Neon](https://neon.tech) Postgres and Auth |
+| Hosting | Cloudflare Workers, R2, and KV |
+
+[docs/architecture.md](docs/architecture.md) covers the MCP server and how the
+hosted app is run.
 
 ## Contributing
 

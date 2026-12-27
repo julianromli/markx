@@ -82,6 +82,9 @@ builds, so a preview never touches production data:
   on the Neon branch `preview` before testing, and on `production` before
   merging.
 - Sign in to a preview with any email; accounts there are separate.
+- Never give a variable in `env.preview` the name of a Worker secret. A deploy
+  takes its secrets from the latest uploaded version, which may be a preview, so
+  that would delete the secret from production.
 - Bindings are not inherited: add a new one to both places in `wrangler.jsonc`.
 
 ## Adding shadcn components

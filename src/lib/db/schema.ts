@@ -208,6 +208,20 @@ export const sharedBoardLinks = pgTable(
 )
 
 /**
+ * Every custom link name ever used, with the owner who used it first.
+ *
+ * Rows are never removed. A name stays with its owner after they rename,
+ * regenerate or unshare, so an old link can never open someone else's board.
+ */
+export const sharedBoardSlugs = pgTable("shared_board_slugs", {
+  slug: text("slug").primaryKey().notNull(),
+  ownerUserId: text("owner_user_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .default(sql`now()`),
+})
+
+/**
  * Image assets for a shared board stay in the owner's `assets` table and
  * R2 bucket (live-reference model). The public asset endpoint resolves
  * a share token + imageId to the owner's asset row and streams the blob.

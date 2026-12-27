@@ -6,6 +6,7 @@ import {
   assets,
   sharedBoardLinks,
   sharedBoardMembers,
+  sharedBoardSlugs,
   sharedBoards,
   workspaces,
 } from "@/lib/db/schema"
@@ -842,8 +843,11 @@ export async function regenerateLinkForUser(
 
 /**
  * Replace the share link's token with a slug the owner picked. The previous
- * link stops working, the same as regenerating it. The unique index on
- * `token` decides who gets a slug, so two owners cannot race for one.
+ * link stops working, the same as regenerating it.
+ *
+ * The slug is reserved for this owner for good (see `sharedBoardSlugs`).
+ * Both that table and the `token` index are unique, so two owners cannot
+ * race for one name.
  */
 export async function updateLinkSlugForUser(
   userId: string,
@@ -856,14 +860,30 @@ export async function updateLinkSlugForUser(
       return { ok: false, reason: "not_found" }
     }
     try {
-      const rows = await db
-        .update(sharedBoardLinks)
-        .set({ token: slug })
-        .where(eq(sharedBoardLinks.boardId, boardId))
-        .returning({ token: sharedBoardLinks.token })
-      return rows.length > 0
-        ? { ok: true, token: rows[0].token }
-        : { ok: false, reason: "not_found" }
+      return await db.transaction(
+        async (tx): Promise<UpdateShareSlugResult> => {
+          // Returns no row when the name belongs to another owner.
+          const reserved = await tx
+            .insert(sharedBoardSlugs)
+            .values({ slug, ownerUserId: userId })
+            .onConflictDoUpdate({
+              target: sharedBoardSlugs.slug,
+              set: { ownerUserId: userId },
+              setWhere: eq(sharedBoardSlugs.ownerUserId, userId),
+            })
+            .returning({ slug: sharedBoardSlugs.slug })
+          if (reserved.length === 0) return { ok: false, reason: "taken" }
+
+          const rows = await tx
+            .update(sharedBoardLinks)
+            .set({ token: slug })
+            .where(eq(sharedBoardLinks.boardId, boardId))
+            .returning({ token: sharedBoardLinks.token })
+          return rows.length > 0
+            ? { ok: true, token: rows[0].token }
+            : { ok: false, reason: "not_found" }
+        }
+      )
     } catch (error) {
       if (isUniqueViolation(error)) return { ok: false, reason: "taken" }
       throw error

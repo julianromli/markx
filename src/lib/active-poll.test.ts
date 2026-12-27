@@ -1,0 +1,43 @@
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { startActivePoll } from "@/lib/active-poll"
+
+const move = () => window.dispatchEvent(new Event("pointermove"))
+
+describe("startActivePoll", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it("polls on the interval while there is input", () => {
+    const poll = vi.fn()
+    const stop = startActivePoll(poll, 1000)
+    move()
+    expect(poll).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
+    expect(poll).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("stays silent on an unattended tab and catches up once on input", () => {
+    const poll = vi.fn()
+    const stop = startActivePoll(poll, 1000)
+    vi.advanceTimersByTime(60_000)
+    expect(poll).not.toHaveBeenCalled()
+    move()
+    move()
+    expect(poll).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("stops", () => {
+    const poll = vi.fn()
+    const stop = startActivePoll(poll, 1000)
+    vi.advanceTimersByTime(1000)
+    stop()
+    move()
+    vi.advanceTimersByTime(5000)
+    expect(poll).not.toHaveBeenCalled()
+  })
+})

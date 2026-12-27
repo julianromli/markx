@@ -8,7 +8,7 @@ export const SYNC_RETRY_DEBOUNCE_MS = 500
 /** First wait before retrying failed image uploads; doubles each time. */
 export const UPLOAD_RETRY_BASE_MS = 5000
 /**
- * Version probe while the tab is visible. Longer than Neon autosuspend so
- * an idle tab can sleep. Visibility changes still probe immediately.
+ * Version probe while the tab is in use. Returning to the tab still probes
+ * immediately.
  */
 export const SYNC_VERSION_POLL_MS = NEON_IDLE_POLL_MS

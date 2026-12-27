@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lt } from "drizzle-orm"
+import { and, eq, gte, inArray, isNull, lt, min } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
@@ -8,6 +8,11 @@ import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
 import type { MarkxState } from "@/lib/markx/types"
 import { ASSET_CLEANUP_BATCH, assetKey } from "@/lib/server/asset-helpers"
+import {
+  noteAssetPurgeDue,
+  readAssetPurgeDue,
+  resetAssetPurgeDue,
+} from "@/lib/server/edge-kv.server"
 
 type AssetMutationDb = Pick<Database, "update">
 
@@ -41,6 +46,7 @@ export async function reconcileAssetRows(
           inArray(assets.id, removed)
         )
       )
+    await noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
   }
 
   const referenced = state.images.flatMap(imageAssetIds)
@@ -56,6 +62,18 @@ export async function reconcileAssetRows(
         )
       )
   }
+}
+
+/**
+ * Daily cron entry. Skips the database, and so a Neon wake, on days when no
+ * asset is due. Sundays always run, in case KV lost the due time.
+ */
+export async function cleanupExpiredAssetsIfDue(now: Date): Promise<void> {
+  if (now.getUTCDay() !== 0) {
+    const dueAt = await readAssetPurgeDue()
+    if (dueAt === null || dueAt > now.getTime()) return
+  }
+  await cleanupExpiredAssets()
 }
 
 /**
@@ -92,6 +110,13 @@ export async function cleanupExpiredAssets(): Promise<void> {
         return expired.length
       })
     } while (purged > 0)
+
+    const [next] = await db
+      .select({ deletedAt: min(assets.deletedAt) })
+      .from(assets)
+    await resetAssetPurgeDue(
+      next.deletedAt ? next.deletedAt.getTime() + ASSET_RETENTION_MS : null
+    )
   })
 }
 
@@ -108,6 +133,9 @@ export async function uploadImageAssetForUser(
   const mime = input.file.type
   const deletedAt = input.pending ? new Date() : null
   const objectKey = assetKey(userId, input.imageId)
+  if (deletedAt) {
+    await noteAssetPurgeDue(deletedAt.getTime() + ASSET_RETENTION_MS)
+  }
   const { env } = await import("cloudflare:workers")
 
   return withDb(async ({ db }) => {

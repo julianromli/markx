@@ -38,6 +38,7 @@ import {
   reconcileAssetRows,
   streamPrivateAsset,
 } from "@/lib/server/assets.server"
+import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
 import {
   assertWorkspaceEntityLimit,
   getEntitlementsForUser,
@@ -496,7 +497,11 @@ export async function saveSharedBoardForUser(
       }
     }
 
-    const entitlements = await getEntitlementsForUser(board.ownerUserId)
+    const entitlements = await getEntitlementsForUser(
+      board.ownerUserId,
+      undefined,
+      db
+    )
 
     const outcome = await db.transaction(async (tx) => {
       const lockedBoardRows = await tx
@@ -583,6 +588,7 @@ export async function saveSharedBoardForUser(
         version: boardUpdated[0].version,
         updatedAt: boardUpdated[0].updatedAt,
         state: sliceToWrite,
+        workspaceVersion: wsUpdated[0].version,
       }
     })
 
@@ -611,6 +617,7 @@ export async function saveSharedBoardForUser(
         : { ok: false, reason: "error", message: "Board not found" }
     }
 
+    await publishWorkspaceVersion(board.ownerUserId, outcome.workspaceVersion)
     return {
       ok: true,
       version: outcome.version,
@@ -745,7 +752,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       zCounter: nextZ,
     }
 
-    const entitlements = await getEntitlementsForUser(userId, newState)
+    const entitlements = await getEntitlementsForUser(userId, newState, db)
     const limit = assertWorkspaceEntityLimit(entitlements, newState)
     if (!limit.ok) {
       return {
@@ -793,6 +800,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
         : { ok: false, reason: "error", message: "Workspace not found" }
     }
 
+    await publishWorkspaceVersion(userId, updated.version)
     return {
       ok: true,
       version: updated.version,

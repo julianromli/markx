@@ -27,6 +27,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { startActivePoll } from "@/lib/active-poll"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { signOut } from "@/lib/markx/auth-actions"
 import {
@@ -46,6 +47,9 @@ import type {
   ProCouponValidation,
   UserEntitlements,
 } from "@/lib/server/subscription"
+
+const CHECKOUT_POLL_MS = 4000
+const CHECKOUT_STEADY_POLL_MS = 10 * 60 * 1000
 
 /**
  * Account menu shown in the header when the user is signed in.
@@ -251,10 +255,30 @@ export function AccountMenu() {
       }
     }
     void poll()
-    const timer = setInterval(() => void poll(), 4000)
+    // Someone paying from their phone does not touch this tab, so poll
+    // steadily at first. After that only poll while the tab is in use: each
+    // poll queries the database, and a forgotten dialog would never let it
+    // sleep.
+    let stop = startPolling()
+    function startPolling() {
+      const timer = setInterval(() => {
+        if (document.visibilityState === "visible") void poll()
+      }, CHECKOUT_POLL_MS)
+      return () => clearInterval(timer)
+    }
+    const slowDown = setTimeout(() => {
+      stop()
+      stop = startActivePoll(() => void poll(), CHECKOUT_POLL_MS)
+    }, CHECKOUT_STEADY_POLL_MS)
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") void poll()
+    }
+    document.addEventListener("visibilitychange", handleVisible)
     return () => {
       cancelled = true
-      clearInterval(timer)
+      stop()
+      clearTimeout(slowDown)
+      document.removeEventListener("visibilitychange", handleVisible)
     }
   }, [session, paid])
 

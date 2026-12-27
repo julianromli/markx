@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   buildAuthProxyHeaders,
   buildAuthTargetUrl,
+  isAnonymousSessionCheck,
   isAuthProxyPath,
   isEmailOtpSendPath,
   rewriteAuthCookie,
@@ -21,6 +22,29 @@ describe("auth proxy helpers", () => {
     ).toBe(true)
     expect(isEmailOtpSendPath("/api/auth/sign-in/email-otp")).toBe(false)
     expect(isEmailOtpSendPath("/api/auth/email-otp/verify-email")).toBe(false)
+  })
+
+  it("answers only session checks that cannot find a session", () => {
+    const check = (
+      headers: Record<string, string>,
+      path = "get-session",
+      method = "GET"
+    ) =>
+      isAnonymousSessionCheck({
+        method,
+        url: `https://markx.app/api/auth/${path}`,
+        headers: new Headers(headers),
+      } as Request)
+
+    expect(check({})).toBe(true)
+    expect(check({ cookie: "theme=dark" })).toBe(true)
+    expect(check({}, "get-session?disableCookieCache=true")).toBe(true)
+
+    expect(check({ cookie: "__Secure-neon-auth.session_token=a" })).toBe(false)
+    expect(check({ authorization: "Bearer a" })).toBe(false)
+    expect(check({}, "get-session?neon_auth_session_verifier=a")).toBe(false)
+    expect(check({}, "token")).toBe(false)
+    expect(check({}, "get-session", "POST")).toBe(false)
   })
 
   it("resolves auth subpaths against the full managed-auth base path", () => {

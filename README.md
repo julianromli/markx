@@ -64,6 +64,9 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
+- **Shared namespace.** `markx:` keys in `OAUTH_KV` are not OAuth data. They let
+  common checks skip Postgres, so Neon can stay suspended (see
+  `src/lib/server/edge-kv.server.ts` and `src/lib/auth/jwt.ts`).
 
 ## Branch previews
 

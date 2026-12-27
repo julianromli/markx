@@ -7,6 +7,7 @@ import { countMarkxEntities } from "@/lib/markx/entity-count"
 import { createEmptyState } from "@/lib/markx/seed"
 import type { MarkxState } from "@/lib/markx/types"
 import { reconcileAssetRows } from "@/lib/server/assets.server"
+import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 import {
   applySliceToOwner,
@@ -156,7 +157,7 @@ export async function mutateBoard<T>(
       db
     )
 
-    return db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
       // Same lock order as saveSharedBoardForUser: board, then workspace.
       // Checked again under lock: the editor may have been removed since.
       const board = boardId
@@ -166,7 +167,7 @@ export async function mutateBoard<T>(
       const before = parseWorkspaceState(workspace.state)
       const visible = board ? extractSlice(before, board.folderId) : before
       const { state, result, removedImageIds } = mutate(visible)
-      if (state === visible) return result
+      if (state === visible) return { result, version: null }
 
       const after = board
         ? applySliceToOwner(before, board.folderId, state)
@@ -193,7 +194,11 @@ export async function mutateBoard<T>(
           .where(eq(sharedBoards.id, board.id))
       }
       await reconcileAssetRows(tx, ownerUserId, after, removedImageIds)
-      return result
+      return { result, version: workspace.version + 1 }
     })
+    if (outcome.version !== null) {
+      await publishWorkspaceVersion(ownerUserId, outcome.version)
+    }
+    return outcome.result
   })
 }

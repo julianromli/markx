@@ -41,8 +41,11 @@ export async function getDb() {
   const sql = postgres(connectionString, {
     // Hyperdrive already pools; a small local max keeps Workers memory lean.
     max: 5,
-    // Use `prepare: false` so Hyperdrive can cache prepared statements.
+    // Keeps Hyperdrive's query cache out of the way: it could serve a
+    // workspace from before the caller's last save for up to a minute.
     prepare: false,
+    // No array columns, so skip the pg_type query on every new connection.
+    fetch_types: false,
     // Close an idle socket if `sql.end()` is skipped (seconds).
     idle_timeout: 20,
   })

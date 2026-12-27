@@ -35,11 +35,12 @@
       "bucket_name": "markx"
     }
   ],
-  // OAuth clients, grants, and tokens for the MCP server. No id on purpose:
-  // the first `wrangler deploy` creates the namespace and links it.
+  // OAuth clients, grants, and tokens for the MCP server. Keep the id: without
+  // it every branch build tries to create the namespace again and fails.
   "kv_namespaces": [
     {
-      "binding": "OAUTH_KV"
+      "binding": "OAUTH_KV",
+      "id": "54804cc74202467b9adea44940c80f75"
     }
   ],
   "hyperdrive": [

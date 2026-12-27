@@ -58,8 +58,9 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 - **Domains.** `wrangler.jsonc` lists every custom domain of the Worker,
   because a deploy detaches the ones it does not list. The consent page stays on
   `markx.app`, where the session cookie is.
-- **Storage.** Grants and tokens live in the `OAUTH_KV` namespace. It has no
-  `id` in `wrangler.jsonc`: the first `wrangler deploy` creates and links it.
+- **Storage.** Grants and tokens live in the `OAUTH_KV` namespace, which
+  production and branch previews share. Tokens only work on the host that
+  issued them.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything

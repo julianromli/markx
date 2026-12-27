@@ -52,8 +52,11 @@ export function filterDeletedImageIdsForState(
  *   open tab from overwriting a bookmark the extension just wrote.
  * - Local deletes (in base, missing locally) are honored.
  * - Cloud deletes (in base, missing in cloud) are honored.
- * - When both sides still have the same id, cloud wins (matches
- *   {@link mergeWorkspaceStates}).
+ * - Items both sides still have are merged field by field, see
+ *   {@link mergeItem}.
+ *
+ * An item the cloud did not change keeps its local object, so adopting a
+ * remote change only renders the cards that really changed.
  */
 export function threeWayMergeWorkspaceStates(
   base: MarkxState,
@@ -70,6 +73,34 @@ export function threeWayMergeWorkspaceStates(
   }
 }
 
+function isSameItem<T extends object>(a: T, b: T): boolean {
+  if (a === b) return true
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof T>
+  return [...keys].every((key) => Object.is(a[key], b[key]))
+}
+
+/**
+ * Combine two versions of one item, so moving a card here and editing it on
+ * another device both survive. When both sides changed the same field, the
+ * local value wins: it is the one the user is looking at.
+ */
+function mergeItem<T extends object>(
+  base: T | undefined,
+  local: T,
+  cloud: T
+): T {
+  if (!base || isSameItem(cloud, base) || isSameItem(local, cloud)) return local
+  if (isSameItem(local, base)) return cloud
+  const merged = { ...cloud }
+  const keys = new Set([...Object.keys(base), ...Object.keys(local)])
+  for (const key of keys as Set<keyof T>) {
+    if (Object.is(local[key], base[key])) continue
+    if (key in local) merged[key] = local[key]
+    else delete merged[key]
+  }
+  return merged
+}
+
 function threeWayById<T extends { id: string }>(
   base: readonly T[],
   local: readonly T[],
@@ -77,20 +108,16 @@ function threeWayById<T extends { id: string }>(
 ): T[] {
   const baseMap = new Map(base.map((item) => [item.id, item]))
   const localMap = new Map(local.map((item) => [item.id, item]))
-  const cloudMap = new Map(cloud.map((item) => [item.id, item]))
 
   const kept = new Map<string, T>()
   // Cloud order first so remote additions land where the cloud put them.
   for (const item of cloud) {
-    const inBase = baseMap.has(item.id)
-    const inLocal = localMap.has(item.id)
-    if (!inBase || inLocal) kept.set(item.id, item)
+    const mine = localMap.get(item.id)
+    if (mine) kept.set(item.id, mergeItem(baseMap.get(item.id), mine, item))
+    else if (!baseMap.has(item.id)) kept.set(item.id, item)
   }
   for (const item of local) {
-    if (kept.has(item.id)) continue
-    const inBase = baseMap.has(item.id)
-    const inCloud = cloudMap.has(item.id)
-    if (!inBase && !inCloud) kept.set(item.id, item)
+    if (!kept.has(item.id) && !baseMap.has(item.id)) kept.set(item.id, item)
   }
   return [...kept.values()]
 }

@@ -26,7 +26,7 @@ export function useAuthSession() {
 /**
  * React hook for the current sync status (shown in the header).
  *
- * Returns `{ status, conflict, staleBannerVisible, engine }` where `status`
+ * Returns `{ status, conflict, engine }` where `status`
  * is one of: `idle` (guest), `saved`, `saving`, `offline`, `conflict`, `error`.
  *
  * Also subscribes to the store so it re-renders when the sync engine is
@@ -35,7 +35,6 @@ export function useAuthSession() {
 export function useSyncStatus(): {
   status: SyncStatus
   conflict: ConflictData | undefined
-  staleBannerVisible: boolean
   engine: SyncEngine | null
 } {
   const storeApi = useMarkxStore()
@@ -46,11 +45,9 @@ export function useSyncStatus(): {
   const [state, setState] = useState<{
     status: SyncStatus
     conflict: ConflictData | undefined
-    staleBannerVisible: boolean
   }>({
     status: engine?.getStatus() ?? "idle",
     conflict: engine?.getConflict(),
-    staleBannerVisible: engine?.isStaleBannerVisible() ?? false,
   })
 
   useEffect(() => {
@@ -58,20 +55,17 @@ export function useSyncStatus(): {
       setState({
         status: "idle",
         conflict: undefined,
-        staleBannerVisible: false,
       })
       return
     }
     setState({
       status: engine.getStatus(),
       conflict: engine.getConflict(),
-      staleBannerVisible: engine.isStaleBannerVisible(),
     })
     return engine.subscribe((status, conflict) => {
       setState({
         status,
         conflict,
-        staleBannerVisible: engine.isStaleBannerVisible(),
       })
     })
   }, [engine])

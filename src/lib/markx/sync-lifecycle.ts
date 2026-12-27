@@ -26,12 +26,12 @@ export function refreshEngineInBackground(
       if (cancelled() || store.getSyncEngine() !== engine) return
       await engine.resendUnsentEdits()
       if (cancelled() || store.getSyncEngine() !== engine) return
-      // Last-writer-wins: do not auto-adopt cloud on revisit. Only mark stale.
-      await engine.checkRemoteVersion()
+      // The board was painted from this device's cache. Catch up quietly.
+      await engine.pullRemoteChanges()
       if (cancelled() || store.getSyncEngine() !== engine) return
-      console.info("[markx init] checked remote version")
+      console.info("[markx init] checked for remote changes")
     } catch (err) {
-      console.error("[markx init] background version check failed", err)
+      console.error("[markx init] background refresh failed", err)
     }
   })()
 }

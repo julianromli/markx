@@ -129,11 +129,23 @@ describe("threeWayMergeWorkspaceStates", () => {
     expect(merged.bookmarks.map((item) => item.id)).toEqual(["keep"])
   })
 
-  it("lets the cloud win when both sides changed the same entity", () => {
+  it("merges one entity field by field, and local wins a shared field", () => {
     const base = stateWithFolder("same", "base-name")
     const local = stateWithFolder("same", "local-name")
     const cloud = stateWithFolder("same", "cloud-name")
+    local.folders[0].x = 500
+    cloud.folders[0].y = 300
     const merged = threeWayMergeWorkspaceStates(base, local, cloud)
-    expect(merged.folders[0]?.name).toBe("cloud-name")
+    expect(merged.folders).toEqual([
+      { id: "same", name: "local-name", x: 500, y: 300, z: 1 },
+    ])
+  })
+
+  it("keeps the local entity when only the other side is unchanged", () => {
+    const base = stateWithFolder("same")
+    const local = stateWithFolder("same", "renamed")
+    const cloud = stateWithFolder("same")
+    const merged = threeWayMergeWorkspaceStates(base, local, cloud)
+    expect(merged.folders[0]).toBe(local.folders[0])
   })
 })

@@ -28,7 +28,6 @@ import {
   isEditableEventTarget,
   isOverlayActive,
 } from "@/components/markx/use-workspace-global-events"
-import { StaleWorkspaceBanner } from "@/components/markx/stale-workspace-banner"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -457,7 +456,6 @@ export function AppShell({
       </aside>
 
       <main className="relative col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col md:col-start-2">
-        <StaleWorkspaceBanner />
         <div className="relative min-h-0 min-w-0 flex-1">
           {zoomStore && onZoomPreset && onZoomFit ? (
             <div className="pointer-events-none absolute top-3 right-3 z-20 md:hidden">

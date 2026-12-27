@@ -307,6 +307,26 @@ kbd {
   text-align: center;
 }
 
+.popup--consent {
+  padding: 24px var(--status-pad) 12px;
+}
+
+.consent-list {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.consent-list dt {
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.consent-list dd {
+  margin: 0 0 12px;
+  color: var(--color-ink-muted);
+}
+
 .status-icon {
   display: flex;
   align-items: center;
@@ -403,6 +423,12 @@ kbd {
     var(--color-primary-to)
   );
   color: var(--color-primary-foreground);
+}
+
+.btn-quiet {
+  margin-top: 4px;
+  background: transparent;
+  color: var(--color-ink-muted);
 }
 
 .btn svg {

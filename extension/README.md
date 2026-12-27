@@ -7,13 +7,22 @@ Save the current tab into a folder on your markx board.
 1. From the repo root: `bun run extension:build`
 2. Open `chrome://extensions`, enable Developer mode, and "Load unpacked"
    → select `extension/dist`.
-3. Sign in to markx in the browser (https://markx.app, or your local dev
+3. Open the extension and agree to the data notice.
+4. Sign in to markx in the browser (https://markx.app, or your local dev
    server). Opening the app once lets the content script capture a session
    token.
-4. To point the extension at a local server, right-click the icon → Options
+5. To point the extension at a local server, right-click the icon → Options
    and set the base URL to `http://localhost:3000`.
 
 Keyboard shortcut: `Cmd+Shift+S` (macOS) or `Ctrl+Shift+S` (Windows/Linux).
+
+## Data consent
+
+The popup asks for agreement before the extension handles any data. Until
+then it does not read the tab, register the content script, or call markx.
+If the extension starts handling new data, update the notice in `popup.tsx`
+and `/privacy`, and bump `CONSENT_VERSION` in `src/lib/config.ts` so users are
+asked again.
 
 ## Auth
 
@@ -30,6 +39,10 @@ The extension instead uses the existing Bearer JWT path:
 - API calls to `/api/extension/*` send `Authorization: Bearer <jwt>`.
   The Worker verifies it with the Neon Auth JWKS, the same way
   server functions already do.
+- The session is kept in `chrome.storage.session`, so it is never written to
+  disk and is gone after a browser restart. The next popup open tries to
+  restore it through the same refresh path as an expired token, and asks the
+  user to sign in if that fails.
 - The JWT is short-lived (~15 minutes). On a 401 the popup asks the
   background to refresh once: it tries `/api/auth/token` from the
   service worker, then asks any open markx tab to recapture same-origin.
@@ -47,13 +60,13 @@ Run one command from the repository root to build the store bundle and zip archi
 bun run extension:build:store
 ```
 
-This command builds `extension/dist` with the store manifest (`MARKX_EXTENSION_TARGET=store`), verifies that no `localhost` hosts or remote scripts are present, and creates `extension/markx-extension-0.2.0.zip` with `manifest.json` at the zip root.
+This command builds `extension/dist` with the store manifest (`MARKX_EXTENSION_TARGET=store`), verifies that no `localhost` hosts or remote scripts are present, and creates `extension/markx-extension-0.3.2.zip` with `manifest.json` at the zip root.
 
 To return to a local dev build (with `localhost` host permissions and the Options base-URL override), run `bun run extension:build`.
 
 ### Permission justifications (Chrome Web Store form)
 
-- `storage`: Stores the signed-in session token and the user's last-used markx folder in `chrome.storage.local`.
+- `storage`: Keeps the signed-in session token, account ID, and email in memory (`chrome.storage.session`), and stores the data consent and last-used folder in `chrome.storage.local`.
 - `activeTab`: Reads the URL, title, and favicon of the active tab only when the user clicks the extension icon or uses the keyboard shortcut to save a bookmark.
 - `scripting`: Registers and injects the bundled content script (`content.js`) on `https://markx.app/*` to capture and refresh the same-origin authentication JWT in already-open markx tabs.
 - `https://markx.app/*` (host permission): Allows API requests to `https://markx.app/api/extension/*`, same-origin JWT capture on `https://markx.app/*`, and locating an open markx tab during sign-in or token refresh.

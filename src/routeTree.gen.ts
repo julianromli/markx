@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConnectRouteImport } from './routes/connect'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as SharedRouteImport } from './routes/shared'
 import { Route as BBoardIdRouteImport } from './routes/b.$boardId'
 import { Route as FolderFolderIdRouteImport } from './routes/folder.$folderId'
@@ -26,6 +27,11 @@ const IndexRoute = IndexRouteImport.update({
 const ConnectRoute = ConnectRouteImport.update({
   id: '/connect',
   path: '/connect',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SharedRoute = SharedRouteImport.update({
@@ -62,6 +68,7 @@ const SubscriptionSuccessRoute = SubscriptionSuccessRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/connect': typeof ConnectRoute
+  '/privacy': typeof PrivacyRoute
   '/shared': typeof SharedRoute
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
@@ -72,6 +79,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/connect': typeof ConnectRoute
+  '/privacy': typeof PrivacyRoute
   '/shared': typeof SharedRoute
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
@@ -83,6 +91,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/connect': typeof ConnectRoute
+  '/privacy': typeof PrivacyRoute
   '/shared': typeof SharedRoute
   '/b/$boardId': typeof BBoardIdRoute
   '/folder/$folderId': typeof FolderFolderIdRoute
@@ -95,6 +104,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/connect'
+    | '/privacy'
     | '/shared'
     | '/b/$boardId'
     | '/folder/$folderId'
@@ -105,6 +115,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/connect'
+    | '/privacy'
     | '/shared'
     | '/b/$boardId'
     | '/folder/$folderId'
@@ -115,6 +126,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/connect'
+    | '/privacy'
     | '/shared'
     | '/b/$boardId'
     | '/folder/$folderId'
@@ -126,6 +138,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConnectRoute: typeof ConnectRoute
+  PrivacyRoute: typeof PrivacyRoute
   SharedRoute: typeof SharedRoute
   BBoardIdRoute: typeof BBoardIdRoute
   FolderFolderIdRoute: typeof FolderFolderIdRoute
@@ -148,6 +161,13 @@ declare module '@tanstack/react-router' {
       path: '/connect'
       fullPath: '/connect'
       preLoaderRoute: typeof ConnectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shared': {
@@ -198,6 +218,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConnectRoute: ConnectRoute,
+  PrivacyRoute: PrivacyRoute,
   SharedRoute: SharedRoute,
   BBoardIdRoute: BBoardIdRoute,
   FolderFolderIdRoute: FolderFolderIdRoute,

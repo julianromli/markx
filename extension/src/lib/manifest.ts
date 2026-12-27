@@ -1,6 +1,6 @@
 export type ExtensionBuildTarget = "dev" | "store"
 
-export const EXTENSION_VERSION = "0.2.0"
+export const EXTENSION_VERSION = "0.3.2"
 
 export const EXTENSION_PERMISSIONS = [
   "storage",
@@ -18,6 +18,7 @@ export const DEV_HOST_PERMISSIONS = [
 
 export type ExtensionManifest = {
   manifest_version: 3
+  minimum_chrome_version: string
   name: string
   version: string
   description: string
@@ -68,6 +69,8 @@ export function resolveExtensionTarget(
 export function buildManifest(target: ExtensionBuildTarget): ExtensionManifest {
   const base: ExtensionManifest = {
     manifest_version: 3,
+    // chrome.storage.session
+    minimum_chrome_version: "102",
     name: "markx",
     version: EXTENSION_VERSION,
     description: "Save the current tab to a markx folder.",

@@ -20,12 +20,15 @@ import {
   getBaseUrl,
   getLastFolderId,
   getSession,
+  grantDataConsent,
+  hasDataConsent,
   setLastFolderId,
 } from "./lib/config"
 import { isMacPlatform, prioritizeLastUsedFolder, tabHost } from "./lib/folders"
 
 type View =
   | { kind: "loading" }
+  | { kind: "consent" }
   | { kind: "signed-out" }
   | { kind: "picker"; folders: ExtensionFolder[] }
   | { kind: "saved"; folderName: string; folderId: string }
@@ -219,6 +222,10 @@ function PopupApp() {
   }, [])
 
   async function bootstrap() {
+    if (!(await hasDataConsent())) {
+      setView({ kind: "consent" })
+      return
+    }
     const [base, tabs] = await Promise.all([
       getBaseUrl(),
       chrome.tabs.query({ active: true, currentWindow: true }),
@@ -231,15 +238,17 @@ function PopupApp() {
       favIconUrl: active?.favIconUrl ?? null,
     })
 
-    const localSession = await getSession()
-    if (!localSession) {
-      setView({ kind: "signed-out" })
-      return
-    }
+    // No stored session is normal after a browser restart: the request gets a
+    // 401, which makes the background try to restore it from markx.
+    const hadSession = (await getSession()) != null
     const session = await fetchSession()
     if (!session.ok && session.reason === "unauthorized") {
       await clearSession()
-      setView({ kind: "error", variant: "session" })
+      setView(
+        hadSession
+          ? { kind: "error", variant: "session" }
+          : { kind: "signed-out" }
+      )
       return
     }
     if (!session.ok) {
@@ -307,6 +316,12 @@ function PopupApp() {
       if (closeTimer.current) window.clearTimeout(closeTimer.current)
     }
   }, [view])
+
+  async function agree() {
+    setView({ kind: "loading" })
+    await grantDataConsent()
+    await bootstrap()
+  }
 
   async function openSignIn() {
     const origin = new URL(baseUrl).origin
@@ -408,6 +423,55 @@ function PopupApp() {
     return (
       <div className="popup popup--status">
         <p className="lede lede-tight">Loading…</p>
+      </div>
+    )
+  }
+
+  if (view.kind === "consent") {
+    return (
+      <div className="popup popup--consent">
+        <h1 className="title">Your data in markx</h1>
+        <p className="lede">
+          To save pages to your board, this extension uses:
+        </p>
+        <dl className="consent-list">
+          <dt>The current tab</dt>
+          <dd>
+            Its address, title, and icon, when you open the extension. Only the
+            address is sent to markx, when you save.
+          </dd>
+          <dt>Your markx account</dt>
+          <dd>
+            Your email, account ID, and sign-in token from markx.app. They are
+            kept in memory until you close the browser. The token is sent to
+            markx to load your folders and save pages.
+          </dd>
+        </dl>
+        <p className="lede">
+          We don&rsquo;t track your browsing history or sell your data.{" "}
+          <a
+            className="text-link"
+            href="https://markx.app/privacy"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Privacy policy
+          </a>
+        </p>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => void agree()}
+        >
+          Agree and continue
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet"
+          onClick={() => window.close()}
+        >
+          Not now
+        </button>
       </div>
     )
   }

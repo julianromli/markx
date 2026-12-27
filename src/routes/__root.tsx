@@ -1,15 +1,25 @@
-import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
+import {
+  HeadContent,
+  Scripts,
+  createRootRoute,
+  useLocation,
+} from "@tanstack/react-router"
 
 import { useEffect } from "react"
 
 import { Toaster } from "@/components/ui/sonner"
 import { installVisualViewportVars } from "@/lib/visual-viewport"
 import { MarkxProvider } from "@/lib/markx/store"
-import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site-meta"
+import {
+  PRIVACY_PATH,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_URL,
+} from "@/lib/site-meta"
 import appCss from "../styles.css?url"
 
 export const Route = createRootRoute({
-  head: () => ({
+  head: ({ matches }) => ({
     meta: [
       {
         charSet: "utf-8",
@@ -73,7 +83,10 @@ export const Route = createRootRoute({
     links: [
       {
         rel: "canonical",
-        href: SITE_URL,
+        href:
+          matches.at(-1)?.pathname.replace(/\/+$/, "") === PRIVACY_PATH
+            ? SITE_URL + PRIVACY_PATH
+            : SITE_URL,
       },
       {
         rel: "icon",
@@ -111,16 +124,25 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   useEffect(() => installVisualViewportVars(), [])
+  // MarkxProvider renders children only after the client bootstrap. The policy
+  // must be readable without JavaScript, so it skips the workspace entirely.
+  const isPrivacy = useLocation({
+    select: ({ pathname }) => pathname.replace(/\/+$/, "") === PRIVACY_PATH,
+  })
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body className="antialiased" suppressHydrationWarning>
-        <MarkxProvider>
-          {children}
-          <Toaster />
-        </MarkxProvider>
+        {isPrivacy ? (
+          children
+        ) : (
+          <MarkxProvider>
+            {children}
+            <Toaster />
+          </MarkxProvider>
+        )}
         <Scripts />
       </body>
     </html>

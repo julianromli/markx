@@ -1,8 +1,11 @@
 import {
+  CONSENT_KEY,
   clearSession,
   getBaseUrl,
   getSession,
+  hasDataConsent,
   originPattern,
+  removeLegacySession,
   setSession,
 } from "./lib/config"
 import type { ExtensionSession } from "./lib/config"
@@ -36,9 +39,7 @@ function isRefreshMessage(value: unknown): value is RefreshMessage {
   )
 }
 
-async function registerContentScript(): Promise<void> {
-  const baseUrl = await getBaseUrl()
-  const matches = [originPattern(baseUrl)]
+async function unregisterContentScript(): Promise<void> {
   try {
     await chrome.scripting.unregisterContentScripts({
       ids: [CONTENT_SCRIPT_ID],
@@ -46,6 +47,12 @@ async function registerContentScript(): Promise<void> {
   } catch {
     // Not registered yet.
   }
+}
+
+async function registerContentScript(): Promise<void> {
+  const baseUrl = await getBaseUrl()
+  const matches = [originPattern(baseUrl)]
+  await unregisterContentScript()
   await chrome.scripting.registerContentScripts([
     {
       id: CONTENT_SCRIPT_ID,
@@ -137,6 +144,7 @@ async function requestSessionFromOpenTabs(
  * signed-out result clears storage.
  */
 async function refreshSession(): Promise<boolean> {
+  if (!(await hasDataConsent())) return false
   const baseUrl = await getBaseUrl()
   const captured = await captureSession(baseUrl)
   if (captured.kind === "signed-in") {
@@ -151,6 +159,13 @@ async function refreshSession(): Promise<boolean> {
 }
 
 async function setupScripts(): Promise<void> {
+  await removeLegacySession()
+  if (!(await hasDataConsent())) {
+    // Also covers installs from before consent was required.
+    await unregisterContentScript()
+    await clearSession()
+    return
+  }
   await registerContentScript()
   await injectIntoOpenMarkxTabs()
 }
@@ -171,6 +186,10 @@ chrome.runtime.onMessage.addListener(
     }
     if (!isSessionMessage(message)) return
     void (async () => {
+      if (!(await hasDataConsent())) {
+        sendResponse({ ok: false })
+        return
+      }
       if (message.signedOut) {
         await clearSession()
       } else if (message.token != null && message.user != null) {
@@ -187,7 +206,10 @@ chrome.runtime.onMessage.addListener(
 )
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && "markx.baseUrl" in changes) {
+  if (
+    area === "local" &&
+    ("markx.baseUrl" in changes || CONSENT_KEY in changes)
+  ) {
     void setupScripts()
   }
 })

@@ -230,6 +230,10 @@ export function Board({
   const [liveResize, setLiveResize] = useState<Resizes>(NO_RESIZES)
   const gestureRef = useRef(new BoardGesture())
   const lastPointerTypeRef = useRef<string>("mouse")
+  /** Item a double tap opens once its `touchend` arrives. */
+  const touchOpenIdRef = useRef<string | null>(null)
+  const touchEndedRef = useRef(false)
+  const onOpenItemRef = useRef(onOpenItem)
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectedRef = useRef(selectedIds)
   const itemsRef = useRef(items)
@@ -276,6 +280,7 @@ export function Board({
     onTrashArmedChangeRef.current = onTrashArmedChange
     onItemMoveDragChangeRef.current = onItemMoveDragChange
     onZoomChangeRef.current = onZoomChange
+    onOpenItemRef.current = onOpenItem
     onSelectedIdsChangeRef.current = onSelectedIdsChange
     selectedRef.current = selectedIds
     itemsRef.current = items
@@ -911,7 +916,17 @@ export function Board({
           onSelectedIdsChange(effect.ids)
           break
         case "open":
-          onOpenItem(effect.id)
+          // A lifted finger waits for its `touchend`, which browsers send
+          // right after `pointerup`. No standard promises that order, so
+          // open here if it has already been.
+          if (
+            lastPointerTypeRef.current === "touch" &&
+            !touchEndedRef.current
+          ) {
+            touchOpenIdRef.current = effect.id
+          } else {
+            onOpenItem(effect.id)
+          }
           break
         case "raise":
           onRaiseZ(effect.ids)
@@ -1018,6 +1033,8 @@ export function Board({
     runQueuedMoves()
     modalityRef.current = "pointer"
     lastPointerTypeRef.current = e.pointerType
+    touchOpenIdRef.current = null
+    touchEndedRef.current = false
     if (e.pointerType === "touch") {
       // Touch long-press opens the context menu without a native
       // `contextmenu` event (see onContextMenu), so record the point here.
@@ -1112,11 +1129,19 @@ export function Board({
     // After a long press opens the context menu, Chromium can still treat
     // the lift as a tap and send compat mousedown/click events, which land
     // on the menu backdrop and close it (MX-22). Cancel that touchend. The
-    // same goes for the image viewer, which opens under the second tap.
+    // same goes for whatever a double tap opens. Opening from `touchend` is
+    // what Safari on iOS accepts as a user action; it blocks a new tab
+    // requested any earlier in the touch.
     const onTouchEnd = (e: TouchEvent) => {
-      if (document.querySelector('[role="menu"], [data-slot="image-viewer"]')) {
+      touchEndedRef.current = true
+      const openId = touchOpenIdRef.current
+      touchOpenIdRef.current = null
+      if (openId !== null) {
         e.preventDefault()
+        onOpenItemRef.current(openId)
+        return
       }
+      if (document.querySelector('[role="menu"]')) e.preventDefault()
     }
 
     el.addEventListener("wheel", onWheel, { passive: false })

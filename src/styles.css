@@ -260,6 +260,38 @@
     transition: none;
   }
 
+  /* Image viewer: fade in and out. While a pull closes it, the backdrop and
+   * toolbar follow the finger (Ramka publishes the progress, 0 to 1) and
+   * spring back with the image if it is let go early. */
+  .image-viewer-backdrop,
+  .image-viewer-content {
+    opacity: 0;
+    transition: opacity var(--lightbox-pull-snap-duration, 200ms)
+      var(--lightbox-pull-snap-easing, var(--ease-out-strong));
+  }
+  .image-viewer-content[data-open] {
+    opacity: 1;
+  }
+  .image-viewer-backdrop[data-open] {
+    opacity: calc(1 - var(--lightbox-pull-progress, 0) * 0.7);
+  }
+  .image-viewer-backdrop[data-pulling] {
+    transition: none;
+  }
+  @starting-style {
+    .image-viewer-backdrop[data-open],
+    .image-viewer-content[data-open] {
+      opacity: 0;
+    }
+  }
+  .image-viewer-toolbar {
+    transition: opacity 150ms var(--ease-out-strong);
+  }
+  .image-viewer-content:is([data-pulling], [data-pull-dismissing])
+    .image-viewer-toolbar {
+    opacity: 0;
+  }
+
   .workspace-empty-state {
     opacity: 1;
     scale: 1;

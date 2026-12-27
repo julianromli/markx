@@ -22,6 +22,7 @@ import {
   intersects,
 } from "@/lib/markx/geometry"
 import type { BoardItemModel } from "@/lib/markx/geometry"
+import { sharedAssetUrl } from "@/lib/markx/image-urls"
 import { nextZ } from "@/lib/markx/state"
 import type {
   BoardImage,
@@ -390,7 +391,12 @@ function absolute(url: string | undefined, origin: string): string | undefined {
 export function describeItem(
   state: MarkxState,
   item: BoardItemModel,
-  options: { origin: string; full?: boolean }
+  options: {
+    origin: string
+    full?: boolean
+    /** Read through this share link, so its images have a public address. */
+    shareToken?: string
+  }
 ): Record<string, unknown> {
   const { x, y, width, height } = getBoardItemRect(item)
   const rect = { x, y, width, height }
@@ -415,7 +421,7 @@ export function describeItem(
         description: item.data.description,
         ...(options.full
           ? { preview_image: absolute(item.data.imageUrl, options.origin) }
-          : {}),
+          : { has_preview: Boolean(item.data.imageUrl) }),
         ...rect,
       }
     case "note": {
@@ -442,6 +448,14 @@ export function describeItem(
         mime: item.data.mime,
         natural_width: item.data.naturalWidth,
         natural_height: item.data.naturalHeight,
+        ...(options.shareToken
+          ? {
+              image_url: absolute(
+                sharedAssetUrl(options.shareToken, item.data.imageId),
+                options.origin
+              ),
+            }
+          : {}),
         ...rect,
       }
   }

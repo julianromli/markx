@@ -203,33 +203,74 @@ describe("BookmarkCard", () => {
     }
   })
 
-  it("opens the URL tooltip on a still touch long-press", async () => {
+  /** A finger that lands at 40,40, visits `via` px away, and lifts after `ms`. */
+  async function tapCard({ ms = 60, via = 0, settle = 600 } = {}) {
+    const trigger = document.querySelector(
+      '[data-slot="tooltip-trigger"]'
+    ) as HTMLElement
+    const at = {
+      pointerType: "touch",
+      pointerId: 1,
+      isPrimary: true,
+      clientX: 40,
+      clientY: 40,
+    }
+    fireEvent.pointerDown(trigger, at)
+    fireEvent.pointerMove(window, { ...at, clientX: 40 + via })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+    fireEvent.pointerUp(window, at)
+    // The browser follows a tap with a click on the same element.
+    fireEvent.click(trigger)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(settle)
+    })
+  }
+  const urlTooltip = () =>
+    document.querySelector('[data-slot="tooltip-content"][data-open]')
+
+  it("shows the URL on a tap, but not on a drag or a hold", async () => {
     vi.useFakeTimers()
     try {
-      renderCard(
-        makeBookmark({
-          url: "https://example.com/touch",
-          imageUrl: "https://cdn.example.com/og.png",
-        })
-      )
+      renderCard(makeBookmark({ url: "https://example.com/touch" }))
+      // Dragged away and back before lifting.
+      await tapCard({ via: 60 })
+      expect(urlTooltip()).toBeNull()
+      await tapCard({ ms: 700 })
+      expect(urlTooltip()).toBeNull()
+      await tapCard()
+      expect(urlTooltip()?.textContent).toContain("https://example.com/touch")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
-      const trigger = document.querySelector(
-        '[data-slot="tooltip-trigger"]'
-      ) as HTMLElement
-      fireEvent.pointerDown(trigger, {
-        pointerType: "touch",
-        pointerId: 1,
-        clientX: 40,
-        clientY: 40,
-      })
+  it("shows the URL on a quick tap right after a drag", async () => {
+    vi.useFakeTimers()
+    try {
+      renderCard(makeBookmark({ url: "https://example.com/touch" }))
+      await tapCard({ via: 60, settle: 80 })
+      await tapCard()
+      expect(urlTooltip()).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(500)
-      })
+  it("puts an open URL away on a hold and on a double tap", async () => {
+    vi.useFakeTimers()
+    try {
+      renderCard(makeBookmark({ url: "https://example.com/touch" }))
+      await tapCard()
+      expect(urlTooltip()).not.toBeNull()
+      await tapCard({ ms: 700 })
+      expect(urlTooltip()).toBeNull()
 
-      expect(
-        document.querySelector('[data-slot="tooltip-content"]')?.textContent
-      ).toContain("https://example.com/touch")
+      await tapCard({ settle: 80 })
+      expect(urlTooltip()).not.toBeNull()
+      await tapCard()
+      expect(urlTooltip()).toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -251,19 +292,7 @@ describe("BookmarkCard", () => {
         })
       )
 
-      const trigger = document.querySelector(
-        '[data-slot="tooltip-trigger"]'
-      ) as HTMLElement
-      fireEvent.pointerDown(trigger, {
-        pointerType: "touch",
-        pointerId: 1,
-        clientX: 40,
-        clientY: 40,
-      })
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(500)
-      })
+      await tapCard()
 
       const copyButton = screen.getByRole("button", { name: "Copy URL" })
       await act(async () => {

@@ -1,6 +1,7 @@
 import { imageSize } from "image-size"
 
 import { ToolError } from "@/lib/server/mcp/tool-error"
+import { fetchOgPreview } from "@/lib/server/og-preview"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
 
 export const MAX_MCP_IMAGE_BYTES = 10 * 1024 * 1024
@@ -28,7 +29,7 @@ export type ImageSource = {
 }
 
 /** Identify an image from its bytes, never from a claimed content type. */
-export function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
+export function identifyImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
   let size: ReturnType<typeof imageSize>
   try {
     size = imageSize(bytes)
@@ -42,10 +43,6 @@ export function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
   if (!size.width || !size.height) {
     throw new ToolError("Could not read the image's dimensions.")
   }
-  const ratio = size.width / size.height
-  if (ratio > MAX_ASPECT_RATIO || ratio < 1 / MAX_ASPECT_RATIO) {
-    throw new ToolError("The image is too long and thin to show on a board.")
-  }
   // EXIF orientations 5-8 are rotated a quarter turn when displayed.
   const rotated = (size.orientation ?? 1) >= 5
   return {
@@ -54,6 +51,16 @@ export function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
     width: rotated ? size.height : size.width,
     height: rotated ? size.width : size.height,
   }
+}
+
+/** Identify an image that will become a card on a board. */
+function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
+  const image = identifyImage(bytes)
+  const ratio = image.width / image.height
+  if (ratio > MAX_ASPECT_RATIO || ratio < 1 / MAX_ASPECT_RATIO) {
+    throw new ToolError("The image is too long and thin to show on a board.")
+  }
+  return image
 }
 
 async function readLimited(
@@ -87,7 +94,7 @@ async function readLimited(
   return bytes
 }
 
-export async function loadImageFromUrl(url: string): Promise<ImageSource> {
+async function download(url: string): Promise<Uint8Array<ArrayBuffer>> {
   let response: Response
   try {
     ;({ response } = await fetchPublicHttp(url, {
@@ -100,7 +107,26 @@ export async function loadImageFromUrl(url: string): Promise<ImageSource> {
     void response.body?.cancel()
     throw new ToolError(`Downloading the image failed (${response.status}).`)
   }
-  return inspectImage(await readLimited(response))
+  return readLimited(response)
+}
+
+export async function loadImageFromUrl(url: string): Promise<ImageSource> {
+  return inspectImage(await download(url))
+}
+
+/** A bookmark's preview: our own copy when there is one, else the site's. */
+export async function fetchBookmarkPreview(
+  imageUrl: string
+): Promise<Response> {
+  const mirrored = await fetchOgPreview(imageUrl)
+  if (mirrored) return mirrored
+  const { bytes, mime } = identifyImage(await download(imageUrl))
+  return new Response(bytes, {
+    headers: {
+      "content-type": mime,
+      "content-length": String(bytes.byteLength),
+    },
+  })
 }
 
 export function loadImageFromBase64(data: string): ImageSource {

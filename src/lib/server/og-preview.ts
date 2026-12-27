@@ -81,6 +81,13 @@ export async function mirrorOgImageToR2(
   return path
 }
 
+/** The stored preview behind a path from `mirrorOgImageToR2`, else null. */
+export async function fetchOgPreview(path: string): Promise<Response | null> {
+  if (!parseOgPreviewHash(path)) return null
+  const { env } = await import("cloudflare:workers")
+  return serveOgPreview(new Request(new URL(path, "https://markx.app")), env)
+}
+
 export async function serveOgPreview(
   request: Request,
   env: Env
@@ -103,6 +110,7 @@ export async function serveOgPreview(
     "Content-Type",
     object.httpMetadata?.contentType ?? "application/octet-stream"
   )
+  headers.set("Content-Length", String(object.size))
   headers.set("Cache-Control", "public, max-age=31536000, immutable")
   headers.set("X-Content-Type-Options", "nosniff")
 

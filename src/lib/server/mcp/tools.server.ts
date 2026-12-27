@@ -53,6 +53,7 @@ import {
 import { loadBoard, mutateBoard } from "@/lib/server/mcp/board-store.server"
 import {
   fetchBookmarkPreview,
+  identifyImage,
   loadImageFromBase64,
   loadImageFromUrl,
 } from "@/lib/server/mcp/image-source.server"
@@ -465,20 +466,27 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
           ? await fetchBoardImage(item.data, fetchImage)
           : await fetchBookmarkPreview(item.data.imageUrl ?? "")
       if (!image?.ok) throw new ToolError("The image file is not available.")
-      const mimeType = image.headers.get("content-type") ?? "an unknown type"
-      const size = Number(image.headers.get("content-length"))
-      const problem = !VIEWABLE_IMAGE_TYPES.has(mimeType)
-        ? `is ${mimeType}, which cannot be shown here`
-        : size > MAX_VIEWABLE_IMAGE_BYTES
-          ? "is too large to show here"
-          : null
-      if (problem) {
-        void image.body?.cancel()
+      const requireViewable = (mime: string, size: number) => {
+        const problem = !VIEWABLE_IMAGE_TYPES.has(mime)
+          ? `is ${mime}, which cannot be shown here`
+          : size > MAX_VIEWABLE_IMAGE_BYTES
+            ? "is too large to show here"
+            : null
+        if (!problem) return
+        if (!image.bodyUsed) void image.body?.cancel()
         throw new ToolError(
           `This image ${problem}. The user can see it at ${boardUrl}.`
         )
       }
+      requireViewable(
+        image.headers.get("content-type") ?? "an unknown type",
+        Number(image.headers.get("content-length"))
+      )
       const bytes = new Uint8Array(await image.arrayBuffer())
+      // Stored files keep the type their source claimed. A client may reject
+      // the whole conversation over bytes that do not match it.
+      const { mime: mimeType } = identifyImage(bytes)
+      requireViewable(mimeType, bytes.byteLength)
       return {
         content: [{ type: "image", data: bytesToBase64(bytes), mimeType }],
       }

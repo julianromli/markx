@@ -1,5 +1,5 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createEmptyState } from "@/lib/markx/seed"
 import type { MarkxState } from "@/lib/markx/types"
@@ -88,6 +88,10 @@ beforeEach(() => {
   state = createEmptyState()
   loadBoard.mockClear()
   linked = null
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 describe("markx MCP server", () => {
@@ -287,7 +291,21 @@ describe("markx MCP server", () => {
       const none = await call("get_image", { link, id: "plain" })
       expect(none.isError).toBe(true)
       expect(text(none)).toContain("https://plain.example.com")
-      web.mockRestore()
+    })
+
+    it("trusts an image's bytes, not the type it was stored with", async () => {
+      const stored = (body: BodyInit) =>
+        fetchSharedBoardImageByToken.mockResolvedValueOnce(
+          new Response(body, { headers: { "content-type": "image/jpeg" } })
+        )
+      stored(pngBytes())
+      const seen = await call("get_image", { link, id: "image" })
+      expect(seen.content[0]).toMatchObject({ mimeType: "image/png" })
+
+      stored("<html>Not found</html>")
+      const page = await call("get_image", { link, id: "image" })
+      expect(page.isError).toBe(true)
+      expect(text(page)).toContain("not a readable image")
     })
 
     it("never fetches a preview from a private address", async () => {
@@ -296,7 +314,6 @@ describe("markx MCP server", () => {
       const seen = await call("get_image", { link, id: "site" })
       expect(seen.isError).toBe(true)
       expect(web).not.toHaveBeenCalled()
-      web.mockRestore()
     })
 
     it("refuses a dead link, and a link mixed with board_id", async () => {
@@ -319,6 +336,5 @@ describe("markx MCP server", () => {
     expect(result.isError).toBe(true)
     expect(text(result)).not.toContain("secret-user-id")
     expect(log).toHaveBeenCalled()
-    log.mockRestore()
   })
 })

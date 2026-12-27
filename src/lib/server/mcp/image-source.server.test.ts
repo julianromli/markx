@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   fetchBookmarkPreview,
@@ -10,6 +10,10 @@ const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 
 describe("image sources", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it("reads type and size from the bytes, not the claimed type", () => {
     expect(
       loadImageFromBase64(`data:image/svg+xml;base64,${PNG_1X1}`)
@@ -36,12 +40,9 @@ describe("image sources", () => {
 
   it("accepts a bookmark preview of any shape", async () => {
     const bytes = Uint8Array.from(atob(gif(5000, 1)), (c) => c.charCodeAt(0))
-    const web = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(bytes))
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(bytes))
     const preview = await fetchBookmarkPreview("https://example.com/og.gif")
     expect(preview.headers.get("content-type")).toBe("image/gif")
-    web.mockRestore()
   })
 
   it("refuses non-images and broken base64", () => {

@@ -29,7 +29,7 @@ export type ImageSource = {
 }
 
 /** Identify an image from its bytes, never from a claimed content type. */
-function identifyImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
+export function identifyImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
   let size: ReturnType<typeof imageSize>
   try {
     size = imageSize(bytes)

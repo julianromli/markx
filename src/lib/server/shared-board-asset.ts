@@ -14,7 +14,14 @@ export function parseSharedBoardAssetPath(pathname: string): {
   const token = segments[1]
   const imageId = segments[3]
   if (!token || !imageId) return null
-  return { token, imageId }
+  try {
+    return {
+      token: decodeURIComponent(token),
+      imageId: decodeURIComponent(imageId),
+    }
+  } catch {
+    return null
+  }
 }
 
 function isObjectBody(object: R2Object): object is R2ObjectBody {

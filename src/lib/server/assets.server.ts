@@ -1,6 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm"
 
-import { mapWithConcurrency } from "@/lib/concurrency"
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
 import { assets } from "@/lib/db/schema"
@@ -8,7 +7,7 @@ import { imageAssetIds } from "@/lib/markx/board-items"
 import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
 import type { MarkxState } from "@/lib/markx/types"
 import {
-  ASSET_CLEANUP_CONCURRENCY,
+  ASSET_CLEANUP_BATCH,
   ASSET_RETENTION_DAYS,
   assetKey,
 } from "@/lib/server/asset-helpers"
@@ -50,48 +49,42 @@ export async function reconcileAssetRows(
   }
 }
 
+/**
+ * Purge assets that were removed more than {@link ASSET_RETENTION_DAYS} ago.
+ *
+ * Each batch keeps its rows locked while the objects are deleted. A save that
+ * restores one of them either commits first, and the row is skipped, or waits
+ * and finds the row gone, so no active row is left without its object. If R2
+ * fails, the batch rolls back and the next run retries it.
+ */
 export async function cleanupExpiredAssets(): Promise<void> {
   const { env } = await import("cloudflare:workers")
+  const cutoff = new Date(
+    Date.now() - ASSET_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  )
 
   await withDb(async ({ db }) => {
-    const cutoff = new Date(
-      Date.now() - ASSET_RETENTION_DAYS * 24 * 60 * 60 * 1000
-    )
-    const expired = await db
-      .select({ id: assets.id, objectKey: assets.objectKey })
-      .from(assets)
-      .where(and(isNotNull(assets.deletedAt), lt(assets.deletedAt, cutoff)))
+    let purged: number
+    do {
+      purged = await db.transaction(async (tx) => {
+        const expired = await tx
+          .select({ id: assets.id, objectKey: assets.objectKey })
+          .from(assets)
+          .where(and(isNotNull(assets.deletedAt), lt(assets.deletedAt, cutoff)))
+          .limit(ASSET_CLEANUP_BATCH)
+          .for("update", { skipLocked: true })
+        if (expired.length === 0) return 0
 
-    const deletedIds = (
-      await mapWithConcurrency(
-        expired,
-        ASSET_CLEANUP_CONCURRENCY,
-        async (row) => {
-          try {
-            await env.MARKX_BUCKET.delete(row.objectKey)
-            return row.id
-          } catch (error) {
-            console.error(
-              `[asset cleanup] failed to delete ${row.objectKey}`,
-              error
-            )
-            return null
-          }
-        }
-      )
-    ).filter((id): id is string => id !== null)
-
-    if (deletedIds.length > 0) {
-      await db
-        .delete(assets)
-        .where(
-          and(
-            inArray(assets.id, deletedIds),
-            isNotNull(assets.deletedAt),
-            lt(assets.deletedAt, cutoff)
+        await env.MARKX_BUCKET.delete(expired.map((row) => row.objectKey))
+        await tx.delete(assets).where(
+          inArray(
+            assets.id,
+            expired.map((row) => row.id)
           )
         )
-    }
+        return expired.length
+      })
+    } while (purged === ASSET_CLEANUP_BATCH)
   })
 }
 

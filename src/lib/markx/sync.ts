@@ -33,12 +33,16 @@ import {
   SYNC_RETRY_DEBOUNCE_MS,
   SYNC_STATE_DEBOUNCE_MS,
   SYNC_VERSION_POLL_MS,
+  UPLOAD_RETRY_BASE_MS,
 } from "@/lib/markx/sync-timings"
 import type { MarkxState } from "@/lib/markx/types"
 
 /** Previews are small; originals can be 20 MB each. */
 const PREVIEW_UPLOAD_CONCURRENCY = 6
 const ORIGINAL_UPLOAD_CONCURRENCY = 2
+/** Then wait for the next save, reconnect, or visit. */
+const MAX_UPLOAD_RETRIES = 6
+const ABANDONED_UPLOAD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 /**
  * Sync status shown in the header.
@@ -227,6 +231,8 @@ export class SyncEngine {
   private refreshTimer: ReturnType<typeof setInterval> | null = null
   private isSyncing = false
   private remainingUploads: Promise<void> | null = null
+  private uploadRetryTimer: ReturnType<typeof setTimeout> | null = null
+  private uploadRetries = 0
   private online = true
   private listeners = new Set<SyncListener>()
   private destroyed = false
@@ -472,6 +478,9 @@ export class SyncEngine {
     this.setStatus("saved", snapshot.state)
     // Resume uploads a closed tab left behind.
     void this.uploadRemainingAssets()
+    void this.dropAbandonedAssets().catch((err: unknown) => {
+      console.error("[markx sync] upload queue cleanup failed", err)
+    })
     return snapshot.state
   }
 
@@ -700,9 +709,17 @@ export class SyncEngine {
   /**
    * Upload originals in the background, outside {@link sync}, so a batch of
    * large files never holds up saving the board. Single-flight; repeats
-   * while it makes progress to pick up images added meanwhile.
+   * while it makes progress to pick up images added meanwhile, then backs
+   * off and retries whatever failed.
    */
   private uploadRemainingAssets(): Promise<void> {
+    this.uploadRetries = 0
+    return this.runRemainingUploads()
+  }
+
+  private runRemainingUploads(): Promise<void> {
+    if (this.uploadRetryTimer) clearTimeout(this.uploadRetryTimer)
+    this.uploadRetryTimer = null
     this.remainingUploads ??= (async () => {
       try {
         while (
@@ -712,7 +729,12 @@ export class SyncEngine {
             () => true,
             ORIGINAL_UPLOAD_CONCURRENCY
           )) > 0
-        );
+        ) {
+          this.uploadRetries = 0
+        }
+        if ((await this.getReferencedAssetQueue()).length > 0) {
+          this.scheduleUploadRetry()
+        }
       } catch (err) {
         console.error("[markx sync] original upload failed", err)
       } finally {
@@ -720,6 +742,42 @@ export class SyncEngine {
       }
     })()
     return this.remainingUploads
+  }
+
+  private scheduleUploadRetry(): void {
+    if (this.destroyed || !this.online) return
+    if (this.uploadRetries >= MAX_UPLOAD_RETRIES) return
+    const delay = UPLOAD_RETRY_BASE_MS * 2 ** this.uploadRetries
+    this.uploadRetries += 1
+    this.uploadRetryTimer = setTimeout(() => {
+      this.uploadRetryTimer = null
+      void this.runRemainingUploads()
+    }, delay)
+  }
+
+  /**
+   * Forget old uploads whose image left the board, so the next orphan sweep
+   * can free their blobs. The age limit protects images another open tab has
+   * added but not saved yet, or can still bring back with undo.
+   */
+  private async dropAbandonedAssets(): Promise<void> {
+    const { storage } = this.dependencies
+    const expired = (await storage.getAssetQueue(this.userId)).filter(
+      ({ queuedAt }) =>
+        queuedAt !== undefined &&
+        Date.now() - queuedAt > ABANDONED_UPLOAD_MAX_AGE_MS
+    )
+    if (expired.length === 0) return
+    const pending = await storage.getPendingSnapshot(this.userId)
+    const kept = new Set(
+      [this.currentState, pending].flatMap(
+        (state) => state?.images.flatMap(imageAssetIds) ?? []
+      )
+    )
+    await storage.removeAssetsFromQueue(
+      this.userId,
+      expired.map((asset) => asset.imageId).filter((id) => !kept.has(id))
+    )
   }
 
   /**
@@ -735,7 +793,10 @@ export class SyncEngine {
     )
     await storage.enqueueAssets(
       this.userId,
-      assets.map(({ blob: _blob, ...asset }) => asset)
+      assets.map(({ blob: _blob, ...asset }) => ({
+        ...asset,
+        queuedAt: Date.now(),
+      }))
     )
     // Trigger a sync to flush the queue promptly.
     this.scheduleFlush()
@@ -879,6 +940,7 @@ export class SyncEngine {
       await this.sync()
     } else {
       this.setStatus("saved")
+      void this.uploadRemainingAssets()
     }
   }
 
@@ -1006,6 +1068,7 @@ export class SyncEngine {
     this.destroyed = true
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
     if (this.flushTimer) clearTimeout(this.flushTimer)
+    if (this.uploadRetryTimer) clearTimeout(this.uploadRetryTimer)
     if (this.refreshTimer) clearInterval(this.refreshTimer)
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline)

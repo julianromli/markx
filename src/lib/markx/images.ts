@@ -107,7 +107,7 @@ export async function resolvePreviewUrl(
     if (!assetId) continue
     const cached = getCachedImageUrl(assetId)
     if (cached) return cached
-    const blob = await resolveImageBlob(assetId, source)
+    const blob = await resolveImageBlob(assetId, source).catch(() => undefined)
     if (blob) return cacheImageUrl(assetId, blob)
   }
   return undefined

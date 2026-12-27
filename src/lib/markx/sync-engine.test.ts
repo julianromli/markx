@@ -478,6 +478,73 @@ describe("SyncEngine image uploads", () => {
     engine.destroy()
   })
 
+  it("retries a failed original on its own, without another edit", async () => {
+    vi.useFakeTimers()
+    const { dependencies, getQueue } = setup()
+    let failures = 2
+    dependencies.assets.upload = vi.fn(async ({ imageId }) => ({
+      ok: imageId !== "original" || failures-- <= 0,
+    }))
+    const engine = await SyncEngine.create("user-1", dependencies)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getQueue().map((asset) => asset.imageId)).toEqual(["original"])
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getQueue()).toEqual([])
+    engine.destroy()
+  })
+
+  it("gives up on a rejected upload instead of resending it forever", async () => {
+    vi.useFakeTimers()
+    const { dependencies } = setup()
+    const upload = vi.fn(async () => ({ ok: false }))
+    dependencies.assets.upload = upload
+    const engine = await SyncEngine.create("user-1", dependencies)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    const attempts = upload.mock.calls.length
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(upload.mock.calls.length).toBe(attempts)
+    engine.destroy()
+  })
+
+  it("resumes uploads when the connection returns", async () => {
+    const { dependencies, getQueue } = setup()
+    dependencies.assets.upload = vi.fn(async () => ({ ok: false }))
+    const engine = await SyncEngine.create("user-1", dependencies)
+    // Let the first attempt fail before the connection drops.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    window.dispatchEvent(new Event("offline"))
+    dependencies.assets.upload = vi.fn(async () => ({ ok: true }))
+    dependencies.storage.getPendingSnapshot = vi.fn(async () => null)
+    window.dispatchEvent(new Event("online"))
+    await vi.waitFor(() => expect(getQueue()).toEqual([]))
+    engine.destroy()
+  })
+
+  it("forgets only old uploads whose image left the board", async () => {
+    const { dependencies } = setup()
+    const day = 24 * 60 * 60 * 1000
+    const queued = (imageId: string, age?: number) => ({
+      imageId,
+      mime: "image/png",
+      ...(age === undefined ? {} : { queuedAt: Date.now() - age }),
+    })
+    dependencies.assets.upload = vi.fn(async () => ({ ok: false }))
+    dependencies.storage.getAssetQueue = vi.fn(async () => [
+      queued("original", 30 * day),
+      queued("abandoned", 30 * day),
+      queued("recent", day),
+      queued("undated"),
+    ])
+    const remove = vi.fn(async () => {})
+    dependencies.storage.removeAssetsFromQueue = remove
+    const engine = await SyncEngine.create("user-1", dependencies)
+    await vi.waitFor(() =>
+      expect(remove).toHaveBeenCalledWith("user-1", ["abandoned"])
+    )
+    engine.destroy()
+  })
+
   it("does not upload images the board no longer has", async () => {
     const { dependencies, log, getQueue } = setup()
     const engine = await SyncEngine.createFromCache("user-1", dependencies)

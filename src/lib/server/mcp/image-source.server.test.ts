@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
-import { loadImageFromBase64, loadImageFromUrl } from "./image-source.server"
+import {
+  fetchBookmarkPreview,
+  loadImageFromBase64,
+  loadImageFromUrl,
+} from "./image-source.server"
 
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
@@ -19,19 +23,25 @@ describe("image sources", () => {
     expect(() => loadImageFromBase64(svg)).toThrow(/Only PNG/)
   })
 
+  const gif = (width: number, height: number) =>
+    btoa(
+      "GIF89a" +
+        String.fromCharCode(width & 255, width >> 8, height & 255, height >> 8)
+    )
+
   it("refuses images too thin to show", () => {
-    const gif = (width: number, height: number) =>
-      btoa(
-        "GIF89a" +
-          String.fromCharCode(
-            width & 255,
-            width >> 8,
-            height & 255,
-            height >> 8
-          )
-      )
     expect(loadImageFromBase64(gif(500, 100))).toMatchObject({ width: 500 })
     expect(() => loadImageFromBase64(gif(5000, 1))).toThrow(/too long and thin/)
+  })
+
+  it("accepts a bookmark preview of any shape", async () => {
+    const bytes = Uint8Array.from(atob(gif(5000, 1)), (c) => c.charCodeAt(0))
+    const web = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(bytes))
+    const preview = await fetchBookmarkPreview("https://example.com/og.gif")
+    expect(preview.headers.get("content-type")).toBe("image/gif")
+    web.mockRestore()
   })
 
   it("refuses non-images and broken base64", () => {

@@ -11,6 +11,7 @@ import {
 import { checkOtpSendRateLimit } from "@/lib/server/otp-send-rate-limit"
 import { serveOgPreview } from "@/lib/server/og-preview"
 import { handleExtensionApi } from "@/lib/server/extension-api"
+import { MCP_AUTHORIZE_PATH, isMcpRequest } from "@/lib/mcp-paths"
 import { serveSharedBoardAsset } from "@/lib/server/shared-board-asset"
 
 /**
@@ -69,12 +70,29 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
   return response
 }
 
+/** The consent page grants account access; never let another site frame it. */
+function forbidFraming(response: Response): Response {
+  const guarded = new Response(response.body, response)
+  guarded.headers.set("Content-Security-Policy", "frame-ancestors 'none'")
+  guarded.headers.set("X-Frame-Options", "DENY")
+  guarded.headers.set("Referrer-Policy", "no-referrer")
+  return guarded
+}
+
 export default {
   async fetch(
     request: Request,
     env: Env,
     ctx: ExecutionContext
   ): Promise<Response> {
+    // First, so the MCP host never serves the app or its session endpoints.
+    if (isMcpRequest(request.url)) {
+      // Loaded on demand: the MCP and OAuth code would otherwise add about
+      // 1 MB to every cold start.
+      const { handleMcpRequest } = await import("@/lib/server/mcp/oauth.server")
+      return handleMcpRequest(request, env, ctx)
+    }
+
     const authResponse = await proxyAuth(request, env)
     if (authResponse) return authResponse
 
@@ -90,7 +108,10 @@ export default {
     // TanStack Start's handler only needs the Request. Cloudflare bindings
     // (env) are accessed inside server functions via `cloudflare:workers`,
     // and `ctx` is used here only for `waitUntil` on the scheduled path.
-    return handler.fetch(request)
+    const response = await handler.fetch(request)
+    return new URL(request.url).pathname === MCP_AUTHORIZE_PATH
+      ? forbidFraming(response)
+      : response
   },
 
   async scheduled(

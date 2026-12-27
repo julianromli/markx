@@ -1,0 +1,107 @@
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { createEmptyState } from "@/lib/markx/seed"
+import type { MarkxState } from "@/lib/markx/types"
+import type { Mutation } from "./board-store.server"
+import { createMarkxMcpServer } from "./tools.server"
+
+let state: MarkxState
+const loadBoard = vi.fn(async () => ({ ownerUserId: "u1", state }))
+
+vi.mock("./board-store.server", () => ({
+  loadBoard: () => loadBoard(),
+  mutateBoard: async (
+    _target: unknown,
+    mutate: (current: MarkxState) => Mutation<unknown>
+  ) => {
+    const mutation = mutate(state)
+    state = mutation.state
+    return mutation.result
+  },
+  discardImageAsset: vi.fn(),
+}))
+
+async function connect(canWrite: boolean) {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+  const server = createMarkxMcpServer({
+    user: { id: "u1", email: "a@b.test" },
+    canWrite,
+    origin: "https://markx.app",
+    waitUntil: () => {},
+  })
+  await server.connect(serverSide)
+  const client = new Client({ name: "test", version: "1" })
+  await client.connect(clientSide)
+  return client
+}
+
+function text(result: { content: Array<{ type: string }> }): string {
+  return (result.content[0] as unknown as { text: string }).text
+}
+
+beforeEach(() => {
+  state = createEmptyState()
+  loadBoard.mockClear()
+})
+
+describe("markx MCP server", () => {
+  it("offers only read-only tools without write access", async () => {
+    const { tools } = await (await connect(false)).listTools()
+    expect(tools.length).toBeGreaterThan(0)
+    expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true)
+  })
+
+  it("marks deleting as destructive so clients can ask first", async () => {
+    const { tools } = await (await connect(true)).listTools()
+    const tool = tools.find((entry) => entry.name === "delete_items")
+    expect(tool?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+    })
+  })
+
+  it("does not delete a folder's contents without an explicit flag", async () => {
+    const client = await connect(true)
+    const folder = JSON.parse(
+      text(
+        await client.callTool({
+          name: "create_folder",
+          arguments: { name: "Inbox" },
+        })
+      )
+    ) as { id: string }
+    await client.callTool({
+      name: "create_note",
+      arguments: { content: "hi", folder_id: folder.id },
+    })
+
+    const refused = await client.callTool({
+      name: "delete_items",
+      arguments: { ids: [folder.id] },
+    })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain("1 note")
+    expect(state.folders).toHaveLength(1)
+
+    await client.callTool({
+      name: "delete_items",
+      arguments: { ids: [folder.id], delete_folder_contents: true },
+    })
+    expect(state).toMatchObject({ folders: [], notes: [] })
+  })
+
+  it("hides internal errors from the client", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    loadBoard.mockRejectedValueOnce(
+      new Error("Failed query: select state params: secret-user-id")
+    )
+    const result = await (
+      await connect(false)
+    ).callTool({ name: "search", arguments: { query: "x" } })
+    expect(result.isError).toBe(true)
+    expect(text(result)).not.toContain("secret-user-id")
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
+  })
+})

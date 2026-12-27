@@ -3,7 +3,22 @@
   "name": "markx",
   "main": "src/server.ts",
   "compatibility_date": "2026-07-24",
-  "compatibility_flags": ["nodejs_compat", "disable_nodejs_console_module"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "disable_nodejs_console_module",
+    // Required for fetching MCP client metadata documents (SSRF protection).
+    "global_fetch_strictly_public"
+  ],
+  // Deploying with a route list replaces every custom domain on the Worker, so
+  // keep all of them here. The MCP host is explained in src/lib/mcp-paths.ts.
+  "routes": [
+    { "pattern": "markx.app", "custom_domain": true },
+    { "pattern": "www.markx.app", "custom_domain": true },
+    { "pattern": "mcp.markx.app", "custom_domain": true }
+  ],
+  // Both turn off by default once routes are listed.
+  "workers_dev": true,
+  "preview_urls": true,
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
@@ -18,6 +33,13 @@
     {
       "binding": "MARKX_BUCKET",
       "bucket_name": "markx"
+    }
+  ],
+  // OAuth clients, grants, and tokens for the MCP server. No id on purpose:
+  // the first `wrangler deploy` creates the namespace and links it.
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV"
     }
   ],
   "hyperdrive": [

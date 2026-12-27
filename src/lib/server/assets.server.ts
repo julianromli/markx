@@ -84,7 +84,18 @@ export async function uploadImageAssetForUser(
   if (decoded.mime !== input.mime) {
     return { ok: false as const, reason: "mime_mismatch" as const }
   }
+  return storeImageAssetForUser(userId, {
+    imageId: input.imageId,
+    mime: input.mime,
+    bytes: decoded.bytes,
+  })
+}
 
+/** Write image bytes to the user's private R2 prefix and record the row. */
+export async function storeImageAssetForUser(
+  userId: string,
+  input: { imageId: string; mime: string; bytes: Uint8Array<ArrayBuffer> }
+) {
   const objectKey = assetKey(userId, input.imageId)
   const { env } = await import("cloudflare:workers")
 
@@ -121,7 +132,7 @@ export async function uploadImageAssetForUser(
       }
 
       try {
-        await env.MARKX_BUCKET.put(objectKey, decoded.bytes, {
+        await env.MARKX_BUCKET.put(objectKey, input.bytes, {
           httpMetadata: { contentType: input.mime },
         })
 
@@ -151,6 +162,16 @@ export async function uploadImageAssetForUser(
 }
 
 export async function fetchImageAssetForUser(userId: string, imageId: string) {
+  const asset = await fetchImageBytesForUser(userId, imageId)
+  if (!asset.ok) return asset
+  return {
+    ok: true as const,
+    dataUrl: encodeDataUrl(asset.bytes, asset.mime),
+    mime: asset.mime,
+  }
+}
+
+export async function fetchImageBytesForUser(userId: string, imageId: string) {
   const { env } = await import("cloudflare:workers")
 
   return withDb(async ({ db }) => {
@@ -172,10 +193,6 @@ export async function fetchImageAssetForUser(userId: string, imageId: string) {
 
     const mime = object.httpMetadata?.contentType ?? owned.mime
     const bytes = new Uint8Array(await object.arrayBuffer())
-    return {
-      ok: true as const,
-      dataUrl: encodeDataUrl(bytes, mime),
-      mime,
-    }
+    return { ok: true as const, bytes, mime }
   })
 }

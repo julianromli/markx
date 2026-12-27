@@ -43,7 +43,7 @@ export function generateShareToken(): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-function extractSlice(state: MarkxState, folderId: string): MarkxState {
+export function extractSlice(state: MarkxState, folderId: string): MarkxState {
   return {
     folders: state.folders.filter((f) => f.id === folderId),
     bookmarks: state.bookmarks.filter((b) => b.folderId === folderId),
@@ -54,7 +54,7 @@ function extractSlice(state: MarkxState, folderId: string): MarkxState {
   }
 }
 
-function applySliceToOwner(
+export function applySliceToOwner(
   ownerState: MarkxState,
   folderId: string,
   slice: MarkxState

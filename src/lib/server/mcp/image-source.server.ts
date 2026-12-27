@@ -1,0 +1,110 @@
+import { imageSize } from "image-size"
+
+import { ToolError } from "@/lib/server/mcp/tool-error"
+import { fetchPublicHttp } from "@/lib/server/safe-fetch"
+
+export const MAX_MCP_IMAGE_BYTES = 10 * 1024 * 1024
+const TOO_LARGE = "The image is larger than 10 MB."
+
+/**
+ * Raster types browsers render. SVG is left out on purpose: shared boards
+ * serve image bytes from the app origin, where an SVG can run script.
+ */
+const MIME_BY_TYPE: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+}
+
+export type ImageSource = {
+  bytes: Uint8Array<ArrayBuffer>
+  mime: string
+  width: number
+  height: number
+}
+
+/** Identify an image from its bytes, never from a claimed content type. */
+export function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
+  let size: ReturnType<typeof imageSize>
+  try {
+    size = imageSize(bytes)
+  } catch {
+    throw new ToolError("That file is not a readable image.")
+  }
+  const mime = size.type ? MIME_BY_TYPE[size.type] : undefined
+  if (!mime) {
+    throw new ToolError("Only PNG, JPEG, GIF, WebP, and AVIF images work.")
+  }
+  if (!size.width || !size.height) {
+    throw new ToolError("Could not read the image's dimensions.")
+  }
+  // EXIF orientations 5-8 are rotated a quarter turn when displayed.
+  const rotated = (size.orientation ?? 1) >= 5
+  return {
+    bytes,
+    mime,
+    width: rotated ? size.height : size.width,
+    height: rotated ? size.width : size.height,
+  }
+}
+
+async function readLimited(
+  response: Response
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (
+    Number(response.headers.get("content-length") ?? 0) > MAX_MCP_IMAGE_BYTES
+  ) {
+    void response.body?.cancel()
+    throw new ToolError(TOO_LARGE)
+  }
+  const chunks: Uint8Array[] = []
+  let total = 0
+  const reader = response.body?.getReader()
+  while (reader) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > MAX_MCP_IMAGE_BYTES) {
+      void reader.cancel()
+      throw new ToolError(TOO_LARGE)
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
+export async function loadImageFromUrl(url: string): Promise<ImageSource> {
+  let response: Response
+  try {
+    ;({ response } = await fetchPublicHttp(url, {
+      headers: { accept: "image/*" },
+    }))
+  } catch {
+    throw new ToolError("Could not download that URL.")
+  }
+  if (!response.ok) {
+    void response.body?.cancel()
+    throw new ToolError(`Downloading the image failed (${response.status}).`)
+  }
+  return inspectImage(await readLimited(response))
+}
+
+export function loadImageFromBase64(data: string): ImageSource {
+  let bytes: Uint8Array<ArrayBuffer>
+  try {
+    const binary = atob(data.replace(/^data:[^,]*,/, ""))
+    bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+  } catch {
+    throw new ToolError("data must be base64-encoded image bytes.")
+  }
+  if (bytes.byteLength > MAX_MCP_IMAGE_BYTES) throw new ToolError(TOO_LARGE)
+  return inspectImage(bytes)
+}

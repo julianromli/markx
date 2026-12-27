@@ -27,6 +27,9 @@ const PRO_PERIOD_MS = 30 * 24 * 60 * 60 * 1000
 /** QRIS invoices can't be zero — deep discounts clamp to this floor. */
 const MIN_QRIS_AMOUNT_IDR = 1_000
 
+/** A billing failure whose message is written for the user. */
+export class BillingError extends Error {}
+
 export type UserEntitlements = {
   /** False when `MAYAR_BILLING_ENABLED` is off — no limits / upgrade UI. */
   billingEnabled: boolean
@@ -83,23 +86,23 @@ export async function validateProCouponCode(
 ): Promise<ProCouponValidation> {
   const config = await getMayarConfig()
   const coupon = await findCouponByCode(code)
-  if (!coupon) throw new Error("Invalid coupon code.")
-  if (!coupon.isActive) throw new Error("This coupon is no longer active.")
+  if (!coupon) throw new BillingError("Invalid coupon code.")
+  if (!coupon.isActive) throw new BillingError("This coupon is no longer active.")
   if (coupon.expiredAt != null && coupon.expiredAt < Date.now()) {
-    throw new Error("This coupon has expired.")
+    throw new BillingError("This coupon has expired.")
   }
   if (
     coupon.limit != null &&
     coupon.usageCount != null &&
     coupon.usageCount >= coupon.limit
   ) {
-    throw new Error("This coupon has been fully used.")
+    throw new BillingError("This coupon has been fully used.")
   }
   if (
     coupon.minimumPurchase != null &&
     config.proPriceIdr < coupon.minimumPurchase
   ) {
-    throw new Error("This coupon requires a higher minimum purchase.")
+    throw new BillingError("This coupon requires a higher minimum purchase.")
   }
 
   return {
@@ -400,7 +403,7 @@ export async function refreshSubscriptionFromMayar(
 function normalizeMobile(mobile: string): string {
   const digits = mobile.replace(/\D/g, "")
   if (digits.length >= 10 && digits.length <= 15) return digits
-  throw new Error("Mobile number must be 10–15 digits.")
+  throw new BillingError("Mobile number must be 10–15 digits.")
 }
 
 /**
@@ -417,7 +420,7 @@ export async function startProCheckout(input: {
   couponCode?: string
 }): Promise<ProCheckoutSession> {
   if (!(await isMayarBillingEnabled())) {
-    throw new Error("Billing is not enabled yet.")
+    throw new BillingError("Billing is not enabled yet.")
   }
 
   const config = await getMayarConfig()

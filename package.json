@@ -23,7 +23,9 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
     "@fontsource-variable/geist": "^5.3.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@neondatabase/neon-js": "^0.6.2-beta",
     "@oreo-design/avatar": "^0.1.0",
     "@phosphor-icons/react": "^2.1.10",
@@ -46,8 +48,10 @@
     "drizzle-orm": "^0.45.2",
     "embla-carousel-react": "^8.6.0",
     "idb": "^8.0.3",
+    "image-size": "^2",
     "input-otp": "^1.4.2",
     "jose": "^6.2.4",
+    "marked": "^18",
     "nanoid": "^6.0.0",
     "next-themes": "^0.4.6",
     "open-graph-scraper": "^6.12.0",
@@ -68,6 +72,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.47.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@playwright/test": "1.56.1",
     "@tanstack/devtools-vite": "latest",
     "@tanstack/eslint-config": "latest",

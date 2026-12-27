@@ -8,6 +8,7 @@ import { Board } from "@/components/markx/board"
 import type { BoardApi, BoardItemModel } from "@/components/markx/board"
 import type { Folder } from "@/lib/markx/types"
 import { AppShell } from "@/components/markx/app-shell"
+import { MissingFolder } from "@/components/markx/missing-folder"
 import { MobileSelectionBar } from "@/components/markx/mobile-selection-bar"
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -662,16 +663,7 @@ export function Workspace(props: WorkspaceProps) {
   })
 
   if (props.mode === "folder" && !folder && !initialSyncBlocked) {
-    return (
-      <div className="markx-dot-bg flex h-svh items-center justify-center">
-        <div className="space-y-3 text-center">
-          <p className="text-sm text-black/60">Folder not found</p>
-          <Button onClick={() => void navigate({ to: "/" })}>
-            Back to markx
-          </Button>
-        </div>
-      </div>
-    )
+    return <MissingFolder key={props.folderId} />
   }
 
   return (

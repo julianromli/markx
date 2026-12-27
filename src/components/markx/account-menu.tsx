@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import QRCode from "qrcode"
 import { CheckCircleIcon } from "@phosphor-icons/react/dist/csr/CheckCircle"
 import { CrownIcon } from "@phosphor-icons/react/dist/csr/Crown"
+import { PlugsConnectedIcon } from "@phosphor-icons/react/dist/csr/PlugsConnected"
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork"
 import { SignOutIcon } from "@phosphor-icons/react/dist/csr/SignOut"
 import { SpinnerIcon } from "@phosphor-icons/react/dist/csr/Spinner"
@@ -306,6 +307,15 @@ export function AccountMenu() {
           >
             <ShareNetworkIcon weight="regular" />
             Shared with me
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              void navigate({ to: "/connect" })
+              setOpen(false)
+            }}
+          >
+            <PlugsConnectedIcon weight="regular" />
+            Connect AI apps
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem

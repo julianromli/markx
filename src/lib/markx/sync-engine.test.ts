@@ -216,6 +216,27 @@ describe("SyncEngine optimistic sync", () => {
     engine.destroy()
   })
 
+  it("adopts a newer cloud version on its own only without unsaved edits", async () => {
+    const newer = () => {
+      const setup = createDependencies()
+      setup.dependencies.workspace.getVersion = vi.fn(async () => 7)
+      return setup.dependencies
+    }
+
+    const clean = newer()
+    const cleanEngine = await SyncEngine.createFromCache("user-1", clean)
+    await cleanEngine.adoptNewerCloudIfClean()
+    expect(clean.workspace.load).toHaveBeenCalledTimes(1)
+    cleanEngine.destroy()
+
+    const edited = newer()
+    const editedEngine = await SyncEngine.createFromCache("user-1", edited)
+    editedEngine.onStateChange(stateWithFolder("mine"))
+    await editedEngine.adoptNewerCloudIfClean()
+    expect(edited.workspace.load).not.toHaveBeenCalled()
+    editedEngine.destroy()
+  })
+
   it("probes version on the poll interval without full load when unchanged", async () => {
     vi.useFakeTimers()
     const { dependencies } = createDependencies()

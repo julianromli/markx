@@ -433,6 +433,21 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * Load a newer cloud version without asking, but only when this tab has no
+   * unsaved edits to lose. Used when a link points at something the cached
+   * workspace does not have yet.
+   */
+  async adoptNewerCloudIfClean(): Promise<void> {
+    await this.checkRemoteVersion()
+    if (!this.stale) return
+    const pending = await this.dependencies.storage.getPendingSnapshot(
+      this.userId
+    )
+    if (pending || this.localEditsSinceLoad || this.isSyncing) return
+    await this.refreshFromCloud()
+  }
+
   private async adoptCloudSnapshot(
     snapshot: WorkspaceSnapshot
   ): Promise<MarkxState> {

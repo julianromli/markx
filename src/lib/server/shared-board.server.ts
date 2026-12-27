@@ -1,6 +1,8 @@
-import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import type { SQL } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
+import type { Database } from "@/lib/db/client"
 import {
   assets,
   sharedBoardLinks,
@@ -109,7 +111,9 @@ async function loadBoardByToken(token: string) {
  * Record one public view with one compact write.
  *
  * The client gates this call with sessionStorage. The database update also
- * caps the seed list, so board analytics cannot grow with traffic.
+ * caps the seed list, so board analytics cannot grow with traffic. The seed
+ * needs its cast: jsonb_build_array takes any type, so Postgres cannot infer
+ * one for a bare parameter and rejects the whole update.
  */
 export async function recordSharedBoardView(
   token: string,
@@ -121,7 +125,7 @@ export async function recordSharedBoardView(
       .set({
         viewCount: sql`${sharedBoards.viewCount} + 1`,
         recentViewerSeeds: sql`jsonb_path_query_array(
-          jsonb_build_array(${viewerSeed}) || coalesce(${sharedBoards.recentViewerSeeds}, '[]'::jsonb),
+          jsonb_build_array(${viewerSeed}::text) || coalesce(${sharedBoards.recentViewerSeeds}, '[]'::jsonb),
           '$[0 to 5]'
         )`,
       })
@@ -315,17 +319,16 @@ export async function loadSharedBoardByIdForCaller(
 }
 
 /**
- * Serve an image of a shared board to its owner or an editor.
+ * Find an image of a shared board the caller has `access` to.
  *
- * The asset belongs to the owner, so membership alone is not enough: the
- * image must also sit in the shared folder, or an editor could read other
- * images from the owner's workspace. One query checks all of it.
+ * The asset belongs to the board owner, so access to the board alone is not
+ * enough: the image must also sit in the shared folder right now, or a caller
+ * could read other images from the owner's workspace. One query checks it all.
  */
-export async function fetchSharedBoardImageForUser(
-  callerUserId: string,
-  boardId: string,
-  imageId: string
-): Promise<Response> {
+async function findSharedBoardImage(
+  imageId: string,
+  access: (db: Database) => SQL | undefined
+): Promise<{ objectKey: string; mime: string } | undefined> {
   const boardHasImage = (key: "imageId" | "thumbId") =>
     sql`${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
       jsonb_build_object(
@@ -347,26 +350,54 @@ export async function fetchSharedBoardImageForUser(
           isNull(assets.deletedAt)
         )
       )
-      .leftJoin(
-        sharedBoardMembers,
-        and(
-          eq(sharedBoardMembers.boardId, sharedBoards.id),
-          eq(sharedBoardMembers.userId, callerUserId)
-        )
-      )
       .where(
-        and(
-          eq(sharedBoards.id, boardId),
-          or(
-            eq(sharedBoards.ownerUserId, callerUserId),
-            isNotNull(sharedBoardMembers.userId)
-          ),
-          or(boardHasImage("imageId"), boardHasImage("thumbId"))
-        )
+        and(access(db), or(boardHasImage("imageId"), boardHasImage("thumbId")))
       )
       .limit(1)
   )
-  return streamPrivateAsset(rows.at(0))
+  return rows.at(0)
+}
+
+/** Image of a board opened through its link, while the link grants anything. */
+export function findSharedBoardImageByToken(token: string, imageId: string) {
+  return findSharedBoardImage(imageId, (db) =>
+    inArray(
+      sharedBoards.id,
+      db
+        .select({ boardId: sharedBoardLinks.boardId })
+        .from(sharedBoardLinks)
+        .where(
+          and(
+            eq(sharedBoardLinks.token, token),
+            or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
+          )
+        )
+    )
+  )
+}
+
+/** Serve an image of a shared board to its owner or an editor. */
+export async function fetchSharedBoardImageForUser(
+  callerUserId: string,
+  boardId: string,
+  imageId: string
+): Promise<Response> {
+  const image = await findSharedBoardImage(imageId, (db) =>
+    and(
+      eq(sharedBoards.id, boardId),
+      or(
+        eq(sharedBoards.ownerUserId, callerUserId),
+        inArray(
+          sharedBoards.id,
+          db
+            .select({ boardId: sharedBoardMembers.boardId })
+            .from(sharedBoardMembers)
+            .where(eq(sharedBoardMembers.userId, callerUserId))
+        )
+      )
+    )
+  )
+  return streamPrivateAsset(image)
 }
 
 export async function saveSharedBoardForUser(

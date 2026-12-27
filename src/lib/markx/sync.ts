@@ -553,7 +553,9 @@ export class SyncEngine {
     this.currentState = board
     this.lastAdoptedState = cloneState(snapshot.state)
     this.setStatus("saved", board)
-    if (this.localEditsSinceLoad) this.scheduleFlush()
+    // A save on its way is based on an older version, so it merges and sends
+    // this board itself.
+    if (this.localEditsSinceLoad && !this.isSyncing) this.scheduleFlush()
 
     const { storage } = this.dependencies
     await storage.setCloudVersion(this.userId, snapshot.version)
@@ -621,6 +623,11 @@ export class SyncEngine {
    */
   private async sync(): Promise<void> {
     if (this.isSyncing || this.destroyed) return
+    // This save sends everything so far, so other planned saves are not needed.
+    if (this.debounceTimer) clearTimeout(this.debounceTimer)
+    if (this.flushTimer) clearTimeout(this.flushTimer)
+    this.debounceTimer = null
+    this.flushTimer = null
     this.activeSync = this.runSync()
     await this.activeSync
   }

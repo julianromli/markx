@@ -343,8 +343,25 @@ describe("edits on two devices at once", () => {
       const { id } = phone.actions.createNote(0, 0, null)
       await settle()
       expect([at, phone.noteIds()]).toEqual([at, ["a", id].sort()])
+      expect([at, cloud.version]).toEqual([at, 2])
       expect(cloud.state.notes).toEqual(phone.store.getState().notes)
     }
+  })
+
+  it("saves once when the first load ends during a save", async () => {
+    const cloud = createCloud(note("a"))
+    const phone = await open(cloud, { firstVisit: true })
+    const { id } = phone.actions.createNote(0, 0, null)
+    let load: Promise<unknown> | undefined
+    cloud.beforeSave = async () => {
+      load ??= phone.engine.refreshFromCloud()
+      await load
+    }
+    await settle()
+    expect(load).toBeDefined()
+    expect(phone.noteIds()).toEqual(["a", id].sort())
+    expect(cloud.state.notes).toEqual(phone.store.getState().notes)
+    expect(cloud.version).toBe(2)
   })
 
   it("keeps an edit made at any moment of a refresh", async () => {

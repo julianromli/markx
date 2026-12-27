@@ -111,6 +111,15 @@ describe("saveWorkspaceForUser", () => {
     await vi.waitFor(() => expect(fake.kv.get(VERSION_KEY)).toBe("5"), 3000)
   })
 
+  it("does not announce an old version over a newer one", async () => {
+    fake.failedPuts = 1
+    fake.results.push([[5, now]])
+    await save()
+    fake.kv.set(VERSION_KEY, "6")
+    await new Promise((resolve) => setTimeout(resolve, 1300))
+    expect(fake.kv.get(VERSION_KEY)).toBe("6")
+  })
+
   it("returns the cloud state when another writer was first", async () => {
     fake.results.push([], [row(9)])
     expect(await save()).toMatchObject({

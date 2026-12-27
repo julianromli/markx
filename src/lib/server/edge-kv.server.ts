@@ -36,7 +36,9 @@ async function readNumber(
 async function writeNumber(
   key: string,
   value: number,
-  options?: { expirationTtl: number }
+  options?: { expirationTtl: number },
+  /** Asked before a retry: true when the stored value made this one obsolete. */
+  isObsolete?: (stored: number) => boolean
 ): Promise<void> {
   try {
     const { env } = await import("cloudflare:workers")
@@ -45,6 +47,8 @@ async function writeNumber(
       await put()
     } catch {
       await new Promise((resolve) => setTimeout(resolve, WRITE_RETRY_MS))
+      const stored = isObsolete ? await readNumber(key) : null
+      if (stored !== null && isObsolete?.(stored)) return
       await put()
     }
   } catch (error) {
@@ -78,9 +82,12 @@ export function publishWorkspaceVersion(
   version: number
 ): Promise<void> {
   return inBackground(() =>
-    writeNumber(versionKey(userId), version, {
-      expirationTtl: VERSION_EXPIRATION_TTL_S,
-    })
+    writeNumber(
+      versionKey(userId),
+      version,
+      { expirationTtl: VERSION_EXPIRATION_TTL_S },
+      (stored) => stored >= version
+    )
   )
 }
 

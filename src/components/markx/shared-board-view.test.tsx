@@ -182,9 +182,17 @@ describe("SharedBoardView opening items", () => {
   it("waits for the mouse to be released before asking", async () => {
     session.current = { user: null, isPending: false }
     const { container } = render(page())
-    fireEvent.pointerDown(container.firstElementChild!)
-    open("image")
+    const press = () => {
+      fireEvent.pointerDown(container.firstElementChild!)
+      open("image")
+      expect(screen.queryByRole("dialog")).toBeNull()
+    }
+    press()
+    fireEvent.pointerCancel(container.firstElementChild!)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
     expect(screen.queryByRole("dialog")).toBeNull()
+
+    press()
     fireEvent.pointerUp(container.firstElementChild!)
     expect(await screen.findByRole("dialog")).not.toBeNull()
   })

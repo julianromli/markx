@@ -59,6 +59,17 @@ describe("noteHtmlToText", () => {
     ).toBe("A & B\n- x\n&lt;")
   })
 
+  it("keeps the numbers of ordered lists", () => {
+    expect(
+      noteHtmlToText(
+        markdownToNoteHtml("1. one\n   - bullet\n   - bullet\n2. two")
+      )
+    ).toBe("1. one\n- bullet\n- bullet\n2. two")
+    expect(
+      noteHtmlToText('<ol start="3"><li><p>c</p></li><li><p>d</p></li></ol>')
+    ).toBe("3. c\n4. d")
+  })
+
   it("separates nested list items", () => {
     expect(noteHtmlToText(markdownToNoteHtml("- one\n  - nested\n- two"))).toBe(
       "- one\n- nested\n- two"

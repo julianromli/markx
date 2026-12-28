@@ -223,7 +223,7 @@ export const BookmarkCard = memo(function BookmarkCard({
             className: triggerClassName,
             style: triggerStyle,
             onPointerDown,
-            onPointerEnter,
+            onPointerLeave,
             ...rest
           } = props
           return (
@@ -243,9 +243,10 @@ export const BookmarkCard = memo(function BookmarkCard({
                 width,
                 height,
               }}
-              onPointerEnter={(e) => {
-                onPointerEnter?.(e)
-                // A mouse used after a finger hovers normally again.
+              onPointerLeave={(e) => {
+                onPointerLeave?.(e)
+                // Comes before `mouseleave`: a real mouse still closes the URL,
+                // even one that was over the card when a finger touched it.
                 if (e.pointerType === "mouse") touchedRef.current = false
               }}
               onPointerDown={(e) => {

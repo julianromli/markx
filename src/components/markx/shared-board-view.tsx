@@ -344,7 +344,9 @@ function SharedBoard({
         pressRef.current.down = true
       }}
       onPointerUpCapture={endPress}
-      onPointerCancelCapture={endPress}
+      onPointerCancelCapture={() => {
+        pressRef.current = { down: false, promptOnRelease: false }
+      }}
       onContextMenu={(e) => {
         // The browser's own "Save image" would skip the login.
         if (isGuest && e.target instanceof HTMLImageElement) e.preventDefault()

@@ -298,37 +298,43 @@ export function Board({
     itemsRef.current = items
   })
 
-  /**
-   * While the camera moves, `will-change` lets the compositor scale the
-   * existing pixels instead of redrawing every card at each zoom level. It is
-   * dropped once the camera rests, which redraws the board sharp.
-   */
-  const markCameraMoving = useCallback(() => {
-    const hint = (on: boolean) => {
-      for (const el of [layerRef.current, gridRef.current]) {
-        if (on) el?.style.setProperty("will-change", "transform")
-        else el?.style.removeProperty("will-change")
-      }
+  const setLayerHint = useCallback((on: boolean) => {
+    for (const el of [layerRef.current, gridRef.current]) {
+      if (on) el?.style.setProperty("will-change", "transform")
+      else el?.style.removeProperty("will-change")
     }
-    const { zoom } = cameraRef.current
-    const drawn = drawnZoomRef.current
+  }, [])
+
+  const markCameraMoving = useCallback(() => {
     if (cameraIdleTimerRef.current != null) {
       clearTimeout(cameraIdleTimerRef.current)
-    }
-    if (drawn === null) {
-      drawnZoomRef.current = zoom
-      hint(true)
-    } else if (zoom < drawn / REDRAW_RATIO || zoom > drawn * REDRAW_RATIO) {
-      // One frame without the hint redraws at the current zoom.
-      drawnZoomRef.current = null
-      hint(false)
     }
     cameraIdleTimerRef.current = setTimeout(() => {
       cameraIdleTimerRef.current = null
       drawnZoomRef.current = null
-      hint(false)
+      setLayerHint(false)
     }, CAMERA_IDLE_MS)
-  }, [])
+  }, [setLayerHint])
+
+  /**
+   * While the camera moves, `will-change` lets the compositor scale the
+   * existing pixels instead of redrawing every card at each zoom level. It is
+   * dropped once the camera rests, which redraws the board sharp, and for one
+   * frame whenever a long zoom has stretched those pixels too far. Call once
+   * per frame: dropping and restoring it within one frame redraws nothing.
+   */
+  const paintLayerHint = useCallback(() => {
+    if (cameraIdleTimerRef.current == null) return
+    const { zoom } = cameraRef.current
+    const drawn = drawnZoomRef.current
+    if (drawn === null) {
+      drawnZoomRef.current = zoom
+      setLayerHint(true)
+    } else if (zoom < drawn / REDRAW_RATIO || zoom > drawn * REDRAW_RATIO) {
+      drawnZoomRef.current = null
+      setLayerHint(false)
+    }
+  }, [setLayerHint])
 
   /**
    * Touch resize handles size themselves to 44 screen px. Only selected items
@@ -347,6 +353,7 @@ export function Board({
     const layer = layerRef.current
     if (!layer) return
     const { current: camera } = cameraRef
+    paintLayerHint()
     layer.style.transform = cameraTransform(camera)
     // Steps, not a width per zoom: only selected items match the rule, and
     // they restyle a few times over the whole range instead of every frame.
@@ -360,7 +367,7 @@ export function Board({
       onZoomChangeRef.current?.(percent)
     }
     syncResizeZone()
-  }, [syncResizeZone, updateCulling])
+  }, [paintLayerHint, syncResizeZone, updateCulling])
 
   const paintOffsets = useCallback(() => {
     const offsets = liveOffsetsRef.current

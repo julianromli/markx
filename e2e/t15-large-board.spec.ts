@@ -243,6 +243,7 @@ test("leaving a deep zoom does not freeze the tab @desktop", async ({
     page.evaluate(
       async ([delta, count]) => {
         const board = document.querySelector('[aria-label="Board"]')!
+        // Trackpads can report several steps between two frames.
         for (let i = 0; i < count; i += 1) {
           board.dispatchEvent(
             new WheelEvent("wheel", {
@@ -254,7 +255,7 @@ test("leaving a deep zoom does not freeze the tab @desktop", async ({
               cancelable: true,
             })
           )
-          await new Promise((r) => requestAnimationFrame(r))
+          if (i % 4 === 3) await new Promise((r) => requestAnimationFrame(r))
         }
       },
       [deltaY, frames] as const
@@ -265,4 +266,35 @@ test("leaving a deep zoom does not freeze the tab @desktop", async ({
   await pinch(15, 60)
   await expect(zoom).toHaveAccessibleName("Zoom 2%")
   await expect(card(page, "n299")).toContainText("Card 299")
+})
+
+test("a long zoom within one frame still redraws the board @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  // `will-change` stretches the drawn pixels; a redraw needs a frame without.
+  const hints = await page.evaluate(async () => {
+    const board = document.querySelector('[aria-label="Board"]')!
+    const layer = document.querySelector("[data-board-item]")!.parentElement!
+    const frame = () => new Promise((r) => requestAnimationFrame(r))
+    const seen: string[] = []
+    for (const steps of [1, 10, 1]) {
+      for (let i = 0; i < steps; i += 1) {
+        board.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: 15,
+            ctrlKey: true,
+            clientX: 300,
+            clientY: 300,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      }
+      await frame()
+      seen.push(layer.style.willChange)
+    }
+    return seen
+  })
+  expect(hints).toEqual(["transform", "", "transform"])
 })

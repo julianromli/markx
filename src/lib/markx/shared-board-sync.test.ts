@@ -181,6 +181,20 @@ describe("SharedBoardSyncEngine", () => {
     expect(positions(server.state)).toEqual({ a: 500, b: 900 })
   })
 
+  it("waits until it is online to send an edit made during a save", async () => {
+    const { server, save, engine, settle } = createServer(twoNotes())
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    server.during = () => {
+      engine.onStateChange(moved(engine.getLoadedState(), "b", 900))
+      window.dispatchEvent(new Event("offline"))
+    }
+    await settle()
+    expect(save).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event("online"))
+    await settle()
+    expect(positions(server.state)).toEqual({ a: 500, b: 900 })
+  })
+
   it("sends the edit again after a failed save", async () => {
     const { server, save, engine, settle } = createServer(twoNotes())
     save.mockRejectedValueOnce(new Error("network"))

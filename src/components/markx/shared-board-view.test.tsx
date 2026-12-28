@@ -174,4 +174,35 @@ describe("SharedBoardView editing", () => {
     expect(data.baseState.notes).toHaveLength(2)
     expect(data.state.notes[1]).toMatchObject({ id: "theirs", x: 70 })
   })
+
+  it("shows the newer board that logging in to edit loaded", () => {
+    const before = makeSnapshot()
+    before.state = {
+      ...before.state,
+      folders: [{ id: "f", name: "F", x: 0, y: 0, z: 1 }],
+    }
+    const after = {
+      ...before,
+      state: {
+        ...before.state,
+        bookmarks: [
+          {
+            id: "new",
+            folderId: "f",
+            url: "https://x.y",
+            title: "",
+            x: 0,
+            y: 0,
+            z: 1,
+          },
+        ],
+      },
+    }
+    const view = render(
+      <SharedBoardView snapshot={before} token="t" mode="view" />
+    )
+    expect(board.props!.items).toHaveLength(0)
+    view.rerender(<SharedBoardView snapshot={after} token="t" mode="edit" />)
+    expect(board.props!.items.map((i) => i.id)).toEqual(["new"])
+  })
 })

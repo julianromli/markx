@@ -106,7 +106,9 @@ export class SharedBoardSyncEngine {
 
   /** Push unsaved edits to the server, which merges them. */
   private sync(): Promise<void> {
-    if (this.destroyed || !this.hasUnsavedEdits()) return Promise.resolve()
+    if (this.destroyed || !this.online || !this.hasUnsavedEdits()) {
+      return Promise.resolve()
+    }
     this.activeSync ??= this.runSync().finally(() => {
       this.activeSync = null
     })

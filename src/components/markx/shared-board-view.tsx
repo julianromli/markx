@@ -105,14 +105,15 @@ function SharedBoard({
     }
   }, [syncEngine])
 
-  // Every save brings back what others changed meanwhile.
-  useEffect(
-    () =>
-      syncEngine?.subscribe((_status, authoritative) => {
-        if (authoritative) setState(authoritative)
-      }),
-    [syncEngine]
-  )
+  useEffect(() => {
+    if (!syncEngine) return
+    // Logging in to edit loads the board again, maybe with newer content.
+    setState(syncEngine.getLoadedState())
+    // Every save brings back what others changed meanwhile.
+    return syncEngine.subscribe((_status, authoritative) => {
+      if (authoritative) setState(authoritative)
+    })
+  }, [syncEngine])
 
   // Edits start from the engine's board, not from the last render, which may
   // not have what the latest save brought in yet.

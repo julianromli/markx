@@ -65,6 +65,8 @@ A shared board is a folder in its owner's workspace. Each save sends the edited
 board and the copy it was based on, and the server merges that with the current
 folder under a row lock, using the same rules as above. It does so even when the
 board version matches, because the owner's own workspace saves do not change it.
+Tabs opened before this existed do not send that copy. Until they are reloaded,
+their saves can still overwrite other people's changes.
 
 The result is sent back, so an editor sees other people's changes after each
 save or on reopening the board. There is no polling.

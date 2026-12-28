@@ -1,6 +1,6 @@
 export type ExtensionBuildTarget = "dev" | "store"
 
-export const EXTENSION_VERSION = "0.3.2"
+export const EXTENSION_VERSION = "0.4.0"
 
 export const EXTENSION_PERMISSIONS = [
   "storage",

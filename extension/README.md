@@ -60,7 +60,7 @@ Run one command from the repository root to build the store bundle and zip archi
 bun run extension:build:store
 ```
 
-This command builds `extension/dist` with the store manifest (`MARKX_EXTENSION_TARGET=store`), verifies that no `localhost` hosts or remote scripts are present, and creates `extension/markx-extension-0.3.2.zip` with `manifest.json` at the zip root.
+This command builds `extension/dist` with the store manifest (`MARKX_EXTENSION_TARGET=store`), verifies that no `localhost` hosts or remote scripts are present, and creates `extension/markx-extension-0.4.0.zip` with `manifest.json` at the zip root.
 
 To return to a local dev build (with `localhost` host permissions and the Options base-URL override), run `bun run extension:build`.
 

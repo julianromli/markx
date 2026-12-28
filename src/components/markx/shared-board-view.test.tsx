@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SharedBoardView } from "./shared-board-view"
@@ -13,7 +13,20 @@ vi.mock("@/lib/markx/hooks", () => ({
   useAuthSession: () => session.current,
 }))
 // The canvas needs layout APIs jsdom lacks; the header chrome is what we test.
-vi.mock("@/components/markx/board", () => ({ Board: () => null }))
+const board = vi.hoisted(() => ({
+  props: null as null | {
+    items: Array<{ id: string; data: { x: number } }>
+    onMoveItems: (moves: Array<{ id: string; x: number; y: number }>) => void
+  },
+}))
+vi.mock("@/components/markx/board", () => ({
+  Board: (props: NonNullable<typeof board.props>) => {
+    board.props = props
+    return null
+  },
+}))
+const saveSharedBoard = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/server/shared-board", () => ({ saveSharedBoard }))
 vi.mock("@/components/markx/auth-dialog", () => ({
   AuthDialog: ({ open, title }: { open: boolean; title?: string }) =>
     open ? <div role="dialog">{title}</div> : null,
@@ -106,5 +119,90 @@ describe("SharedBoardView share CTA", () => {
   it("does not show the CTA unless the route asks for it", () => {
     render(<SharedBoardView snapshot={makeSnapshot()} token="t" mode="view" />)
     expect(cta()).toBeNull()
+  })
+})
+
+describe("SharedBoardView editing", () => {
+  it("shows what others added after a save, and builds on it", async () => {
+    const note = (id: string) => ({
+      id,
+      folderId: "f",
+      content: "",
+      color: "yellow" as const,
+      font: "sans" as const,
+      fontSize: "m" as const,
+      x: 0,
+      y: 0,
+      z: 1,
+    })
+    const snapshot = makeSnapshot()
+    snapshot.state = {
+      ...snapshot.state,
+      folders: [{ id: "f", name: "F", x: 0, y: 0, z: 1 }],
+      notes: [note("mine")],
+    }
+    saveSharedBoard.mockImplementation(
+      async ({ data }: { data: { state: SharedBoardSnapshot["state"] } }) => ({
+        ok: true,
+        version: 2,
+        updatedAt: "",
+        state: {
+          ...data.state,
+          notes: [
+            ...data.state.notes.filter((n) => n.id !== "theirs"),
+            data.state.notes.find((n) => n.id === "theirs") ?? note("theirs"),
+          ],
+        },
+      })
+    )
+    const positions = () =>
+      Object.fromEntries(board.props!.items.map((i) => [i.id, i.data.x]))
+
+    const view = render(
+      <SharedBoardView snapshot={snapshot} token="t" mode="edit" />
+    )
+    act(() => board.props!.onMoveItems([{ id: "mine", x: 500, y: 0 }]))
+    expect(positions()).toEqual({ mine: 500 })
+    await waitFor(() => expect(positions()).toEqual({ mine: 500, theirs: 0 }), {
+      timeout: 4000,
+    })
+
+    act(() => board.props!.onMoveItems([{ id: "theirs", x: 70, y: 0 }]))
+    view.unmount()
+    await waitFor(() => expect(saveSharedBoard).toHaveBeenCalledTimes(2))
+    const { data } = saveSharedBoard.mock.calls[1][0]
+    expect(data.baseState.notes).toHaveLength(2)
+    expect(data.state.notes[1]).toMatchObject({ id: "theirs", x: 70 })
+  })
+
+  it("shows the newer board that logging in to edit loaded", () => {
+    const before = makeSnapshot()
+    before.state = {
+      ...before.state,
+      folders: [{ id: "f", name: "F", x: 0, y: 0, z: 1 }],
+    }
+    const after = {
+      ...before,
+      state: {
+        ...before.state,
+        bookmarks: [
+          {
+            id: "new",
+            folderId: "f",
+            url: "https://x.y",
+            title: "",
+            x: 0,
+            y: 0,
+            z: 1,
+          },
+        ],
+      },
+    }
+    const view = render(
+      <SharedBoardView snapshot={before} token="t" mode="view" />
+    )
+    expect(board.props!.items).toHaveLength(0)
+    view.rerender(<SharedBoardView snapshot={after} token="t" mode="edit" />)
+    expect(board.props!.items.map((i) => i.id)).toEqual(["new"])
   })
 })

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
 
+import { createEmptyState } from "@/lib/markx/seed"
 import { isValidShareSlug } from "@/lib/markx/share-slug"
+import type { MarkxState } from "@/lib/markx/types"
 import {
   generateShareToken,
   isUniqueViolation,
+  mergeBoardSave,
   withFreshShareToken,
 } from "@/lib/server/shared-board.server"
 import { parseSharedBoardAssetPath } from "@/lib/server/shared-board-asset"
@@ -72,6 +75,38 @@ describe("withFreshShareToken", () => {
     expect(isUniqueViolation(pgError("23505"))).toBe(true)
     expect(isUniqueViolation(pgError("23503"))).toBe(false)
     expect(isUniqueViolation("23505")).toBe(false)
+  })
+})
+
+describe("mergeBoardSave", () => {
+  const board = (positions: Record<string, number>): MarkxState => ({
+    ...createEmptyState(),
+    folders: Object.entries(positions).map(([id, x]) => ({
+      id,
+      name: id,
+      x,
+      y: 0,
+      z: 1,
+    })),
+  })
+
+  it("keeps the owner's changes even when the version matches", () => {
+    const baseState = board({ a: 0, b: 0, gone: 0 })
+    const state = board({ a: 500, b: 0, gone: 0 })
+    const cloud = board({ a: 0, b: 77, added: 1 })
+    const merged = mergeBoardSave(
+      { state, baseState, baseVersion: 1 },
+      cloud,
+      1
+    )
+    expect(merged).toEqual(board({ a: 500, b: 77, added: 1 }))
+  })
+
+  it("accepts a save without a base from an older tab", () => {
+    const state = board({ a: 500 })
+    expect(mergeBoardSave({ state, baseVersion: 1 }, board({ a: 0 }), 1)).toBe(
+      state
+    )
   })
 })
 

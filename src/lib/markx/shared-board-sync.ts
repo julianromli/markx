@@ -2,26 +2,14 @@ import {
   SYNC_RETRY_DEBOUNCE_MS,
   SYNC_STATE_DEBOUNCE_MS,
 } from "@/lib/markx/sync-timings"
-import { mergeWorkspaceStates } from "@/lib/markx/merge-workspace"
+import { threeWayMergeWorkspaceStates } from "@/lib/markx/merge-workspace"
 import type { SharedBoardSaveResult } from "@/lib/markx/shared-board"
 import type { MarkxState } from "@/lib/markx/types"
 
-/**
- * Sync status for a shared board. Mirrors the workspace
- * {@link import("@/lib/markx/sync").SyncStatus} set.
- */
-export type SharedBoardSyncStatus =
-  "idle" | "saved" | "saving" | "offline" | "conflict" | "error"
-
-export type SharedBoardConflictData = {
-  cloudVersion: number
-  cloudState: MarkxState
-  cloudUpdatedAt: string
-}
+export type SharedBoardSyncStatus = "saved" | "saving" | "offline" | "error"
 
 type SharedBoardSyncListener = (
   status: SharedBoardSyncStatus,
-  conflict?: SharedBoardConflictData,
   /** When set, the store should adopt this as the authoritative state. */
   authoritativeState?: MarkxState
 ) => void
@@ -30,6 +18,8 @@ export type SharedBoardSyncDependency = {
   save: (input: {
     boardId: string
     state: MarkxState
+    /** The board as last received, so the server knows what changed here. */
+    baseState: MarkxState
     baseVersion: number
     deletedImageIds: string[]
   }) => Promise<SharedBoardSaveResult>
@@ -37,24 +27,28 @@ export type SharedBoardSyncDependency = {
 
 /**
  * SharedBoardSyncEngine orchestrates local ↔ cloud sync for a single shared
- * board (owner or editor). The server merges concurrent slice edits by
- * entity id; this client adopts the returned state and keeps mid-save local
- * additions.
+ * board (owner or editor). The server merges each save with what others
+ * changed; this client adopts the result and keeps edits made meanwhile.
  */
 export class SharedBoardSyncEngine {
   private boardId: string
   private cloudVersion: number
   private currentState: MarkxState
+  /** The board as last received from the server. */
+  private serverState: MarkxState
   private deletedImageIds: string[] = []
   private status: SharedBoardSyncStatus = "saving"
-  private conflict: SharedBoardConflictData | undefined
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private flushTimer: ReturnType<typeof setTimeout> | null = null
-  private isSyncing = false
+  private activeSync: Promise<void> | null = null
   private online = true
   private listeners = new Set<SharedBoardSyncListener>()
   private destroyed = false
+  /** The board was closed while edits still wait for a connection. */
+  private closing = false
   private editGeneration = 0
+  /** The last edit that reached the server. */
+  private savedGeneration = 0
   private deps: SharedBoardSyncDependency
 
   constructor(
@@ -66,6 +60,7 @@ export class SharedBoardSyncEngine {
     this.boardId = boardId
     this.cloudVersion = initialVersion
     this.currentState = initialState
+    this.serverState = initialState
     this.deps = deps
     this.online = typeof navigator !== "undefined" ? navigator.onLine : true
     this.setStatus("saved")
@@ -84,12 +79,8 @@ export class SharedBoardSyncEngine {
     return this.status
   }
 
-  getConflict(): SharedBoardConflictData | undefined {
-    return this.conflict
-  }
-
   /**
-   * Called by the store whenever local state changes. Debounces and
+   * Called by the view whenever local state changes. Debounces and
    * coalesces writes into a single sync.
    */
   onStateChange(state: MarkxState, deletedImageIds: string[] = []): void {
@@ -98,10 +89,6 @@ export class SharedBoardSyncEngine {
     this.editGeneration += 1
     if (deletedImageIds.length > 0) {
       this.deletedImageIds = [...this.deletedImageIds, ...deletedImageIds]
-    }
-
-    if (this.status === "conflict") {
-      return
     }
 
     if (!this.online) {
@@ -115,126 +102,76 @@ export class SharedBoardSyncEngine {
     }, SYNC_STATE_DEBOUNCE_MS)
   }
 
-  /** Push the current state to the cloud with optimistic version control. */
-  private async sync(): Promise<void> {
-    if (this.isSyncing || this.destroyed) return
-    this.isSyncing = true
-    this.setStatus("saving")
-
-    try {
-      const sentState = this.currentState
-      const generationAtStart = this.editGeneration
-      const sentDeleted = [...this.deletedImageIds]
-      const baseVersion = this.cloudVersion
-
-      const result = await this.saveWithAutomaticMerge(
-        sentState,
-        baseVersion,
-        sentDeleted
-      )
-
-      if (this.isDestroyed()) return
-
-      if (result.ok) {
-        this.cloudVersion = result.version
-        const sent = new Set(sentDeleted)
-        this.deletedImageIds = this.deletedImageIds.filter(
-          (id) => !sent.has(id)
-        )
-
-        if (this.editGeneration === generationAtStart) {
-          this.currentState = result.state
-          this.setStatus("saved", result.state)
-        } else {
-          const adopted = mergeWorkspaceStates(this.currentState, result.state)
-          this.currentState = adopted
-          this.setStatus("saved", adopted)
-          this.scheduleFlush()
-        }
-      } else if (result.reason === "conflict") {
-        this.conflict = {
-          cloudVersion: result.cloudVersion,
-          cloudState: result.cloudState,
-          cloudUpdatedAt: result.cloudUpdatedAt,
-        }
-        this.cloudVersion = result.cloudVersion
-        this.setStatus("conflict")
-      } else {
-        this.setStatus("error")
-      }
-    } catch {
-      // Network error — mark offline; the next online event flushes.
-      if (!this.isDestroyed()) this.setStatus("offline")
-    } finally {
-      this.isSyncing = false
-    }
+  private hasUnsavedEdits(): boolean {
+    return this.editGeneration !== this.savedGeneration
   }
 
-  private async saveWithAutomaticMerge(
-    state: MarkxState,
-    baseVersion: number,
-    deletedImageIds: string[],
-    attempt = 0
-  ): Promise<SharedBoardSaveResult> {
-    const result = await this.deps.save({
-      boardId: this.boardId,
-      state,
-      baseVersion,
-      deletedImageIds,
+  /** Push unsaved edits to the server, which merges them. */
+  private sync(): Promise<void> {
+    if (this.destroyed || !this.online || !this.hasUnsavedEdits()) {
+      return Promise.resolve()
+    }
+    this.activeSync ??= this.runSync().finally(() => {
+      this.activeSync = null
     })
-    if (result.ok || result.reason !== "conflict" || attempt >= 2) {
-      return result
+    return this.activeSync
+  }
+
+  private async runSync(): Promise<void> {
+    this.clearTimers()
+    this.setStatus("saving")
+
+    const sentState = this.currentState
+    const sentGeneration = this.editGeneration
+    const sentDeleted = new Set(this.deletedImageIds)
+
+    let result: SharedBoardSaveResult
+    try {
+      result = await this.deps.save({
+        boardId: this.boardId,
+        state: sentState,
+        baseState: this.serverState,
+        baseVersion: this.cloudVersion,
+        deletedImageIds: [...sentDeleted],
+      })
+    } catch {
+      // Network error: the next edit or online event sends it again.
+      if (!this.isDestroyed()) this.setStatus("offline")
+      return
+    }
+    if (this.isDestroyed()) return
+
+    if (!result.ok) {
+      this.setStatus("error")
+      return
     }
 
-    const merged = mergeWorkspaceStates(this.currentState, result.cloudState)
-    this.currentState = merged
-    this.cloudVersion = result.cloudVersion
-
-    return this.saveWithAutomaticMerge(
-      merged,
-      result.cloudVersion,
-      deletedImageIds,
-      attempt + 1
+    this.cloudVersion = result.version
+    this.savedGeneration = sentGeneration
+    this.deletedImageIds = this.deletedImageIds.filter(
+      (id) => !sentDeleted.has(id)
     )
+    this.serverState = result.state
+    // Add what others changed, and keep edits made during the save.
+    this.currentState = threeWayMergeWorkspaceStates(
+      sentState,
+      this.currentState,
+      result.state
+    )
+    this.setStatus("saved", this.currentState)
+    if (this.hasUnsavedEdits()) this.scheduleFlush()
+  }
+
+  private clearTimers(): void {
+    if (this.debounceTimer) clearTimeout(this.debounceTimer)
+    if (this.flushTimer) clearTimeout(this.flushTimer)
+    this.debounceTimer = null
+    this.flushTimer = null
   }
 
   private scheduleFlush(): void {
     if (this.flushTimer) clearTimeout(this.flushTimer)
     this.flushTimer = setTimeout(() => void this.sync(), SYNC_RETRY_DEBOUNCE_MS)
-  }
-
-  /* ---------------------------------------------------------------- */
-  /* Conflict resolution (called by the UI)                           */
-  /* ---------------------------------------------------------------- */
-
-  /** Resolve a conflict by keeping the cloud version. */
-  async resolveConflictUseCloud(): Promise<MarkxState> {
-    if (!this.conflict) throw new Error("No active conflict")
-    const state = this.conflict.cloudState
-    this.cloudVersion = this.conflict.cloudVersion
-    this.currentState = state
-    this.deletedImageIds = []
-    this.conflict = undefined
-    this.setStatus("saved", state)
-    return state
-  }
-
-  /** Resolve a conflict by overwriting the cloud with the local version. */
-  async resolveConflictOverwriteCloud(): Promise<void> {
-    const state = this.currentState
-    const result = await this.deps.save({
-      boardId: this.boardId,
-      state,
-      baseVersion: this.cloudVersion,
-      deletedImageIds: this.deletedImageIds,
-    })
-    if (result.ok) {
-      this.cloudVersion = result.version
-      this.deletedImageIds = []
-      this.conflict = undefined
-      this.currentState = result.state
-      this.setStatus("saved", result.state)
-    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -247,19 +184,16 @@ export class SharedBoardSyncEngine {
     window.addEventListener("offline", this.handleOffline)
   }
 
-  private handleOnline = async () => {
+  private handleOnline = () => {
     this.online = true
-    if (this.status === "conflict") return
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer)
-      this.debounceTimer = null
-    }
-    void this.sync()
+    if (this.closing) void this.flushAndDestroy()
+    else if (this.hasUnsavedEdits()) void this.sync()
+    else this.setStatus("saved")
   }
 
   private handleOffline = () => {
     this.online = false
-    if (this.debounceTimer) clearTimeout(this.debounceTimer)
+    this.clearTimers()
     this.setStatus("offline")
   }
 
@@ -281,7 +215,7 @@ export class SharedBoardSyncEngine {
     if (this.status === status && !authoritativeState) return
     this.status = status
     for (const listener of this.listeners) {
-      listener(status, this.conflict, authoritativeState)
+      listener(status, authoritativeState)
     }
   }
 
@@ -293,18 +227,22 @@ export class SharedBoardSyncEngine {
     return this.destroyed
   }
 
-  /** Flush pending changes, then tear down listeners. */
+  /**
+   * Send what is left, then tear down. Without a connection the engine stays
+   * around after the board is closed and does this on reconnect.
+   */
   async flushAndDestroy(): Promise<void> {
-    if (this.status !== "conflict") {
-      await this.sync()
-    }
-    this.destroy()
+    // A save on its way does not include edits made after it started.
+    await this.activeSync
+    await this.sync()
+    // A refused save would only be refused again.
+    this.closing = this.hasUnsavedEdits() && this.status !== "error"
+    if (!this.closing) this.destroy()
   }
 
   destroy(): void {
     this.destroyed = true
-    if (this.debounceTimer) clearTimeout(this.debounceTimer)
-    if (this.flushTimer) clearTimeout(this.flushTimer)
+    this.clearTimers()
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline)
       window.removeEventListener("offline", this.handleOffline)

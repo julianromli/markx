@@ -45,7 +45,7 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 
 A signed-in user's own workspace opens from the browser's copy, then
 `SyncEngine` catches up. Users never have to reload or resolve anything. Shared
-boards work differently, see `shared-board-sync.ts`.
+boards are described below.
 
 - **Pull.** When the app opens, returns, or reconnects, the engine compares
   versions and adopts a newer cloud copy. It waits while the user is typing.
@@ -58,6 +58,18 @@ boards work differently, see `shared-board-sync.ts`.
 
 `sync-devices.test.ts` runs real stores against a fake cloud. Add a case there
 when changing any of this.
+
+## Shared board sync
+
+A shared board is a folder in its owner's workspace. Each save sends the edited
+board and the copy it was based on, and the server merges that with the current
+folder under a row lock, using the same rules as above. It does so even when the
+board version matches, because the owner's own workspace saves do not change it.
+Tabs opened before this existed do not send that copy. Until they are reloaded,
+their saves can still overwrite other people's changes.
+
+The result is sent back, so an editor sees other people's changes after each
+save or on reopening the board. There is no polling.
 
 ## Keeping the database asleep
 

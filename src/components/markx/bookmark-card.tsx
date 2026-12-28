@@ -191,8 +191,15 @@ export const BookmarkCard = memo(function BookmarkCard({
     <Tooltip
       open={urlOpen && !interacting}
       onOpenChange={(next, { reason }) => {
-        // The click that follows a tap must not close what the tap opened.
-        if (!next && reason === "trigger-press" && touchedRef.current) return
+        // The click that follows a tap must not close what the tap opened, nor
+        // the `mouseleave` some browsers send with it.
+        if (
+          !next &&
+          touchedRef.current &&
+          (reason === "trigger-press" || reason === "trigger-hover")
+        ) {
+          return
+        }
         if (interacting) {
           setUrlOpen(false)
           clearCopiedReset()
@@ -216,6 +223,7 @@ export const BookmarkCard = memo(function BookmarkCard({
             className: triggerClassName,
             style: triggerStyle,
             onPointerDown,
+            onPointerLeave,
             ...rest
           } = props
           return (
@@ -234,6 +242,12 @@ export const BookmarkCard = memo(function BookmarkCard({
                 ...triggerStyle,
                 width,
                 height,
+              }}
+              onPointerLeave={(e) => {
+                onPointerLeave?.(e)
+                // Comes before `mouseleave`: a real mouse still closes the URL,
+                // even one that was over the card when a finger touched it.
+                if (e.pointerType === "mouse") touchedRef.current = false
               }}
               onPointerDown={(e) => {
                 onPointerDown?.(e)

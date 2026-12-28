@@ -63,3 +63,18 @@ it("keeps cards mounted when a board grows past the culling limit", () => {
   rerender(board(items, renderItem))
   expect(first.firstElementChild).toBe(content)
 })
+
+it("exposes a read-only note as a group, so its copy button is reachable", () => {
+  const note = {
+    id: "n",
+    kind: "note",
+    data: { id: "n", x: 0, y: 0, z: 1, content: "" },
+  } as BoardItemModel
+  const base = board([note], () => null)
+  const { container, rerender } = render(base)
+  const role = () =>
+    container.querySelector('[data-board-item="n"]')!.getAttribute("role")
+  expect(role()).toBe("button")
+  rerender(<Board {...base.props} readOnly />)
+  expect(role()).toBe("group")
+})

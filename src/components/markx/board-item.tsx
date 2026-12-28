@@ -12,6 +12,8 @@ type BoardItemProps = {
   /** Dragged over the trash: shrink and fade. */
   armed: boolean
   leaving: boolean
+  /** Pressing it does nothing, so it is a group rather than a button. */
+  passive: boolean
   animateIn: boolean
   tabStop: boolean
   /** Card content exists; false until the item first comes near the view. */
@@ -47,6 +49,7 @@ export const BoardItem = memo(function BoardItem({
   dragging,
   armed,
   leaving,
+  passive,
   animateIn,
   tabStop,
   mounted,
@@ -79,11 +82,12 @@ export const BoardItem = memo(function BoardItem({
     <div
       ref={ref}
       data-board-item={id}
-      role="button"
+      // A button would hide the controls inside it from screen readers.
+      role={passive ? "group" : "button"}
       tabIndex={!leaving && tabStop ? 0 : -1}
       data-leaving={leaving ? "" : undefined}
       aria-label={label}
-      aria-pressed={selected}
+      aria-pressed={passive ? undefined : selected}
       onBlur={onBlurItem}
       onFocus={() => onFocusItem(id)}
       className={cn(

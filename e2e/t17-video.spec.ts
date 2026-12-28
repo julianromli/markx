@@ -60,10 +60,16 @@ test("a video plays on hover, pauses on leave, and resumes there @desktop", asyn
 }) => {
   const scripts: string[] = []
   page.on("request", (request) => scripts.push(request.url()))
+  // A board without videos loads no player.
+  await openBoard(page)
+  await page.waitForTimeout(1500)
+  const loadedPlayer = () =>
+    scripts.some((url) => /board-player|lazy-video/.test(url))
+  expect(loadedPlayer()).toBe(false)
   const card = await addFile(page, CLIP)
-  // A board nobody hovers loads no player.
+  // With one it is ready before the first hover, but nothing plays.
+  await expect.poll(loadedPlayer).toBe(true)
   await expect(card.locator("video")).toHaveCount(0)
-  expect(scripts.some((url) => /board-player|lazy-video/.test(url))).toBe(false)
   // The board's own copy, smaller than the 1280 px original.
   await expect.poll(() => clipAssets(page), { timeout: 20_000 }).toBe(true)
 
@@ -218,4 +224,73 @@ test("right-click adds an image or a video where it was clicked @desktop", async
   await page.getByRole("button", { name: "Add video" }).click()
   await gif.waitFor()
   await expectAtClick(gif)
+})
+
+/** Turns the stored videos into ones an AI app added: a file and no more. */
+const dropStills = (page: Page) =>
+  page.evaluate(async () => {
+    for (const { name } of await indexedDB.databases()) {
+      await new Promise<void>((resolve) => {
+        const open = indexedDB.open(name!)
+        open.onsuccess = () => {
+          const stores = [...open.result.objectStoreNames]
+          if (stores.length === 0) return resolve()
+          const tx = open.result.transaction(stores, "readwrite")
+          for (const store of stores) {
+            const cursors = tx.objectStore(store).openCursor()
+            cursors.onsuccess = () => {
+              const cursor = cursors.result
+              if (!cursor) return
+              const { value } = cursor
+              const state = value?.images ? value : value?.state
+              if (state?.images) {
+                for (const image of state.images) {
+                  delete image.thumbId
+                  delete image.clipId
+                }
+                cursor.update(value)
+              }
+              cursor.continue()
+            }
+          }
+          tx.oncomplete = () => {
+            open.result.close()
+            resolve()
+          }
+        }
+      })
+    }
+  })
+
+test("a video without a still gets its first frame at once @desktop", async ({
+  page,
+}) => {
+  const card = await addFile(page, CLIP)
+  await expect.poll(() => clipAssets(page), { timeout: 20_000 }).toBe(true)
+  await page.waitForTimeout(500)
+  await page.goto("about:blank")
+  await page.goto("/shared")
+  await dropStills(page)
+  await openBoard(page)
+  await card.locator("img").waitFor({ timeout: 3000 })
+  await expect(card.locator(".media-placeholder")).toHaveCount(0)
+})
+
+test("a slow video shimmers on hover until it plays @desktop", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = async function () {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      return play.call(this)
+    }
+  })
+  const card = await addFile(page, CLIP)
+  const { x, y } = await centerOf(card)
+  await page.mouse.move(x, y)
+  const waiting = card.locator("[data-video-waiting]")
+  await waiting.waitFor()
+  await expect.poll(paused(card)).toBe(false)
+  await expect(waiting).toHaveCount(0)
 })

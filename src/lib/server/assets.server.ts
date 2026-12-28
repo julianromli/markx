@@ -334,6 +334,30 @@ export async function findAssetForUser(
   return rows.at(0)
 }
 
+/** {@link findAssetForUser} of several at once; missing ones are left out. */
+export async function findAssetsForUser(
+  userId: string,
+  assetIds: string[]
+): Promise<Map<string, StoredAsset>> {
+  const rows = await withDb(({ db }) =>
+    db
+      .select({
+        id: assets.id,
+        objectKey: assets.objectKey,
+        mime: assets.mime,
+      })
+      .from(assets)
+      .where(
+        and(
+          inArray(assets.id, assetIds),
+          eq(assets.userId, userId),
+          isNull(assets.deletedAt)
+        )
+      )
+  )
+  return new Map(rows.map(({ id, ...asset }) => [id, asset]))
+}
+
 export async function fetchImageAssetForUser(
   userId: string,
   imageId: string

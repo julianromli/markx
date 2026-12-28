@@ -615,6 +615,8 @@ export function Workspace(props: WorkspaceProps) {
       )
       if (fileArray.length === 0) return
 
+      // Encoding would slow down the cards that are still to come.
+      const clips: Array<() => void> = []
       await mapWithConcurrency(
         fileArray,
         IMAGE_PREPARE_CONCURRENCY,
@@ -647,13 +649,14 @@ export function Workspace(props: WorkspaceProps) {
               y: spot.y + index * 24,
             })
             actions.raiseZ([created.id])
-            void ensureClip(created, prepared.original)
+            clips.push(() => void ensureClip(created, prepared.original))
           } catch {
             // Usually the browser's storage quota.
             toast("Could not save the file on this device")
           }
         }
       )
+      for (const makeClip of clips) makeClip()
     },
     [actions, activeFolderId, ingestImage, pointInView]
   )

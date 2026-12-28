@@ -111,7 +111,9 @@ compare them one by one.
   file is added there. Where the browser cannot encode video, the board plays the
   original instead.
 - **At rest, a card is one `<img>`.** Hovering it (or selecting it, on touch)
-  loads Video.js and mounts a player. `board-playback.ts` keeps three players
+  mounts a player. The first card on a board loads Video.js shortly after it
+  shows, and cards in view ask for their media links in one request, so a hover
+  plays at once. A video without a clip plays its original. `board-playback.ts` keeps three players
   alive, one on touch, and remembers where the others stopped. Measure changes
   with `node scripts/bench/canvas.mjs --items videos`.
 - **Uploads over 20 MB** go to `PUT /api/video/:id`, which streams the body to
@@ -132,8 +134,9 @@ compare them one by one.
   so a link adds one video at most. It works for an hour even if the user
   disconnects the app, but access to the board is checked again on upload.
 - **Videos from MCP** arrive as a bare file. The server reads their dimensions
-  with Mediabunny; the owner's browser makes the still when a card first comes
-  into view, and the clip when it first plays.
+  with Mediabunny; the owner's browser makes the stills of cards that come
+  into view, four at a time, and the clip when it first plays. Until then the
+  card shows a placeholder.
 
 ## Keeping the database asleep
 

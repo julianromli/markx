@@ -1,14 +1,9 @@
 import { nanoid } from "nanoid"
 
 import { assetFileName } from "./asset-file-name"
-import { MAX_VIDEO_BYTES } from "./image-limits"
+import { MAX_MEDIA_LINKS, MAX_VIDEO_BYTES } from "./image-limits"
 import { cacheImageUrl, getCachedImageUrl, sharedAssetUrl } from "./image-urls"
-import {
-  createGifStill,
-  createStillPreview,
-  downloadBlob,
-  resolvePreview,
-} from "./images"
+import { createGifStill, createStillPreview, downloadBlob } from "./images"
 import type { ImageSource, PreparedImage } from "./images"
 import { store } from "./store"
 import type { MediaPatch } from "./store"
@@ -103,6 +98,7 @@ async function readVideo(
   video.preload = "auto"
   if (crossOrigin) video.crossOrigin = crossOrigin
   try {
+    // The first frame is ready with this event; no seek needed.
     const loaded = once(video, "loadeddata")
     video.src = url
     // iOS loads no frames until it is asked to.
@@ -111,19 +107,16 @@ async function readVideo(
     const { videoWidth, videoHeight, duration } = video
     if (!videoWidth || !videoHeight) return null
 
+    const natural = { width: videoWidth, height: videoHeight }
     let preview: Blob | null = null
     try {
-      // The first frame, so that playing continues from the still.
-      await seek(video, 0.001)
+      // Many videos fade in from black, which looks like an empty card.
       if (isDark(video) && duration > POSTER_FALLBACK_S * 2) {
         await seek(video, POSTER_FALLBACK_S)
       }
-      preview = await createStillPreview(video, {
-        width: videoWidth,
-        height: videoHeight,
-      })
+      preview = await createStillPreview(video, natural)
     } catch {
-      // Without a still, the card is plain until it plays.
+      // Without a still, the card shows a placeholder until it plays.
     }
     return { preview, naturalWidth: videoWidth, naturalHeight: videoHeight }
   } finally {
@@ -274,30 +267,48 @@ export async function ensureClip(
 /** Loading can fail in passing, but some videos no browser here can decode. */
 const MAX_STILL_ATTEMPTS = 3
 const stillAttempts = new Map<string, number>()
-let stillQueue: Promise<unknown> = Promise.resolve()
+/** Several at once: each mostly waits for the start of its video. */
+const MAX_STILLS_AT_ONCE = 4
+let stillsRunning = 0
+const stillsWaiting: Array<() => void> = []
+
+async function whenStillSlotFree<T>(run: () => Promise<T>): Promise<T> {
+  if (stillsRunning >= MAX_STILLS_AT_ONCE) {
+    // Woken by the one that ends, which hands over its slot.
+    await new Promise<void>((resolve) => stillsWaiting.push(resolve))
+  } else stillsRunning += 1
+  try {
+    return await run()
+  } finally {
+    const next = stillsWaiting.shift()
+    if (next) next()
+    else stillsRunning -= 1
+  }
+}
 
 /**
  * Give an uploaded video of the user's own workspace its still, if it has
  * none. An AI app sends only the file, and it takes a browser to decode it.
+ * Returns false once it is clear that there will be no still.
  */
-export async function ensureStill(item: BoardImage): Promise<void> {
+export async function ensureStill(item: BoardImage): Promise<boolean> {
   const { imageId } = item
-  if (item.thumbId || item.videoUrl || !imageId || !isVideo(item)) return
+  if (item.thumbId || item.videoUrl || !imageId || !isVideo(item)) return false
   const attempts = stillAttempts.get(imageId) ?? 0
-  if (attempts >= MAX_STILL_ATTEMPTS) return
+  if (attempts >= MAX_STILL_ATTEMPTS) return true
   // Until this one is over, the card must not start another.
   stillAttempts.set(imageId, MAX_STILL_ATTEMPTS)
 
-  // One at a time, as each loads the start of a video.
-  const reading = stillQueue.then(async () => {
-    const original = await resolveOriginal(item, { kind: "own" })
+  // Ask for the link first, so that waiting ones share one request.
+  const finding = resolveOriginal(item, { kind: "own" })
+  const read = await whenStillSlotFree(async () => {
+    const original = await finding
     return original && readVideo(original.src)
-  })
-  stillQueue = reading.catch(() => undefined)
-  const preview = (await reading.catch(() => null))?.preview
+  }).catch(() => null)
+  const preview = read?.preview
   if (!preview) {
     stillAttempts.set(imageId, attempts + 1)
-    return
+    return false
   }
 
   const thumbId = nanoid()
@@ -306,6 +317,7 @@ export async function ensureStill(item: BoardImage): Promise<void> {
   ])
   cacheImageUrl(thumbId, preview)
   store.actions.completeMedia(item.id, { thumbId })
+  return true
 }
 
 async function saveMadeAssets(
@@ -332,6 +344,60 @@ export type PlaySource = {
   isClip?: true
 }
 
+/** Links work for six hours; ask again well before that. */
+const LINK_MAX_AGE_MS = 5 * 60 * 60 * 1000
+/** Cards that come into view together end up in one request. */
+const LINK_BATCH_MS = 20
+
+const links = new Map<
+  string,
+  { path: Promise<string | null>; askedAt: number }
+>()
+let linkBatch: Array<{
+  assetId: string
+  resolve: (path: string | null) => void
+  reject: (reason: unknown) => void
+}> = []
+
+async function sendLinkBatch(): Promise<void> {
+  const batch = linkBatch
+  linkBatch = []
+  for (let start = 0; start < batch.length; start += MAX_MEDIA_LINKS) {
+    const part = batch.slice(start, start + MAX_MEDIA_LINKS)
+    try {
+      const { getMediaLinks } = await import("@/lib/server/assets")
+      const paths = await getMediaLinks({
+        data: { assetIds: part.map(({ assetId }) => assetId) },
+      })
+      part.forEach(({ resolve }, index) => resolve(paths[index] ?? null))
+    } catch (error) {
+      for (const { reject } of part) reject(error)
+    }
+  }
+}
+
+/** Link to a file of the user's own workspace, remembered while it works. */
+function ownMediaLink(assetId: string): Promise<string | null> {
+  const known = links.get(assetId)
+  if (known && Date.now() - known.askedAt < LINK_MAX_AGE_MS) return known.path
+  const path = new Promise<string | null>((resolve, reject) => {
+    if (linkBatch.length === 0) {
+      setTimeout(() => void sendLinkBatch(), LINK_BATCH_MS)
+    }
+    linkBatch.push({ assetId, resolve, reject })
+  })
+  const entry = { path, askedAt: Date.now() }
+  links.set(assetId, entry)
+  // The file may still be uploading from another device: ask again next time.
+  const forget = () => {
+    if (links.get(assetId) === entry) links.delete(assetId)
+  }
+  path.then((found) => {
+    if (!found) forget()
+  }, forget)
+  return path
+}
+
 async function mediaLink(
   assetId: string,
   source: ImageSource,
@@ -339,6 +405,7 @@ async function mediaLink(
   downloadFor?: string
 ): Promise<string | null> {
   if (source.kind === "link") return sharedAssetUrl(source.token, assetId)
+  if (source.kind === "own" && !downloadFor) return ownMediaLink(assetId)
   const { getMediaLink } = await import("@/lib/server/assets")
   return getMediaLink({
     data: {
@@ -349,6 +416,25 @@ async function mediaLink(
   })
 }
 
+/**
+ * Address of a stored video: this device's copy if it has one, else a stream,
+ * which starts playing long before the whole file would have arrived.
+ */
+async function assetAddress(
+  assetId: string,
+  source: ImageSource
+): Promise<string | null> {
+  const cached = getCachedImageUrl(assetId)
+  if (cached) return cached
+  const local =
+    source.kind === "own"
+      ? await getImageBlob(assetId).catch(() => undefined)
+      : undefined
+  if (local) return cacheImageUrl(assetId, local)
+  if (source.kind === "own" && !store.getSyncEngine()) return null
+  return mediaLink(assetId, source).catch(() => null)
+}
+
 /** What the board plays: the clip, or the original while there is none. */
 export async function resolveClip(
   item: BoardImage,
@@ -357,15 +443,8 @@ export async function resolveClip(
   if (item.videoUrl) return { src: item.videoUrl }
   const type = item.clipId || isGif(item) ? "video/mp4" : item.mime
   if (item.clipId) {
-    if (source.kind === "link") {
-      return {
-        src: sharedAssetUrl(source.token, item.clipId),
-        type,
-        isClip: true,
-      }
-    }
-    const clip = await resolvePreview([item.clipId], source)
-    if (clip) return { src: clip.url, type, isClip: true }
+    const src = await assetAddress(item.clipId, source)
+    if (src) return { src, type, isClip: true }
   }
   if (!isVideo(item)) return null
   return resolveOriginal(item, source)
@@ -377,17 +456,7 @@ export async function resolveOriginal(
   source: ImageSource
 ): Promise<PlaySource | null> {
   if (item.videoUrl) return { src: item.videoUrl }
-  const cached = getCachedImageUrl(item.imageId)
-  if (cached) return { src: cached, type: item.mime }
-  const local =
-    source.kind === "own"
-      ? await getImageBlob(item.imageId).catch(() => undefined)
-      : undefined
-  if (local) {
-    return { src: cacheImageUrl(item.imageId, local), type: item.mime }
-  }
-  if (source.kind === "own" && !store.getSyncEngine()) return null
-  const src = await mediaLink(item.imageId, source).catch(() => null)
+  const src = await assetAddress(item.imageId, source)
   return src ? { src, type: item.mime } : null
 }
 

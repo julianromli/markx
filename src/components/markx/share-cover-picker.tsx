@@ -97,7 +97,6 @@ export function ShareCoverPicker({
       <Label id="share-cover-label">Link preview</Label>
       <RadioGroup
         aria-labelledby="share-cover-label"
-        aria-describedby="share-cover-hint"
         className="grid-cols-2"
         value={cover.style}
         onValueChange={(value) => void pick(value as ShareCoverStyle)}
@@ -126,10 +125,6 @@ export function ShareCoverPicker({
           </Radio.Root>
         ))}
       </RadioGroup>
-      <p id="share-cover-hint" className="text-xs text-pretty text-ink-muted">
-        Shown when you post the link. Sites may keep showing the old preview for
-        posts you already made.
-      </p>
     </div>
   )
 }

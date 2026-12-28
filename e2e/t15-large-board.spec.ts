@@ -208,3 +208,29 @@ test("a right click does not keep later selections simple @desktop", async ({
   await expect(next).toHaveAttribute("aria-pressed", "true")
   await expect(next.locator(".cursor-se-resize")).toBeVisible()
 })
+
+test("a trackpad pinch zooms as much as the fingers spread @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  const before = (await card(page, "n0").boundingBox())!
+  await page.evaluate(async () => {
+    const board = document.querySelector('[aria-label="Board"]')!
+    for (let i = 0; i < 20; i += 1) {
+      board.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: (-100 * Math.log(1.5)) / 20,
+          ctrlKey: true,
+          clientX: 300,
+          clientY: 300,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+      await new Promise((r) => requestAnimationFrame(r))
+    }
+  })
+  await page.waitForTimeout(100)
+  const after = (await card(page, "n0").boundingBox())!
+  expect(after.width / before.width).toBeCloseTo(1.5, 1)
+})

@@ -251,6 +251,30 @@ export const ZOOM_PRESET_PERCENTS = [
 ] as const
 export const DRAG_THRESHOLD = 5
 
+/** Browsers report a trackpad pinch as `deltaY = -100 * ln(scale)`. */
+const PINCH_RATE = 1 / 100
+/**
+ * Most one pinch event may count for. A mouse wheel with Ctrl looks the same
+ * as a pinch but reports 100 or more per notch; this makes a notch ~16%.
+ */
+const PINCH_MAX_DELTA = 15
+/** Cmd + scroll reports scrolled pixels, which add up much faster. */
+const SCROLL_ZOOM_RATE = 0.0015
+
+/** How much a wheel event multiplies the zoom by, or null when it pans. */
+export function wheelZoomScale({
+  deltaY,
+  ctrlKey,
+  metaKey,
+}: Pick<WheelEvent, "deltaY" | "ctrlKey" | "metaKey">): number | null {
+  // Browsers set ctrlKey on a pinch, also on a Mac.
+  if (ctrlKey) {
+    const delta = Math.max(-PINCH_MAX_DELTA, Math.min(PINCH_MAX_DELTA, deltaY))
+    return Math.exp(-delta * PINCH_RATE)
+  }
+  return metaKey ? Math.exp(-deltaY * SCROLL_ZOOM_RATE) : null
+}
+
 /**
  * Zoom around the viewport center so content under the middle of the screen
  * stays put while the scale changes.

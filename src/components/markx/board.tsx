@@ -44,6 +44,7 @@ import {
   gridPlacement,
   hitTestBoardItems,
   screenToBoard,
+  wheelZoomScale,
   withLiveResize,
 } from "@/lib/markx/geometry"
 import type {
@@ -1114,12 +1115,11 @@ export function Board({
       const viewport = el.getBoundingClientRect()
       const prev = cameraRef.current
 
-      // Pinch-zoom (ctrl/meta) or trackpad pinch
-      if (e.ctrlKey || e.metaKey) {
-        const delta = -e.deltaY * 0.0015
+      const scale = wheelZoomScale(e)
+      if (scale !== null) {
         const nextZoom = Math.min(
           MAX_ZOOM,
-          Math.max(MIN_ZOOM, prev.zoom * (1 + delta))
+          Math.max(MIN_ZOOM, prev.zoom * scale)
         )
         const cursorX = e.clientX - viewport.left
         const cursorY = e.clientY - viewport.top

@@ -17,6 +17,7 @@ import {
   overlapRatio,
   pointerCentroid,
   pointerDistance,
+  wheelZoomScale,
   withLiveResize,
 } from "./geometry"
 import type { BoardItemModel } from "./geometry"
@@ -462,5 +463,33 @@ describe("gridPlacement", () => {
       expect(y).toBeLessThanOrEqual(0)
       expect(y).toBeGreaterThanOrEqual(-spacing)
     }
+  })
+})
+
+describe("wheelZoomScale", () => {
+  const wheel = (deltaY: number, keys = {}) =>
+    wheelZoomScale({ deltaY, ctrlKey: false, metaKey: false, ...keys })
+
+  it("follows the fingers one to one during a trackpad pinch", () => {
+    // Spreading the fingers to 1.5x, reported in 20 steps.
+    const step = (-100 * Math.log(1.5)) / 20
+    let zoom = 1
+    for (let i = 0; i < 20; i += 1) zoom *= wheel(step, { ctrlKey: true })!
+    expect(zoom).toBeCloseTo(1.5)
+  })
+
+  it("undoes a pinch exactly when it is reversed", () => {
+    const back = wheel(8, { ctrlKey: true })! * wheel(-8, { ctrlKey: true })!
+    expect(back).toBeCloseTo(1)
+  })
+
+  it("zooms about 16% per notch of a mouse wheel, whatever its size", () => {
+    expect(wheel(-100, { ctrlKey: true })).toBeCloseTo(1.16, 2)
+    expect(wheel(-240, { ctrlKey: true })).toBeCloseTo(1.16, 2)
+    expect(wheel(-100, { metaKey: true })).toBeCloseTo(1.16, 2)
+  })
+
+  it("leaves a plain scroll to panning", () => {
+    expect(wheel(-100)).toBeNull()
   })
 })

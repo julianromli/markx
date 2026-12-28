@@ -287,7 +287,8 @@ for (const size of sizes) {
   await run("pan")
   await run("zoom")
   await run("drag")
-  await setZoom("Fit")
+  await page.getByRole("button", { name: "Fit", exact: true }).click()
+  await page.waitForTimeout(350)
   // Right after Fit, while cards that were never on screen are still mounting.
   await run("pan", "pan (revealing)")
   await page.waitForTimeout(1500)

@@ -21,6 +21,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { vibrateDeleteFeedback } from "@/lib/markx/delete-dock"
 import { cn } from "@/lib/utils"
 import { readBoardCamera, saveBoardCamera } from "@/lib/markx/board-camera"
+import type { BoardViewStore } from "@/lib/markx/board-view-store"
 import { cameraShowsAny } from "@/lib/markx/culling"
 import { BoardGesture } from "@/lib/markx/board-gesture"
 import type {
@@ -76,6 +77,10 @@ export type BoardApi = {
   getViewBounds: () => Rect
   /** Zoom to a percent (MIN_ZOOM to MAX_ZOOM), keeping the viewport center stable. */
   setZoomPercent: (percent: number) => void
+  /** Zoom by a factor around the viewport center. Quick repeats add up. */
+  zoomBy: (factor: number) => void
+  /** Pan (keeping zoom) so this board point is in the center of the view. */
+  panTo: (point: { x: number; y: number }, options?: { glide: boolean }) => void
   /** Fit all board items in the viewport with padding. */
   fitToContent: () => void
   /** Pan (keeping zoom) so the item is in the center of the view. */
@@ -107,6 +112,8 @@ type BoardProps = {
   /** True while items are past the move threshold (drag in progress). */
   onItemMoveDragChange?: (active: boolean) => void
   onZoomChange?: (zoomPercent: number) => void
+  /** Told about every camera change and resize, for the minimap. */
+  viewStore?: BoardViewStore
   onContextPoint?: (point: { x: number; y: number }) => void
   /** A press on empty canvas (ends note editing, among others). */
   onBlankPress?: () => void
@@ -194,6 +201,7 @@ export function Board({
   onTrashArmedChange,
   onItemMoveDragChange,
   onZoomChange,
+  viewStore,
   onContextPoint,
   onRenameItem,
   onBlankPress,
@@ -242,6 +250,8 @@ export function Board({
   const layerRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const glideFrameRef = useRef<number | null>(null)
+  /** Where the running glide ends. */
+  const glideTargetRef = useRef<Camera | null>(null)
   const marqueeElRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef(new Map<string, HTMLElement>())
   /** Zoom the board was last drawn at while moving; null when at rest. */
@@ -383,6 +393,10 @@ export function Board({
     }
   }, [coarse])
 
+  const publishView = useCallback(() => {
+    viewStore?.set({ camera: cameraRef.current, size: sizeRef.current })
+  }, [viewStore])
+
   const paintCamera = useCallback(() => {
     const layer = layerRef.current
     if (!layer) return
@@ -401,7 +415,8 @@ export function Board({
       onZoomChangeRef.current?.(percent)
     }
     syncResizeZone()
-  }, [paintLayerHint, syncResizeZone, updateCulling])
+    publishView()
+  }, [paintLayerHint, publishView, syncResizeZone, updateCulling])
 
   const paintOffsets = useCallback(() => {
     const offsets = liveOffsetsRef.current
@@ -467,6 +482,7 @@ export function Board({
     if (glideFrameRef.current != null)
       cancelAnimationFrame(glideFrameRef.current)
     glideFrameRef.current = null
+    glideTargetRef.current = null
   }, [])
 
   const commitCamera = useCallback(
@@ -496,7 +512,9 @@ export function Board({
         markCameraMoving()
         paintCamera()
         glideFrameRef.current = t < 1 ? requestAnimationFrame(step) : null
+        if (t >= 1) glideTargetRef.current = null
       }
+      glideTargetRef.current = target
       glideFrameRef.current = requestAnimationFrame(step)
     },
     [commitCamera, markCameraMoving, paintCamera, stopGlide]
@@ -553,6 +571,33 @@ export function Board({
           rect
         )
         glideTo(next)
+      },
+      zoomBy: (factor: number) => {
+        const viewport = viewportRef.current
+        if (!viewport) return
+        const from = glideTargetRef.current ?? cameraRef.current
+        glideTo(
+          cameraZoomAroundViewportCenter(
+            from,
+            from.zoom * factor,
+            viewport.getBoundingClientRect()
+          )
+        )
+      },
+      panTo: (point, options) => {
+        const viewport = viewportRef.current
+        if (!viewport) return
+        const next = cameraCenterOn(
+          cameraRef.current,
+          { ...point, width: 0, height: 0 },
+          viewport.getBoundingClientRect()
+        )
+        if (options?.glide) {
+          glideTo(next)
+          return
+        }
+        markCameraMoving()
+        commitCamera(next)
       },
       fitToContent: () => {
         const viewport = viewportRef.current
@@ -622,6 +667,7 @@ export function Board({
         width: viewport.clientWidth,
         height: viewport.clientHeight,
       }
+      publishView()
     }
     measure()
     if (typeof ResizeObserver === "undefined") return
@@ -631,7 +677,7 @@ export function Board({
     })
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [updateCulling])
+  }, [publishView, updateCulling])
 
   // The host shows the zoom, and does not know where this board opened.
   useLayoutEffect(() => {

@@ -1,12 +1,11 @@
 import { Link } from "@tanstack/react-router"
 import type { CSSProperties, ReactNode, RefObject } from "react"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise"
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
-import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown"
 import { DotsThreeOutlineIcon } from "@phosphor-icons/react/dist/csr/DotsThreeOutline"
 import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple"
 import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image"
@@ -26,19 +25,11 @@ import { HelpDialog } from "@/components/markx/help-dialog"
 import { SearchDialog } from "@/components/markx/search-dialog"
 import type { SearchResult } from "@/components/markx/search-dialog"
 import { WelcomeDialog } from "@/components/markx/welcome-dialog"
+import { ZoomMenu } from "@/components/markx/zoom-menu"
 import {
   isEditableEventTarget,
   isOverlayActive,
 } from "@/components/markx/use-workspace-global-events"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   Sheet,
   SheetContent,
@@ -50,7 +41,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { ZOOM_PRESET_PERCENTS } from "@/lib/markx/geometry"
 import { useMarkxActions, useMarkxHistory } from "@/lib/markx/store"
 import type { ZoomStore } from "@/lib/markx/zoom-store"
 import { cn } from "@/lib/utils"
@@ -328,16 +318,6 @@ export function AppShell({
 
           {/* Right edge padding mirrors the left rail (--rail-pad) for symmetric white space. */}
           <div className="relative z-10 flex h-12 shrink-0 items-center justify-end gap-1 pr-[max(0.25rem,env(safe-area-inset-right))] md:gap-0 md:pr-[var(--rail-pad)]">
-            {zoomStore && onZoomPreset && onZoomFit ? (
-              <ZoomMenu
-                zoomStore={zoomStore}
-                onZoomPreset={onZoomPreset}
-                onZoomFit={onZoomFit}
-                triggerClassName="mr-1 hidden h-8 items-center gap-0.5 rounded-md px-2 text-[12px] leading-none text-ink/80 transition-[background-color,transform] duration-150 ease-[var(--ease-out-strong)] outline-none hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-black/10 active:scale-[0.96] md:flex pointer-coarse:h-11"
-                valueClassName="min-w-[2rem] text-right tabular-nums"
-              />
-            ) : null}
-
             <div className="hidden items-center md:flex">
               <HeaderIconButton
                 label="Undo"
@@ -460,6 +440,7 @@ export function AppShell({
 
       <main className="relative col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col md:col-start-2">
         <div className="relative min-h-0 min-w-0 flex-1">
+          {/* Phones only: larger screens have the zoom dock. */}
           {zoomStore && onZoomPreset && onZoomFit ? (
             <div className="pointer-events-none absolute top-3 right-3 z-20 md:hidden">
               <ZoomMenu
@@ -668,64 +649,5 @@ function MoreMenuItem({
       <span className="text-black/55">{icon}</span>
       {label}
     </button>
-  )
-}
-
-/** Subscribes on its own, so zooming re-renders only this control. */
-function ZoomMenu({
-  zoomStore,
-  onZoomPreset,
-  onZoomFit,
-  triggerClassName,
-  valueClassName,
-}: {
-  zoomStore: ZoomStore
-  onZoomPreset: (percent: number) => void
-  onZoomFit: () => void
-  triggerClassName: string
-  valueClassName: string
-}) {
-  const zoomPercent = useSyncExternalStore(
-    zoomStore.subscribe,
-    zoomStore.get,
-    zoomStore.get
-  )
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`Zoom ${zoomPercent}%`}
-        className={triggerClassName}
-      >
-        <span className={valueClassName} suppressHydrationWarning>
-          {zoomPercent}%
-        </span>
-        <CaretDownIcon className="size-[14px]" weight="bold" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[9.5rem]">
-        <DropdownMenuRadioGroup
-          value={
-            (ZOOM_PRESET_PERCENTS as readonly number[]).includes(zoomPercent)
-              ? String(zoomPercent)
-              : undefined
-          }
-          onValueChange={(value) => {
-            const percent = Number(value)
-            if (Number.isFinite(percent)) onZoomPreset(percent)
-          }}
-        >
-          {ZOOM_PRESET_PERCENTS.map((percent) => (
-            <DropdownMenuRadioItem
-              key={percent}
-              value={String(percent)}
-              className="tabular-nums"
-            >
-              {percent}%
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => onZoomFit()}>Fit</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

@@ -24,3 +24,14 @@ export function folderImage(color?: FolderColor): string {
   const known = color && Object.hasOwn(FOLDER_IMAGES, color)
   return FOLDER_IMAGES[known ? color : DEFAULT_FOLDER_COLOR]
 }
+
+/** The main color of each picture above, for the minimap. */
+export const FOLDER_MAP_COLORS: Record<FolderColor, string> = {
+  blue: "#44d4fd",
+  green: "#69db7f",
+  yellow: "#f2da3e",
+  orange: "#ffa862",
+  red: "#ffa19e",
+  pink: "#ff9ac8",
+  purple: "#caaeff",
+}

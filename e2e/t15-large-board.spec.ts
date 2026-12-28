@@ -44,8 +44,7 @@ test("a large board mounts cards as they come into view @desktop", async ({
   await expect(page.locator("[data-board-item]")).toHaveCount(300)
   await expect(card(page, "n299")).toBeEmpty()
 
-  await page.getByRole("button", { name: /^Zoom \d+%/ }).click()
-  await page.getByRole("menuitem", { name: "Fit" }).click()
+  await page.getByRole("button", { name: "Fit" }).click()
   await expect(card(page, "n299")).toContainText("Card 299")
 })
 
@@ -129,15 +128,12 @@ test("a wheel during the Fit animation takes over @desktop", async ({
   await zoom.click()
   await page.getByRole("menuitemradio", { name: "200%" }).click()
   await expect(zoom).toHaveAccessibleName("Zoom 200%")
-  await zoom.click()
   // Interrupt in the page: the animation is shorter than a test round trip.
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {
-        const item = [
-          ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
-        ]
-        item.find((el) => el.textContent === "Fit")!.click()
+        const buttons = [...document.querySelectorAll("button")]
+        buttons.find((el) => el.textContent === "Fit")!.click()
         setTimeout(() => {
           document.querySelector('[aria-label="Board"]')!.dispatchEvent(
             new WheelEvent("wheel", {
@@ -165,8 +161,7 @@ test("far cards are simple until selected or zoomed into @desktop", async ({
   await expect(handle("n0")).toHaveCount(1)
 
   const zoom = page.getByRole("button", { name: /^Zoom \d+%/ })
-  await zoom.click()
-  await page.getByRole("menuitem", { name: "Fit" }).click()
+  await page.getByRole("button", { name: "Fit" }).click()
   await expect(card(page, "n170")).toContainText("Card 170")
   await expect(handle("n170")).toHaveCount(0)
   // Already in full detail before zooming out: not swapped back.
@@ -189,8 +184,7 @@ test("a right click does not keep later selections simple @desktop", async ({
   page,
 }) => {
   await openLargeBoard(page)
-  await page.getByRole("button", { name: /^Zoom \d+%/ }).click()
-  await page.getByRole("menuitem", { name: "Fit" }).click()
+  await page.getByRole("button", { name: "Fit" }).click()
   await expect(card(page, "n170")).toContainText("Card 170")
   await page.waitForTimeout(400)
 

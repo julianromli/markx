@@ -26,6 +26,9 @@ vi.mock("@/components/markx/board", () => ({
     return null
   },
 }))
+vi.mock("@/components/markx/zoom-dock", () => ({ ZoomDock: () => null }))
+// jsdom has no matchMedia.
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }))
 const saveSharedBoard = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/server/shared-board", () => ({ saveSharedBoard }))
 vi.mock("@/components/markx/image-viewer-loader", () => ({

@@ -566,6 +566,7 @@ describe("panning at the edge of the view", () => {
     g.pointerDown(mouse(395, 395), c)
     g.pointerMove(mouse(700, 800), c)
     const { camera } = hold(g, c, 30)
+    expect(camera.y).toBeLessThan(0)
     const up = g.pointerUp(mouse(700, 800), { ...c, camera })
     const commit = up.find((e) => e.type === "commitResize")!
     expect(commit.rect.height).toBeCloseTo(300 + 405 - camera.y, 6)
@@ -574,7 +575,6 @@ describe("panning at the edge of the view", () => {
   it("Escape puts the item and the view back", () => {
     const g = new BoardGesture()
     g.pointerDown(mouse(150, 150), ctx())
-    expect(g.cancelDrag()).toBeNull()
     g.pointerMove(mouse(400, 0), ctx())
     const { camera } = hold(g, ctx(), 30)
     const effects = g.cancelDrag()!
@@ -586,6 +586,27 @@ describe("panning at the edge of the view", () => {
     expect(types(g.pointerUp(mouse(400, 0), ctx({ camera })))).toEqual([
       "release",
     ])
+  })
+
+  it("Escape right after a press keeps it from becoming a drag", () => {
+    const g = new BoardGesture()
+    expect(g.cancelDrag()).toBeNull()
+    g.pointerDown(mouse(150, 150), ctx())
+    expect(g.cancelDrag()).not.toBeNull()
+    expect(g.pointerMove(mouse(400, 400), ctx())).toEqual([])
+    expect(types(g.pointerUp(mouse(400, 400), ctx()))).toEqual(["release"])
+  })
+
+  it("Escape during a selection box brings the old selection back", () => {
+    const g = new BoardGesture()
+    const c = ctx({ selectedIds: new Set(["f1"]) })
+    g.pointerDown(mouse(50, 50), c)
+    // The press cleared the selection, and the box picked up the note.
+    const moved = g.pointerMove(mouse(300, 300), ctx())
+    expect(selection(moved)).toEqual(["n1"])
+    const effects = g.cancelDrag()!
+    expect(selection(effects)).toEqual(["f1"])
+    expect(effects).toContainEqual({ type: "marquee", rect: null })
   })
 
   it("keeps the item under the pointer when a scroll or zoom moves the board", () => {

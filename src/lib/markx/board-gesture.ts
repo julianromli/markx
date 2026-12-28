@@ -116,6 +116,8 @@ type Drag = {
   lastPointer?: Point
   /** Marquee adds to the selection that existed when it started. */
   baseSelection?: Set<string>
+  /** What was selected before a marquee's press, for Escape. */
+  selectionBefore?: ReadonlySet<string>
   /** Select mode: a tap (no drag) on an already selected item deselects it. */
   deselectOnTap?: boolean
   /** Latest move, replayed when the board moves under a still pointer. */
@@ -272,6 +274,7 @@ export class BoardGesture {
         mode: "marquee",
         startBoard: boardPoint,
         baseSelection: selectMode ? new Set(ctx.selectedIds) : undefined,
+        selectionBefore: ctx.selectedIds,
       }
       effects.push({
         type: "marquee",
@@ -566,11 +569,18 @@ export class BoardGesture {
     return input ? this.pointerMove(input, ctx) : []
   }
 
-  /** Escape: drop a drag without committing it. Null if there is none. */
+  /**
+   * Escape: drop a drag without committing it, also one that has not passed
+   * the threshold yet. Null if there is none.
+   */
   cancelDrag(): GestureEffect[] | null {
-    const mode = this.drag?.mode
-    if (mode !== "move" && mode !== "marquee" && mode !== "resize") return null
-    return this.abort({ revertCamera: true })
+    const drag = this.drag
+    if (!drag || drag.mode === "pan" || drag.mode === "touchPan") return null
+    const effects = this.abort({ revertCamera: true })
+    if (drag.selectionBefore) {
+      effects.push({ type: "select", ids: new Set(drag.selectionBefore) })
+    }
+    return effects
   }
 
   pointerUp(e: PointerInput, ctx: GestureContext): GestureEffect[] {

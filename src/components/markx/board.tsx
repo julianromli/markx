@@ -1193,6 +1193,7 @@ export function Board({
     if (!viewportRef.current) return
     stopGlide()
     runQueuedMoves()
+    edgePanTimeRef.current = null
     modalityRef.current = "pointer"
     lastPointerTypeRef.current = e.pointerType
     touchOpenIdRef.current = null

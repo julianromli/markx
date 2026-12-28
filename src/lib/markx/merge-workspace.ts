@@ -63,14 +63,29 @@ export function threeWayMergeWorkspaceStates(
   local: MarkxState,
   cloud: MarkxState
 ): MarkxState {
-  return {
-    folders: threeWayById(base.folders, local.folders, cloud.folders),
-    bookmarks: threeWayById(base.bookmarks, local.bookmarks, cloud.bookmarks),
-    notes: threeWayById(base.notes, local.notes, cloud.notes),
-    images: threeWayById(base.images, local.images, cloud.images),
+  return prepareThreeWayMerge(base, cloud)(local)
+}
+
+/**
+ * {@link threeWayMergeWorkspaceStates} for many local states, such as every
+ * undo step. What the cloud changed is worked out once, not once per state.
+ */
+export function prepareThreeWayMerge(
+  base: MarkxState,
+  cloud: MarkxState
+): (local: MarkxState) => MarkxState {
+  const folders = prepareById(base.folders, cloud.folders)
+  const bookmarks = prepareById(base.bookmarks, cloud.bookmarks)
+  const notes = prepareById(base.notes, cloud.notes)
+  const images = prepareById(base.images, cloud.images)
+  return (local) => ({
+    folders: folders(local.folders),
+    bookmarks: bookmarks(local.bookmarks),
+    notes: notes(local.notes),
+    images: images(local.images),
     hasOnboarded: local.hasOnboarded || cloud.hasOnboarded,
     zCounter: Math.max(local.zCounter, cloud.zCounter),
-  }
+  })
 }
 
 function isSameItem<T extends object>(a: T, b: T): boolean {
@@ -80,16 +95,12 @@ function isSameItem<T extends object>(a: T, b: T): boolean {
 }
 
 /**
- * Combine two versions of one item, so moving a card here and editing it on
- * another device both survive. When both sides changed the same field, the
- * local value wins: it is the one the user is looking at.
+ * Combine two versions of one item that the cloud changed, so moving a card
+ * here and editing it on another device both survive. When both sides changed
+ * the same field, the local value wins: it is the one the user is looking at.
  */
-function mergeItem<T extends object>(
-  base: T | undefined,
-  local: T,
-  cloud: T
-): T {
-  if (!base || isSameItem(cloud, base) || isSameItem(local, cloud)) return local
+function mergeItem<T extends object>(base: T, local: T, cloud: T): T {
+  if (isSameItem(local, cloud)) return local
   if (isSameItem(local, base)) return cloud
   const merged = { ...cloud }
   const keys = new Set([...Object.keys(base), ...Object.keys(local)])
@@ -101,23 +112,32 @@ function mergeItem<T extends object>(
   return merged
 }
 
-function threeWayById<T extends { id: string }>(
+function prepareById<T extends { id: string }>(
   base: readonly T[],
-  local: readonly T[],
   cloud: readonly T[]
-): T[] {
+): (local: readonly T[]) => T[] {
   const baseMap = new Map(base.map((item) => [item.id, item]))
-  const localMap = new Map(local.map((item) => [item.id, item]))
-
-  const kept = new Map<string, T>()
-  // Cloud order first so remote additions land where the cloud put them.
+  /** The base version of every item the cloud changed since. */
+  const changed = new Map<string, T>()
   for (const item of cloud) {
-    const mine = localMap.get(item.id)
-    if (mine) kept.set(item.id, mergeItem(baseMap.get(item.id), mine, item))
-    else if (!baseMap.has(item.id)) kept.set(item.id, item)
+    const before = baseMap.get(item.id)
+    if (before && !isSameItem(item, before)) changed.set(item.id, before)
   }
-  for (const item of local) {
-    if (!kept.has(item.id) && !baseMap.has(item.id)) kept.set(item.id, item)
+
+  return (local) => {
+    const localMap = new Map(local.map((item) => [item.id, item]))
+    const kept = new Map<string, T>()
+    // Cloud order first so remote additions land where the cloud put them.
+    for (const item of cloud) {
+      const mine = localMap.get(item.id)
+      if (mine) {
+        const before = changed.get(item.id)
+        kept.set(item.id, before ? mergeItem(before, mine, item) : mine)
+      } else if (!baseMap.has(item.id)) kept.set(item.id, item)
+    }
+    for (const item of local) {
+      if (!kept.has(item.id) && !baseMap.has(item.id)) kept.set(item.id, item)
+    }
+    return [...kept.values()]
   }
-  return [...kept.values()]
 }

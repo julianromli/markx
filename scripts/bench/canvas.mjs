@@ -222,6 +222,8 @@ for (const size of sizes) {
       if (sessionStorage.getItem("seeded")) return
       sessionStorage.setItem("seeded", "1")
       localStorage.setItem("markx:guest-state-backup", state)
+      // Keep the welcome dialog from covering the board.
+      localStorage.setItem("markx:welcome-hidden", "1")
     },
     JSON.stringify(seed(size))
   )

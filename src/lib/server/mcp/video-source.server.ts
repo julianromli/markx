@@ -13,6 +13,8 @@ const HEAD_BYTES = 64
 /** Shorter than the minute after which AI apps give up on a tool. */
 const DOWNLOAD_TIMEOUT_MS = 45_000
 
+const WEB_PAGE =
+  "That URL is a web page, not a video file. Use add_bookmarks to save the page."
 const UNSUPPORTED = "Only MP4, MOV, and WebM videos work."
 
 /** `ftyp` brands of files that share the MP4 container but are no videos. */
@@ -146,9 +148,10 @@ export async function copyVideoFromUrl(
   }
   const { body, headers, status } = response
   const size = Number(headers.get("content-length") ?? 0)
+  const isPage = headers.get("content-type")?.startsWith("text/html")
   const problem = !response.ok
     ? `the site answered ${status}`
-    : !body || !(size > 0)
+    : isPage || !body || !(size > 0)
       ? "the site does not say how large the file is"
       : size > MAX_VIDEO_BYTES
         ? `it is larger than ${MAX_VIDEO_BYTES / 1_000_000} MB`
@@ -158,6 +161,7 @@ export async function copyVideoFromUrl(
     if (status === 404 || status === 410) {
       throw new ToolError(`There is no file at that URL (${status}).`)
     }
+    if (response.ok && isPage) throw new ToolError(WEB_PAGE)
     throw new CannotCopyError(problem ?? "the file is empty")
   }
   try {

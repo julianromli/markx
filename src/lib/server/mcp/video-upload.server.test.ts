@@ -248,6 +248,15 @@ describe("copyVideoFromUrl", () => {
     await expect(copy()).rejects.toThrow(CannotCopyError)
   })
 
+  it("points to bookmarks for a web page", async () => {
+    answer("<html>", {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    })
+    await expect(copy("https://site.test/post")).rejects.toThrow(
+      /add_bookmarks/
+    )
+  })
+
   it("refuses a missing file, and a page instead of a file", async () => {
     answer("no", { status: 404 })
     await expect(copy()).rejects.toThrow(ToolError)

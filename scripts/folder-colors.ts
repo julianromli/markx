@@ -117,13 +117,22 @@ const FILL =
 
 const source = readFileSync(join(ASSETS, "pixel-folder.svg"), "utf8")
 
-function recolor(change: (blue: Vec) => Vec): string {
+/** Without `change`, the original colors stay and OKLCH is only added. */
+function recolor(change?: (blue: Vec) => Vec): string {
   let count = 0
   const svg = source.replace(
     FILL,
-    (_, opacity: string | undefined, r: string, g: string, b: string) => {
+    (
+      original: string,
+      opacity: string | undefined,
+      r: string,
+      g: string,
+      b: string
+    ) => {
       count++
-      const color = change(p3ToOklch([Number(r), Number(g), Number(b)]))
+      const blue = p3ToOklch([Number(r), Number(g), Number(b)])
+      if (!change) return `${original}fill:${css(blue)};`
+      const color = change(blue)
       const hex = toHex(color)
       return `fill="${hex}"${opacity ?? ""} style="fill:${hex};fill:${css(color)};`
     }
@@ -136,10 +145,7 @@ function recolor(change: (blue: Vec) => Vec): string {
 }
 
 mkdirSync(OUT, { recursive: true })
-writeFileSync(
-  join(OUT, "pixel-folder-blue.svg"),
-  recolor((blue) => blue)
-)
+writeFileSync(join(OUT, "pixel-folder-blue.svg"), recolor())
 for (const [name, { hue, drift, lift = 0 }] of Object.entries(VARIANTS)) {
   const svg = recolor(([l, c, h]) =>
     fitSrgb([

@@ -1,6 +1,8 @@
 import { chromium } from "@playwright/test"
 import type { FullConfig } from "@playwright/test"
 
+import { returningVisitor } from "./visitor"
+
 /**
  * Warm the dev server before any test runs. Vite compiles lazy chunks (the
  * Tiptap note editor, the Search palette) on first request; on a cold
@@ -16,6 +18,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   try {
     const page = await browser.newPage({
       viewport: { width: 1280, height: 800 },
+      storageState: returningVisitor(baseURL),
     })
     const warm = { timeout: 120_000 }
     await page.goto(`${baseURL}/folder/folder-vibe-coding`, warm)

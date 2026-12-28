@@ -24,6 +24,7 @@ import { HeaderAuth } from "@/components/markx/header-auth"
 import { HelpDialog } from "@/components/markx/help-dialog"
 import { SearchDialog } from "@/components/markx/search-dialog"
 import type { SearchResult } from "@/components/markx/search-dialog"
+import { WelcomeDialog } from "@/components/markx/welcome-dialog"
 import {
   isEditableEventTarget,
   isOverlayActive,
@@ -553,6 +554,7 @@ export function AppShell({
       </Sheet>
 
       <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
+      <WelcomeDialog />
       {searchOpen ? (
         <SearchDialog
           open={searchOpen}

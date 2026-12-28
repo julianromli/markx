@@ -1,5 +1,7 @@
 export const SITE_URL = "https://markx.app"
 export const SITE_NAME = "markx"
+export const SITE_TAGLINE =
+  "The spatial bookmark board for designers and builders"
 export const SITE_DESCRIPTION =
   "A spatial bookmark board — drop links, notes, images, and folders onto an infinite canvas and arrange them your way."
 /** Source code, issues, and the contributing guide. */

@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test"
 
+import { returningVisitor } from "./e2e/visitor"
+
+const baseURL = process.env.MARKX_URL ?? "http://localhost:3000"
+
 /**
  * Browser tests for touch, mobile layout, and keyboard flows.
  *
@@ -20,7 +24,9 @@ export default defineConfig({
   timeout: 60_000,
   reporter: [["list"]],
   use: {
-    baseURL: process.env.MARKX_URL ?? "http://localhost:3000",
+    baseURL,
+    // The welcome dialog would cover the board; t17 tests it on its own.
+    storageState: returningVisitor(baseURL),
     trace: "retain-on-failure",
   },
   webServer: process.env.MARKX_URL

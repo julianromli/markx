@@ -1,8 +1,18 @@
-import { and, eq, gte, inArray, isNotNull, isNull, lt, min } from "drizzle-orm"
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  min,
+  sql,
+} from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
-import { assets } from "@/lib/db/schema"
+import { assets, workspaces } from "@/lib/db/schema"
 import { imageAssetIds } from "@/lib/markx/board-items"
 import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
@@ -244,10 +254,22 @@ export async function streamVideoAssetForUser(
   await env.MARKX_BUCKET.put(objectKey, body, {
     httpMetadata: { contentType: mime },
   })
+  // Deleted from the board meanwhile, or not saved to it yet: the row stays
+  // pending, for the next save to restore or the cleanup to take.
+  const onBoard = sql`exists (
+    select 1 from ${workspaces}
+    where ${workspaces.userId} = ${userId}
+      and ${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
+        jsonb_build_object('imageId', ${assetId}::text)
+      ))
+  )`
   const stored = await withDb(({ db }) =>
     db
       .update(assets)
-      .set({ mime, deletedAt: null })
+      .set({
+        mime,
+        deletedAt: sql`case when ${onBoard} then null else ${assets.deletedAt} end`,
+      })
       .where(isOwn)
       .returning({ id: assets.id })
   )

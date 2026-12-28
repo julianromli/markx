@@ -192,9 +192,6 @@ export function Workspace(props: WorkspaceProps) {
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const [viewedImageId, setViewedImageId] = useState<string | null>(null)
   const viewed = state.images.find((i) => i.id === viewedImageId) ?? null
-  // Stays on after the first video, so closing one can animate.
-  const [videoViewerUsed, setVideoViewerUsed] = useState(false)
-  if (viewed && isVideo(viewed) && !videoViewerUsed) setVideoViewerUsed(true)
   const [trashArmed, setTrashArmed] = useState(false)
   const [itemMoveDragging, setItemMoveDragging] = useState(false)
   const [touchSelectMode, setTouchSelectMode] = useState(false)
@@ -1064,7 +1061,6 @@ export function Workspace(props: WorkspaceProps) {
       <VideoViewer
         finalFocus={dialogFinalFocus}
         video={viewed && isVideo(viewed) ? viewed : null}
-        everOpened={videoViewerUsed}
         onClose={() => setViewedImageId(null)}
       />
       <AddVideoDialog

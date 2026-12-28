@@ -103,17 +103,26 @@ function ViewerContent({
     }
   }, [imageSource])
 
-  // A phone's MOV may not play on another device; its clip always does.
-  const fallBack = () => {
-    if (reduced || !video.clipId) return
-    setReduced(true)
-    void resolveClip(video, imageSource).then(setPlaySource)
-  }
+  // A phone's MOV may not play on another device; its clip always does. The
+  // clip can still be in the making, so this also runs when it arrives.
+  const [unplayable, setUnplayable] = useState(false)
   const missing = playSource === null
+  const needsClip = (unplayable || missing) && !reduced
+  const { clipId } = video
   useEffect(() => {
-    if (missing) fallBack()
-    // Only when the original turns out to be missing.
-  }, [missing])
+    if (!needsClip || !clipId) return
+    let cancelled = false
+    void resolveClip({ ...videoRef.current, clipId }, imageSource).then(
+      (next) => {
+        if (cancelled || !next?.isClip) return
+        setReduced(true)
+        setPlaySource(next)
+      }
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [clipId, imageSource, needsClip])
 
   const ratio = video.naturalWidth / video.naturalHeight
   const poster = still.url ?? video.posterUrl
@@ -145,7 +154,7 @@ function ViewerContent({
                   loop
                   playsInline
                   preload="auto"
-                  onError={fallBack}
+                  onError={() => setUnplayable(true)}
                 />
               </VideoSkin>
             </VideoPlayer>
@@ -164,9 +173,7 @@ function ViewerContent({
       >
         {reduced ? (
           <span className="px-2 text-[13px] text-ink-muted" role="status">
-            {missing
-              ? "This video isn’t available"
-              : "Showing the compressed copy"}
+            Showing the compressed copy
           </span>
         ) : missing ? (
           <span className="px-2 text-[13px] text-ink-muted" role="status">

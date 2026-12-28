@@ -32,7 +32,12 @@ type LinkClaims = StoredAsset & {
   name?: string
 }
 
-let cachedKey: Promise<CryptoKey> | null = null
+/** How long a location keeps the key, and so how fast deleting it works. */
+const KEY_MAX_AGE_MS = 10 * 60 * 1000
+/** Bad links must not turn into a KV read each. */
+const KEY_MIN_REFRESH_MS = 60 * 1000
+
+let cachedKey: { key: Promise<CryptoKey>; loadedAt: number } | null = null
 
 const toBase64Url = (bytes: Uint8Array) =>
   Buffer.from(bytes).toString("base64url")
@@ -55,15 +60,16 @@ async function loadKey(): Promise<CryptoKey> {
   )
 }
 
-function linkKey(refresh = false): Promise<CryptoKey> {
-  if (refresh || !cachedKey) {
-    const loading = loadKey()
-    cachedKey = loading
-    loading.catch(() => {
-      if (cachedKey === loading) cachedKey = null
-    })
+function linkKey(maxAgeMs = KEY_MAX_AGE_MS): Promise<CryptoKey> {
+  if (cachedKey && Date.now() - cachedKey.loadedAt < maxAgeMs) {
+    return cachedKey.key
   }
-  return cachedKey
+  const loading = { key: loadKey(), loadedAt: Date.now() }
+  cachedKey = loading
+  loading.key.catch(() => {
+    if (cachedKey === loading) cachedKey = null
+  })
+  return loading.key
 }
 
 /** Path on the app's origin that serves `asset` until it expires. */
@@ -104,10 +110,12 @@ export async function readMediaPath(
   if (!pathname.startsWith(MEDIA_PATH)) return null
   const token = pathname.slice(MEDIA_PATH.length)
   if (!/^[\w-]{40,2000}$/.test(token)) return null
-  const claims = await openToken(token, await linkKey()).catch(async () =>
+  const key = await linkKey()
+  const claims = await openToken(token, key).catch(async () => {
     // Another location may have replaced the key since this one read it.
-    openToken(token, await linkKey(true)).catch(() => null)
-  )
+    const newer = await linkKey(KEY_MIN_REFRESH_MS)
+    return newer === key ? null : openToken(token, newer).catch(() => null)
+  })
   return claims && claims.exp * 1000 > Date.now() ? claims : null
 }
 
@@ -152,7 +160,8 @@ export async function serveStoredObject(
     })
   if (!asset) return notFound()
 
-  const wantsRange = request.headers.has("range")
+  // A range only applies to GET.
+  const wantsRange = request.method === "GET" && request.headers.has("range")
   const object = await env.MARKX_BUCKET.get(asset.objectKey, {
     onlyIf: request.headers,
     ...(wantsRange ? { range: request.headers } : {}),
@@ -175,7 +184,7 @@ export async function serveStoredObject(
   // R2 leaves the body out when the browser's copy is still current.
   if (!isObjectBody(object)) return new Response(null, { status: 304, headers })
 
-  if (startsPastEnd(request.headers.get("range"), object.size)) {
+  if (wantsRange && startsPastEnd(request.headers.get("range"), object.size)) {
     void object.body.cancel()
     return new Response(null, {
       status: 416,
@@ -188,7 +197,7 @@ export async function serveStoredObject(
   if (request.method === "HEAD") {
     void object.body.cancel()
     headers.set("Content-Length", String(object.size))
-    return new Response(null, { status: range ? 206 : 200, headers })
+    return new Response(null, { headers })
   }
   return new Response(object.body, { status: range ? 206 : 200, headers })
 }

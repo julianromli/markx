@@ -247,8 +247,6 @@ function SharedBoard({
 
   const [viewedImageId, setViewedImageId] = useState<string | null>(null)
   const viewed = state.images.find((i) => i.id === viewedImageId) ?? null
-  const [videoViewerUsed, setVideoViewerUsed] = useState(false)
-  if (viewed && isVideo(viewed) && !videoViewerUsed) setVideoViewerUsed(true)
   const handleOpenItem = useCallback(
     (id: string) => {
       const item = items.find((i) => i.id === id)
@@ -445,7 +443,6 @@ function SharedBoard({
       />
       <VideoViewer
         video={viewed && isVideo(viewed) ? viewed : null}
-        everOpened={videoViewerUsed}
         onClose={() => setViewedImageId(null)}
       />
     </div>

@@ -146,13 +146,19 @@ describe("board items", () => {
   it("MX-18 counts and labels every kind inside a folder", () => {
     const state = demo({
       notes: [note("in", VIBE)],
-      images: [image("i1", VIBE), image("i2", VIBE)],
+      images: [
+        image("i1", VIBE),
+        image("i2", VIBE),
+        { ...image("v1", VIBE), mime: "video/mp4" },
+      ],
     })
     const counts = folderContents(state, VIBE)
-    expect(counts).toEqual({ bookmarks: 3, notes: 1, images: 2, videos: 0 })
-    expect(describeContents(counts)).toBe("3 bookmarks, 1 note, 2 images")
+    expect(counts).toEqual({ bookmarks: 3, notes: 1, images: 2, videos: 1 })
+    expect(describeContents(counts)).toBe(
+      "3 bookmarks, 1 note, 2 images, 1 video"
+    )
     expect(describeContentsSentence(counts)).toBe(
-      "3 bookmarks, 1 note and 2 images"
+      "3 bookmarks, 1 note, 2 images and 1 video"
     )
     expect(
       describeContents({ bookmarks: 0, notes: 0, images: 0, videos: 0 })

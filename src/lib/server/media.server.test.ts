@@ -3,14 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { handleMediaRequest } from "./media-route"
 import { createMediaPath, readMediaPath } from "./media.server"
 
-const { kv, upload } = vi.hoisted(() => ({
+const { kv, upload, readKey } = vi.hoisted(() => ({
+  readKey: vi.fn(),
   kv: new Map<string, string>(),
   upload: vi.fn(() => Promise.resolve({ ok: true })),
 }))
 vi.mock("cloudflare:workers", () => ({
   env: {
     OAUTH_KV: {
-      get: (key: string) => Promise.resolve(kv.get(key) ?? null),
+      get: (key: string) => {
+        readKey(key)
+        return Promise.resolve(kv.get(key) ?? null)
+      },
       put: (key: string, value: string) => {
         kv.set(key, value)
         return Promise.resolve()
@@ -100,6 +104,33 @@ describe("media links", () => {
     expect(response?.headers.get("content-range")).toBe(header)
   })
 
+  it("answer HEAD with the size of the whole file", async () => {
+    const path = await createMediaPath(asset, 60)
+    const response = await open(path, {
+      method: "HEAD",
+      headers: { range: "bytes=0-1" },
+    })
+    expect(response?.status).toBe(200)
+    expect(response?.headers.get("content-length")).toBe("1000")
+  })
+
+  it("do not read the key again for every bad token", async () => {
+    await createMediaPath(asset, 60)
+    readKey.mockClear()
+    for (let i = 0; i < 5; i += 1) {
+      expect((await open(`/media/${"x".repeat(60)}`))?.status).toBe(404)
+    }
+    expect(readKey).not.toHaveBeenCalled()
+  })
+
+  it("stop working soon after the key is deleted", async () => {
+    vi.useFakeTimers()
+    const path = await createMediaPath(asset, 3600)
+    kv.clear()
+    vi.advanceTimersByTime(11 * 60_000)
+    expect(await readMediaPath(path)).toBeNull()
+  })
+
   it("leave other paths alone", async () => {
     expect(await open("/folder/x")).toBeNull()
   })
@@ -129,7 +160,7 @@ describe("video uploads", () => {
   it("need a session, a video type, and a size within the limit", async () => {
     expect((await put({ authorization: "" }))?.status).toBe(401)
     expect((await put({ "content-type": "text/html" }))?.status).toBe(400)
-    expect((await put({}, "../x"))?.status).not.toBe(200)
+    expect((await put({}, "short"))?.status).toBe(400)
     expect((await put({ "content-length": "0" }))?.status).toBe(411)
     expect((await put({ "content-length": "200000000" }))?.status).toBe(413)
     expect(upload).not.toHaveBeenCalled()

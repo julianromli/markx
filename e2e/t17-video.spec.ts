@@ -102,9 +102,28 @@ test("a GIF rests as a still and moves on hover @desktop", async ({ page }) => {
   const { x, y } = await centerOf(card)
   await page.mouse.move(x, y)
   await card.locator("video").waitFor()
-  await expect.poll(paused(card)).toBe(false)
+  await expect.poll(async () => (await video(card)).time).toBeGreaterThan(0.1)
   await page.mouse.move(5, 400)
   await expect.poll(paused(card)).toBe(true)
+})
+
+test("a GIF without a clip moves on the hover that makes it @desktop", async ({
+  page,
+}) => {
+  // Delays the clip, like a GIF from before clips existed.
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: unknown) {
+      setTimeout(() => send.call(this, message), 2500)
+    }
+  })
+  const card = await addFile(page, GIF)
+  const { x, y } = await centerOf(card)
+  await page.mouse.move(x, y)
+  await page.waitForTimeout(500)
+  expect(await clipAssets(page)).toBe(false)
+  await card.locator("video").waitFor({ timeout: 15_000 })
+  await expect.poll(async () => (await video(card)).time).toBeGreaterThan(0.1)
 })
 
 test("double-click plays the original in the viewer @desktop", async ({

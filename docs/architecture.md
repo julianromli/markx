@@ -77,7 +77,8 @@ the tab closes before that, the next visit to the board merges and sends them.
 ## Videos
 
 A video is an item in `images` whose `mime` starts with `video/`, so sync, undo,
-sharing, and deletes need nothing extra. Its fields stay flat because merges
+sharing, and deletes need nothing extra. A GIF is an ordinary image that also
+gets a clip. The fields stay flat because merges
 compare them one by one.
 
 | | On the board | In the viewer |
@@ -98,7 +99,8 @@ compare them one by one.
 - **Playing and downloading** use `/media/<token>`, which supports byte ranges.
   The token is the encrypted storage key and expiry, so a player's many
   requests never reach Postgres. The key is made on first use and kept in
-  `OAUTH_KV` as `markx:media-link-key`; deleting it ends every open link. Share
+  `OAUTH_KV` as `markx:media-link-key`; deleting it ends every open link within about ten
+  minutes. Share
   links redirect here for videos, so one can play for up to an hour after its
   link is turned off.
 - **MCP** offers `get_video`, with a download link that works for an hour.

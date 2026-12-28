@@ -130,8 +130,10 @@ async function clipFromGif(file: Blob): Promise<Blob | null> {
       if (time >= CLIP_MAX_SECONDS) break
       const { image } = await decoder.decode({ frameIndex: index })
       const delay = image.duration ?? 0
-      const seconds =
-        (delay < GIF_MIN_DELAY_US ? GIF_DEFAULT_DELAY_US : delay) / 1_000_000
+      const seconds = Math.min(
+        (delay < GIF_MIN_DELAY_US ? GIF_DEFAULT_DELAY_US : delay) / 1_000_000,
+        CLIP_MAX_SECONDS - time
+      )
       // The clip has no transparency; cards are white behind their media.
       context.fillStyle = "white"
       context.fillRect(0, 0, size.width, size.height)

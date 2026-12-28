@@ -1,12 +1,4 @@
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react"
+import { Suspense, lazy, useContext, useEffect, useRef, useState } from "react"
 import { PlayIcon } from "@phosphor-icons/react/dist/csr/Play"
 import type { PointerEvent as ReactPointerEvent } from "react"
 
@@ -126,12 +118,20 @@ export function VideoCard({
   }, [coarse, id, wanted])
   useEffect(() => () => dropPlayer(id), [id])
 
-  // Read once per player: a clip that is ready later is for the next one.
+  // The player had to make room for another one.
   useEffect(() => {
-    if (!live) {
-      setPlaySource(null)
-      return
-    }
+    if (!live) setPlaySource(null)
+  }, [live])
+
+  // Runs again when the clip is ready. Without a source (a GIF) it plays at
+  // once; a video that plays its original changes over on the next hover.
+  const hasSource = playSource !== null
+  const playsClip = playSource?.isClip === true
+  const wasWanted = useRef(false)
+  useEffect(() => {
+    const starting = wanted && !wasWanted.current
+    wasWanted.current = wanted
+    if (!wanted || playsClip || (hasSource && !(starting && clipId))) return
     let cancelled = false
     void resolveClip(mediaRef.current, source).then((next) => {
       if (!cancelled) setPlaySource(next)
@@ -140,7 +140,7 @@ export function VideoCard({
     return () => {
       cancelled = true
     }
-  }, [live, source])
+  }, [clipId, hasSource, playsClip, source, wanted])
 
   useEffect(() => {
     const releases = [clipId, imageId]
@@ -205,7 +205,6 @@ function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
     imageId: moving ? media.imageId : "",
     thumbId: undefined,
   })
-  const onStoredError = useCallback(() => stored.onError(), [stored])
 
   const { posterUrl } = media
   // A GIF without a clip plays as itself; that cannot be paused, only hidden.
@@ -225,7 +224,8 @@ function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
       referrerPolicy="no-referrer"
       onError={() => {
         if (url === posterUrl) setFailedPoster(url)
-        else onStoredError()
+        else if (url === original.url) original.onError()
+        else stored.onError()
       }}
     />
   )

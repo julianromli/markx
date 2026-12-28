@@ -159,12 +159,25 @@ export async function createStillPreview(
     : encode(source, size, "image/jpeg", PREVIEW_QUALITY)
 }
 
+/** First frame of a GIF, without keeping the full-size frame in memory. */
+export async function createGifStill(
+  file: Blob,
+  natural: Size
+): Promise<Blob | null> {
+  const frame = await createImageBitmap(file)
+  try {
+    return await createStillPreview(frame, natural)
+  } finally {
+    frame.close()
+  }
+}
+
 async function createPreview(file: File, natural: Size): Promise<Blob | null> {
   if (NO_PREVIEW_TYPES.has(file.type)) return null
   const size = previewSize(natural)
   // The board shows a GIF as a still until it is hovered.
   if (file.type === "image/gif") {
-    return createStillPreview(await createImageBitmap(file), natural)
+    return createGifStill(file, natural)
   }
   const downscaled = size.width < natural.width
   if (!downscaled && file.size <= PREVIEW_SKIP_BYTES) return null

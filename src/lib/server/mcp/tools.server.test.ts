@@ -23,7 +23,10 @@ vi.mock("./board-store.server", () => ({
 
 const uploadImageAssetForUser = vi.fn(async () => ({ ok: true }))
 vi.mock("@/lib/server/assets.server", () => ({
-  fetchImageAssetForUser: async () => new Response(null, { status: 404 }),
+  fetchImageAssetForUser: async (_user: string, id: string) =>
+    id === "still"
+      ? new Response(pngBytes(), { headers: { "content-type": "image/png" } })
+      : new Response(null, { status: 404 }),
   findAssetForUser: async (_user: string, id: string) =>
     id === "original"
       ? { objectKey: "users/u1/images/original", mime: "video/quicktime" }
@@ -372,7 +375,13 @@ describe("markx MCP server", () => {
 
     it("gives a temporary link to the original file", async () => {
       state = { ...state, images: [video] }
-      expect(JSON.parse(text(await call("v1")))).toMatchObject({
+      const result = await call("v1")
+      expect(result.content[1]).toEqual({
+        type: "image",
+        data: PNG,
+        mimeType: "image/png",
+      })
+      expect(JSON.parse(text(result))).toMatchObject({
         kind: "video",
         natural_width: 1920,
         file_name: "markx-v1.mov",

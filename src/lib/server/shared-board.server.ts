@@ -758,12 +758,17 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       }
     )
     const newAssetRows = copied.filter((row) => row !== null)
+    // A clip may still be uploading. Without it, the board plays the original.
+    const copiedIds = new Set(newAssetRows.map((row) => row.id))
+    const copiedImages = newImages.map(({ clipId, ...image }) =>
+      clipId && copiedIds.has(clipId) ? { ...image, clipId } : image
+    )
 
     const newState: MarkxState = {
       folders: [...state.folders, newFolder],
       bookmarks: [...state.bookmarks, ...newBookmarks],
       notes: [...state.notes, ...newNotes],
-      images: [...state.images, ...newImages],
+      images: [...state.images, ...copiedImages],
       hasOnboarded: state.hasOnboarded,
       zCounter: nextZ,
     }

@@ -60,7 +60,7 @@ export function videoProvider(link: string): VideoProvider | null {
   if (parseYoutubeVideoId(link)) return "youtube"
   if (
     isHost(host, "vimeo.com") &&
-    /^\/(event\/|video\/|channels\/[^/]+\/)?\d+/.test(path)
+    /^\/(event\/|video\/|channels\/[^/]+\/)?\d+(\/|$)/.test(path)
   ) {
     return "vimeo"
   }

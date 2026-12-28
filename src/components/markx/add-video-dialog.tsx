@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { MAX_VIDEO_BYTES } from "@/lib/markx/image-limits"
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "@/lib/markx/image-limits"
 import { parseVideoUrl } from "@/lib/markx/video"
 
 export function AddVideoDialog({
@@ -62,7 +62,8 @@ export function AddVideoDialog({
               Upload a video or GIF
             </span>
             <span className="text-[13px] font-normal text-ink-muted">
-              MP4, MOV, or WebM up to {MAX_VIDEO_BYTES / 1_000_000} MB
+              Videos up to {MAX_VIDEO_BYTES / 1_000_000} MB, GIFs up to{" "}
+              {MAX_IMAGE_BYTES / 1024 / 1024} MB
             </span>
           </span>
         </Button>

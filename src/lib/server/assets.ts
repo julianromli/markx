@@ -44,8 +44,8 @@ const mediaLinkSchema = z.object({
   assetId: z.string().min(1),
   /** The shared board it is on, when it belongs to that board's owner. */
   boardId: z.string().min(1).optional(),
-  /** For saving the file instead of playing it. */
-  download: z.boolean().optional(),
+  /** Id of the item, to save its file instead of playing it. */
+  downloadFor: z.string().min(1).max(200).optional(),
 })
 
 const fetchSchema = z.object({ imageId: z.string().min(1) })
@@ -66,7 +66,7 @@ export const getMediaLink = createServerFn({ method: "GET" })
     return createMediaPath(
       asset,
       VIEW_LINK_TTL_S,
-      data.download ? assetFileName(data.assetId, asset.mime) : undefined
+      data.downloadFor ? assetFileName(data.downloadFor, asset.mime) : undefined
     )
   })
 

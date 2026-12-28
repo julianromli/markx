@@ -3,7 +3,12 @@ import { nanoid } from "nanoid"
 import { assetFileName } from "./asset-file-name"
 import { MAX_VIDEO_BYTES } from "./image-limits"
 import { cacheImageUrl, getCachedImageUrl, sharedAssetUrl } from "./image-urls"
-import { createStillPreview, downloadBlob, resolvePreview } from "./images"
+import {
+  createGifStill,
+  createStillPreview,
+  downloadBlob,
+  resolvePreview,
+} from "./images"
 import type { ImageSource, PreparedImage } from "./images"
 import { store } from "./store"
 import type { MediaPatch } from "./store"
@@ -240,7 +245,7 @@ export async function ensureClip(
   const assets = [{ imageId: clipId, blob: clip, mime: clip.type }]
   const patch: MediaPatch = { clipId }
   if (!item.thumbId && isGif(item)) {
-    const still = await createStillPreview(await createImageBitmap(file), {
+    const still = await createGifStill(file, {
       width: item.naturalWidth,
       height: item.naturalHeight,
     }).catch(() => null)
@@ -270,19 +275,22 @@ export type PlaySource = {
   src: string
   /** Tells the player what an address without a file extension is. */
   type?: string
+  /** The board's small copy instead of the original. */
+  isClip?: true
 }
 
 async function mediaLink(
   assetId: string,
   source: ImageSource,
-  download = false
+  /** Id of the item the file is saved for, instead of played. */
+  downloadFor?: string
 ): Promise<string | null> {
   if (source.kind === "link") return sharedAssetUrl(source.token, assetId)
   const { getMediaLink } = await import("@/lib/server/assets")
   return getMediaLink({
     data: {
       assetId,
-      download,
+      downloadFor,
       ...(source.kind === "board" ? { boardId: source.boardId } : {}),
     },
   })
@@ -297,10 +305,14 @@ export async function resolveClip(
   const type = item.clipId || isGif(item) ? "video/mp4" : item.mime
   if (item.clipId) {
     if (source.kind === "link") {
-      return { src: sharedAssetUrl(source.token, item.clipId), type }
+      return {
+        src: sharedAssetUrl(source.token, item.clipId),
+        type,
+        isClip: true,
+      }
     }
     const clip = await resolvePreview([item.clipId], source)
-    if (clip) return { src: clip.url, type }
+    if (clip) return { src: clip.url, type, isClip: true }
   }
   if (!isVideo(item)) return null
   return resolveOriginal(item, source)
@@ -340,7 +352,7 @@ export async function downloadVideoFile(
     downloadBlob(local, name)
     return
   }
-  const href = await mediaLink(item.imageId, source, true)
+  const href = await mediaLink(item.imageId, source, item.id)
   if (!href) throw new Error("Original is not available")
   const link = document.createElement("a")
   link.href = href

@@ -28,6 +28,7 @@ describe("videoProvider", () => {
   it.each([
     "https://example.com/page",
     "https://vimeo.com/features",
+    "https://vimeo.com/123abc",
     "https://www.twitch.tv/some_channel/clip/Abc",
     "https://notyoutube.com.evil.test/watch?v=aqz-KE-bpKQ",
     "javascript:alert(1)//a.mp4",
@@ -66,7 +67,7 @@ describe("linkedVideoDefaults", () => {
 })
 
 describe("clips", () => {
-  it("fit the long side on even pixels and never grow", () => {
+  it("fit the long side and round to even pixels, as H.264 needs", () => {
     expect(clipSize({ width: 3840, height: 2160 })).toEqual({
       width: 960,
       height: 540,

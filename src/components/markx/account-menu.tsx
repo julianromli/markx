@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
+import { BrowserIcon } from "@phosphor-icons/react/dist/csr/Browser"
 import { PlugsConnectedIcon } from "@phosphor-icons/react/dist/csr/PlugsConnected"
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork"
 import { SignOutIcon } from "@phosphor-icons/react/dist/csr/SignOut"
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { signOut } from "@/lib/markx/auth-actions"
+import { EXTENSION_DOWNLOAD_URL } from "@/lib/site-meta"
 
 /**
  * Account menu shown in the header when the user is signed in.
@@ -83,6 +85,14 @@ export function AccountMenu() {
         >
           <PlugsConnectedIcon weight="regular" />
           Connect AI apps
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          render={
+            <a href={EXTENSION_DOWNLOAD_URL} target="_blank" rel="noreferrer" />
+          }
+        >
+          <BrowserIcon weight="regular" />
+          Download Chrome extension
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

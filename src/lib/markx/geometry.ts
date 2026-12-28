@@ -283,6 +283,18 @@ export function wheelZoomScale({
   return metaKey ? Math.exp(-deltaY * SCROLL_ZOOM_RATE) : null
 }
 
+/** Zoom while keeping what is under `point` (viewport px) in place. */
+export function cameraZoomAround(
+  camera: Camera,
+  nextZoom: number,
+  point: { x: number; y: number }
+): Camera {
+  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom))
+  const boardX = (point.x - camera.x) / camera.zoom
+  const boardY = (point.y - camera.y) / camera.zoom
+  return { zoom, x: point.x - boardX * zoom, y: point.y - boardY * zoom }
+}
+
 /**
  * Zoom around the viewport center so content under the middle of the screen
  * stays put while the scale changes.
@@ -292,16 +304,10 @@ export function cameraZoomAroundViewportCenter(
   nextZoom: number,
   viewport: Pick<DOMRect, "width" | "height">
 ): Camera {
-  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom))
-  const cx = viewport.width / 2
-  const cy = viewport.height / 2
-  const boardX = (cx - camera.x) / camera.zoom
-  const boardY = (cy - camera.y) / camera.zoom
-  return {
-    zoom,
-    x: cx - boardX * zoom,
-    y: cy - boardY * zoom,
-  }
+  return cameraZoomAround(camera, nextZoom, {
+    x: viewport.width / 2,
+    y: viewport.height / 2,
+  })
 }
 
 /**

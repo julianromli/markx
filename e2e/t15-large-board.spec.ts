@@ -5,7 +5,7 @@ const FOLDER = "large"
 const COLUMNS = 20
 
 /** 300 notes: enough for the board to mount only what is near the view. */
-async function openLargeBoard(page: Page): Promise<void> {
+async function openLargeBoard(page: Page, inView = 0): Promise<void> {
   const notes = Array.from({ length: 300 }, (_, i) => ({
     id: `n${i}`,
     folderId: FOLDER,
@@ -31,7 +31,7 @@ async function openLargeBoard(page: Page): Promise<void> {
     localStorage.setItem("markx:guest-state-backup", json)
   }, JSON.stringify(state))
   await page.goto(`/folder/${FOLDER}`)
-  await expect(card(page, "n0")).toContainText("Card 0")
+  await expect(card(page, `n${inView}`)).toContainText(`Card ${inView}`)
 }
 
 const card = (page: Page, id: string) =>
@@ -297,4 +297,55 @@ test("a long zoom within one frame still redraws the board @desktop", async ({
     return seen
   })
   expect(hints).toEqual(["transform", "", "transform"])
+})
+
+/**
+ * Two Safari pinches of 1.25x each. Chromium has no gesture events, so this
+ * checks the handling, not what Safari really sends.
+ */
+async function safariPinches(page: Page): Promise<{ canceled: boolean }> {
+  return page.evaluate(async () => {
+    const board = document.querySelector('[aria-label="Board"]')!
+    const send = (type: string, scale: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(event, { scale, clientX: 300, clientY: 300 })
+      board.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    let canceled = true
+    for (let pinch = 0; pinch < 2; pinch += 1) {
+      canceled = send("gesturestart", 1) && canceled
+      for (const scale of [1.05, 1.1, 1.2, 1.25]) {
+        canceled = send("gesturechange", scale) && canceled
+        await new Promise((r) => requestAnimationFrame(r))
+      }
+      send("gestureend", 1.25)
+    }
+    await new Promise((r) => setTimeout(r, 100))
+    return { canceled }
+  })
+}
+
+test("a Safari trackpad pinch zooms around the pointer @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  const before = (await card(page, "n0").boundingBox())!
+  expect(await safariPinches(page)).toEqual({ canceled: true })
+  const after = (await card(page, "n0").boundingBox())!
+  const scale = 1.25 * 1.25
+  expect(after.width / before.width).toBeCloseTo(scale, 1)
+  // The point under the pointer (300, 300) stays put.
+  expect(after.x).toBeCloseTo(300 - (300 - before.x) * scale, 0)
+  expect(after.y).toBeCloseTo(300 - (300 - before.y) * scale, 0)
+})
+
+test("gesture events do not zoom twice on a touch screen @phone", async ({
+  page,
+}) => {
+  // Phones open on the middle of the board.
+  await openLargeBoard(page, 150)
+  const before = (await card(page, "n150").boundingBox())!
+  expect(await safariPinches(page)).toEqual({ canceled: true })
+  expect((await card(page, "n150").boundingBox())!.width).toBe(before.width)
 })

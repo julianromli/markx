@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { PointerEvent, ReactNode, RefObject } from "react"
 
 import { MinusIcon } from "@phosphor-icons/react/dist/csr/Minus"
@@ -277,7 +277,9 @@ function Minimap({
     moved: boolean
   } | null>(null)
 
-  useEffect(() => {
+  // Layout effect: when the folder changes, its cleanup runs before the new
+  // board publishes its view, so the old items are never drawn for it.
+  useLayoutEffect(() => {
     const bounds = boardBounds(items)
     // Drawn once at full size. Zooming far out only shrinks it.
     const fullFrame = bounds && minimapFrame(bounds, bounds)

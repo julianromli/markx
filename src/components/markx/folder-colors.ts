@@ -19,6 +19,8 @@ export const FOLDER_IMAGES: Record<FolderColor, string> = {
   purple,
 }
 
-export function folderImage(color: FolderColor = DEFAULT_FOLDER_COLOR): string {
-  return FOLDER_IMAGES[color]
+/** Blue without a color, or with one that this version does not know. */
+export function folderImage(color?: FolderColor): string {
+  const known = color && Object.hasOwn(FOLDER_IMAGES, color)
+  return FOLDER_IMAGES[known ? color : DEFAULT_FOLDER_COLOR]
 }

@@ -20,7 +20,9 @@ export const folderColorSchema = z.enum([
 const folderSchema = z.object({
   id: z.string(),
   name: z.string(),
-  color: folderColorSchema.optional(),
+  // A color this version does not know must not lock anyone out of their
+  // workspace, so it counts as no color.
+  color: folderColorSchema.optional().catch(undefined),
   x: z.number(),
   y: z.number(),
   z: z.number(),

@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
-import { PRIVACY_PATH, publicHead } from "@/lib/site-meta"
+import { PRIVACY_PATH, SUPPORT_EMAIL, publicHead } from "@/lib/site-meta"
 
-const LAST_UPDATED = "December 27, 2026"
+const LAST_UPDATED = "December 28, 2026"
 const DESCRIPTION =
   "What markx and the markx Chrome extension collect, why, and who processes it."
 
@@ -122,7 +122,8 @@ function PrivacyPage() {
         <p>We share data only with the services needed to run markx:</p>
         <List>
           <li>
-            <Term>Cloudflare</Term> for hosting, image storage, and logs.
+            <Term>Cloudflare</Term> for hosting, image storage, logs, and
+            delivering sign-in codes and support email.
           </li>
           <li>
             <Term>Neon</Term> for the database, sign-in, and sign-in codes.
@@ -192,7 +193,9 @@ function PrivacyPage() {
         </List>
         <p>
           To get a copy of your data, or to have your account and its data
-          deleted, contact us from the email address on your account.
+          deleted, email{" "}
+          <TextLink href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</TextLink>{" "}
+          from the email address on your account.
         </p>
       </Section>
 
@@ -206,8 +209,8 @@ function PrivacyPage() {
       <Section title="Changes and contact">
         <p>
           If this policy changes, we will update this page and the date above.
-          For questions or requests, use the developer contact email on the
-          markx listing in the Chrome Web Store.
+          For questions or requests, email{" "}
+          <TextLink href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</TextLink>.
         </p>
       </Section>
     </main>

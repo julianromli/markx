@@ -67,6 +67,12 @@ claude mcp add --transport http markx https://mcp.markx.app
 [docs/architecture.md](docs/architecture.md) covers the MCP server and how the
 hosted app is run.
 
+## Support
+
+Questions or trouble with your account? Email
+[faiz@markx.app](mailto:faiz@markx.app). For bugs and ideas, open an
+[issue](https://github.com/julianromli/markx/issues).
+
 ## Contributing
 
 Everyone is welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), pick an

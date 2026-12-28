@@ -40,6 +40,16 @@ it("copies the note as plain text on a read-only board", async () => {
   expect(onBoardPress).not.toHaveBeenCalled()
 })
 
+it("asks a guest to log in instead of copying", () => {
+  const writeText = vi.fn()
+  vi.stubGlobal("navigator", { clipboard: { writeText } })
+  const onLogInToCopy = vi.fn()
+  render(<NoteCard note={note} readOnly onLogInToCopy={onLogInToCopy} />)
+  fireEvent.click(copyButton()!)
+  expect(onLogInToCopy).toHaveBeenCalledOnce()
+  expect(writeText).not.toHaveBeenCalled()
+})
+
 it("offers no copy button on an editable board or an empty note", () => {
   const view = render(<NoteCard note={note} />)
   expect(copyButton()).toBeNull()

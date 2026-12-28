@@ -24,6 +24,8 @@ type WorkspaceBoardItemProps = {
   shared?: boolean
   /** Read-only board (shared view): notes scroll, nothing is dragged. */
   readOnly?: boolean
+  /** Set for guests: copying a note's text asks them to log in instead. */
+  onLogInToCopy?: () => void
   onCommitNote: (id: string, content: string, session: string) => void
   onExitNoteEdit: () => void
   onNoteStyleChange: (
@@ -48,6 +50,7 @@ export const WorkspaceBoardItem = memo(
     folderContentsLabel = "Empty",
     shared = false,
     readOnly = false,
+    onLogInToCopy,
     onCommitNote,
     onExitNoteEdit,
     onNoteStyleChange,
@@ -70,6 +73,7 @@ export const WorkspaceBoardItem = memo(
           selected={selected}
           editing={editing}
           readOnly={readOnly}
+          onLogInToCopy={onLogInToCopy}
           onCommit={(content, session) =>
             onCommitNote(item.id, content, session)
           }
@@ -98,6 +102,7 @@ export const WorkspaceBoardItem = memo(
     prev.editing === next.editing &&
     prev.shared === next.shared &&
     prev.readOnly === next.readOnly &&
+    prev.onLogInToCopy === next.onLogInToCopy &&
     prev.folderContentsLabel === next.folderContentsLabel &&
     prev.onCommitNote === next.onCommitNote &&
     prev.onExitNoteEdit === next.onExitNoteEdit &&

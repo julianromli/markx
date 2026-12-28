@@ -17,6 +17,7 @@ const board = vi.hoisted(() => ({
   props: null as null | {
     items: Array<{ id: string; data: { x: number } }>
     onMoveItems: (moves: Array<{ id: string; x: number; y: number }>) => void
+    onOpenItem: (id: string) => void
   },
 }))
 vi.mock("@/components/markx/board", () => ({
@@ -27,6 +28,10 @@ vi.mock("@/components/markx/board", () => ({
 }))
 const saveSharedBoard = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/server/shared-board", () => ({ saveSharedBoard }))
+vi.mock("@/components/markx/image-viewer-loader", () => ({
+  ImageViewer: ({ image }: { image: { id: string } | null }) =>
+    image ? <div data-testid="viewer">{image.id}</div> : null,
+}))
 vi.mock("@/components/markx/auth-dialog", () => ({
   AuthDialog: ({ open, title }: { open: boolean; title?: string }) =>
     open ? <div role="dialog">{title}</div> : null,
@@ -119,6 +124,69 @@ describe("SharedBoardView share CTA", () => {
   it("does not show the CTA unless the route asks for it", () => {
     render(<SharedBoardView snapshot={makeSnapshot()} token="t" mode="view" />)
     expect(cta()).toBeNull()
+  })
+})
+
+describe("SharedBoardView opening items", () => {
+  const at = { folderId: "f", x: 0, y: 0, z: 1 }
+  const open = (id: string) => act(() => board.props!.onOpenItem(id))
+  const page = () => {
+    const snapshot = makeSnapshot()
+    snapshot.state = {
+      ...snapshot.state,
+      folders: [{ id: "f", name: "F", x: 0, y: 0, z: 1 }],
+      bookmarks: [{ ...at, id: "link", url: "https://x.y", title: "" }],
+      images: [
+        {
+          ...at,
+          id: "image",
+          imageId: "a",
+          mime: "image/png",
+          naturalWidth: 1,
+          naturalHeight: 1,
+        },
+      ],
+    }
+    return <SharedBoardView snapshot={snapshot} token="t" mode="view" />
+  }
+
+  it("asks guests to log in, then opens for them", () => {
+    const openWindow = vi.spyOn(window, "open").mockReturnValue(null)
+    session.current = { user: null, isPending: true }
+    const view = render(page())
+    open("image")
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    session.current = { user: null, isPending: false }
+    view.rerender(page())
+    open("image")
+    expect(screen.getByRole("dialog").textContent).toBe(
+      "Log in to view this image"
+    )
+    open("link")
+    expect(screen.getByRole("dialog").textContent).toBe(
+      "Log in to open this link"
+    )
+    expect(screen.queryByTestId("viewer")).toBeNull()
+    expect(openWindow).not.toHaveBeenCalled()
+
+    session.current = { user: { id: "u1" }, isPending: false }
+    view.rerender(page())
+    open("image")
+    expect(screen.getByTestId("viewer").textContent).toBe("image")
+    open("link")
+    expect(openWindow).toHaveBeenCalledOnce()
+    openWindow.mockRestore()
+  })
+
+  it("waits for the mouse to be released before asking", async () => {
+    session.current = { user: null, isPending: false }
+    const { container } = render(page())
+    fireEvent.pointerDown(container.firstElementChild!)
+    open("image")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    fireEvent.pointerUp(container.firstElementChild!)
+    expect(await screen.findByRole("dialog")).not.toBeNull()
   })
 })
 

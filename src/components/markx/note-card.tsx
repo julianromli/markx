@@ -26,6 +26,8 @@ type NoteCardProps = {
    * drags.
    */
   readOnly?: boolean
+  /** Set for guests: called instead of copying the text. */
+  onLogInToCopy?: () => void
   onStyleChange?: (
     style: Partial<Pick<Note, "color" | "font" | "fontSize">>
   ) => void
@@ -55,7 +57,13 @@ export function EmptyNoteHint() {
   )
 }
 
-function CopyNoteButton({ text }: { text: string }) {
+function CopyNoteButton({
+  text,
+  onLogInToCopy,
+}: {
+  text: string
+  onLogInToCopy?: () => void
+}) {
   return (
     <button
       type="button"
@@ -72,6 +80,10 @@ function CopyNoteButton({ text }: { text: string }) {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation()
+        if (onLogInToCopy) {
+          onLogInToCopy()
+          return
+        }
         void (async () => {
           try {
             await navigator.clipboard.writeText(text)
@@ -98,6 +110,7 @@ export function NoteCard({
   onExitEdit,
   onStyleChange,
   readOnly = false,
+  onLogInToCopy,
   className,
 }: NoteCardProps) {
   const width = note.width ?? NOTE_SIZE.width
@@ -161,7 +174,9 @@ export function NoteCard({
           )}
         </div>
 
-        {copyableText ? <CopyNoteButton text={copyableText} /> : null}
+        {copyableText ? (
+          <CopyNoteButton text={copyableText} onLogInToCopy={onLogInToCopy} />
+        ) : null}
         {!editing && !readOnly ? <ResizeHandle selected={selected} /> : null}
       </div>
     </div>

@@ -24,6 +24,31 @@ import { cn } from "@/lib/utils"
 import type { MarkxState, Note } from "@/lib/markx/types"
 import type { BoardItemModel } from "@/lib/markx/geometry"
 
+/**
+ * What a guest asked for that needs an account. Guests can pan and zoom, and
+ * copy a bookmark's URL from its tooltip. This is a prompt to sign up, not
+ * access control: the link itself still serves the images.
+ */
+const LOGIN_PROMPTS = {
+  create: {
+    title: "Create your free board",
+    description: "Enter your email and we'll send you a one-time code.",
+  },
+  image: {
+    title: "Log in to view this image",
+    description:
+      "Then you can open, copy, and download images. Enter your email and we'll send you a one-time code.",
+  },
+  note: {
+    title: "Log in to copy this note",
+    description: "Enter your email and we'll send you a one-time code.",
+  },
+  bookmark: {
+    title: "Log in to open this link",
+    description: "Enter your email and we'll send you a one-time code.",
+  },
+}
+
 type SharedBoardViewProps = {
   snapshot: SharedBoardSnapshot
   /** The token used to load this snapshot (for duplicate). */
@@ -83,6 +108,32 @@ function SharedBoard({
   const boardApiRef = useRef<BoardApi | null>(null)
   const trashRef = useRef<HTMLButtonElement>(null)
   const editable = mode === "edit"
+  const session = useAuthSession()
+  const isGuest = !editable && !session.user
+  const [loginPrompt, setLoginPrompt] =
+    useState<keyof typeof LOGIN_PROMPTS>("create")
+  const [loginOpen, setLoginOpen] = useState(false)
+  const { isPending: sessionPending } = session
+  // The board opens items while the mouse is still down. A dialog opened then
+  // takes the release as a click outside and closes, so wait for it.
+  const pressRef = useRef({ down: false, promptOnRelease: false })
+  const askToLogIn = useCallback(
+    (prompt: keyof typeof LOGIN_PROMPTS) => {
+      // The visitor may turn out to be logged in already.
+      if (sessionPending) return
+      setLoginPrompt(prompt)
+      if (pressRef.current.down) pressRef.current.promptOnRelease = true
+      else setLoginOpen(true)
+    },
+    [sessionPending]
+  )
+  const endPress = () => {
+    const { promptOnRelease } = pressRef.current
+    pressRef.current = { down: false, promptOnRelease: false }
+    // After the `click` that follows the release.
+    if (promptOnRelease) setTimeout(() => setLoginOpen(true))
+  }
+  const askToLogInForNote = useCallback(() => askToLogIn("note"), [askToLogIn])
 
   // Editable: sync engine backed by the saveSharedBoard server fn.
   const syncEngine = useMemo<SharedBoardSyncEngine | null>(() => {
@@ -196,16 +247,21 @@ function SharedBoard({
   const handleOpenItem = useCallback(
     (id: string) => {
       const item = items.find((i) => i.id === id)
+      if (isGuest) {
+        if (item?.kind === "image" || item?.kind === "bookmark") {
+          askToLogIn(item.kind)
+        }
+        return
+      }
       if (item?.kind === "bookmark" && typeof window !== "undefined") {
         window.open(item.data.url, "_blank", "noopener,noreferrer")
       }
       if (item?.kind === "image") setViewedImageId(id)
     },
-    [items]
+    [askToLogIn, isGuest, items]
   )
 
   // Duplicate into the logged-in viewer's own workspace.
-  const session = useAuthSession()
   const [duplicating, setDuplicating] = useState(false)
   const handleDuplicate = useCallback(async () => {
     if (!session.user) {
@@ -245,7 +301,6 @@ function SharedBoard({
   useEffect(() => {
     duplicateRef.current = handleDuplicate
   }, [handleDuplicate])
-  const [ctaAuthOpen, setCtaAuthOpen] = useState(false)
   const showCta =
     showCreateCta && !onRequestEdit && !session.isPending && !session.user
 
@@ -266,13 +321,35 @@ function SharedBoard({
         onCommitNote={handleCommitNote}
         onExitNoteEdit={() => setEditingNoteId(null)}
         onNoteStyleChange={handleNoteStyleChange}
+        onLogInToCopy={isGuest ? askToLogInForNote : undefined}
       />
     ),
-    [editable, editingNoteId, handleCommitNote, handleNoteStyleChange]
+    [
+      askToLogInForNote,
+      editable,
+      editingNoteId,
+      handleCommitNote,
+      handleNoteStyleChange,
+      isGuest,
+    ]
   )
 
   return (
-    <div className="relative h-svh w-svw overflow-hidden bg-white">
+    <div
+      className={cn(
+        "relative h-svh w-svw overflow-hidden bg-white",
+        isGuest && "[-webkit-touch-callout:none]"
+      )}
+      onPointerDownCapture={() => {
+        pressRef.current.down = true
+      }}
+      onPointerUpCapture={endPress}
+      onPointerCancelCapture={endPress}
+      onContextMenu={(e) => {
+        // The browser's own "Save image" would skip the login.
+        if (isGuest && e.target instanceof HTMLImageElement) e.preventDefault()
+      }}
+    >
       <div
         className={cn(
           "absolute top-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl bg-white/85 px-3 py-2 text-sm shadow-sm outline outline-1 outline-black/5 backdrop-blur",
@@ -325,23 +402,21 @@ function SharedBoard({
           </span>
         </Button>
       ) : null}
-      {showCta ? <ShareCta onClick={() => setCtaAuthOpen(true)} /> : null}
-      {showCreateCta ? (
-        <AuthDialog
-          open={ctaAuthOpen}
-          onOpenChange={setCtaAuthOpen}
-          title="Create your free board"
-          description="Enter your email and we'll send you a one-time code."
-          onLoggedIn={() => {
-            toast.success("You're in. Start from a copy of this board?", {
-              action: {
-                label: "Duplicate",
-                onClick: () => void duplicateRef.current(),
-              },
-            })
-          }}
-        />
-      ) : null}
+      {showCta ? <ShareCta onClick={() => askToLogIn("create")} /> : null}
+      <AuthDialog
+        open={loginOpen}
+        onOpenChange={setLoginOpen}
+        {...LOGIN_PROMPTS[loginPrompt]}
+        onLoggedIn={() => {
+          if (loginPrompt !== "create") return
+          toast.success("You're in. Start from a copy of this board?", {
+            action: {
+              label: "Duplicate",
+              onClick: () => void duplicateRef.current(),
+            },
+          })
+        }}
+      />
       <Board
         items={items}
         selectedIds={selectedIds}

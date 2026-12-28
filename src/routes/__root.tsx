@@ -61,7 +61,7 @@ export const Route = createRootRoute({
       },
       {
         property: "og:image",
-        content: `${SITE_URL}/og.png`,
+        content: `${SITE_URL}/og.png?v=2`,
       },
       {
         name: "twitter:card",
@@ -77,7 +77,7 @@ export const Route = createRootRoute({
       },
       {
         name: "twitter:image",
-        content: `${SITE_URL}/og.png`,
+        content: `${SITE_URL}/og.png?v=2`,
       },
     ],
     links: [

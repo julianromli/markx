@@ -15,7 +15,7 @@ import { claimPlayer, dropPlayer } from "@/lib/markx/board-playback"
 import { fitImageToWidth } from "@/lib/markx/geometry"
 import { retainImageUrl } from "@/lib/markx/image-urls"
 import { PROVIDER_NAMES, isGif, videoProvider } from "@/lib/markx/video"
-import { ensureClip, resolveClip } from "@/lib/markx/videos"
+import { ensureClip, ensureStill, resolveClip } from "@/lib/markx/videos"
 import type { PlaySource } from "@/lib/markx/videos"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
@@ -142,6 +142,11 @@ export function VideoCard({
       cancelled = true
     }
   }, [clipId, hasSource, live, playsClip, source, wanted])
+
+  const ownsVideo = source.kind === "own"
+  useEffect(() => {
+    if (ownsVideo) void ensureStill(mediaRef.current)
+  }, [id, ownsVideo])
 
   useEffect(() => {
     const releases = [clipId, imageId]

@@ -223,9 +223,15 @@ export async function uploadImageAssetForUser(
  */
 export async function streamVideoAssetForUser(
   userId: string,
-  input: { assetId: string; mime: string; body: ReadableStream }
+  input: {
+    assetId: string
+    mime: string
+    body: ReadableStream
+    /** Refuse an id that is already in use, instead of storing over it. */
+    onlyNew?: boolean
+  }
 ): Promise<{ ok: boolean }> {
-  const { assetId, mime, body } = input
+  const { assetId, mime, body, onlyNew } = input
   const objectKey = assetKey(userId, assetId)
   const isOwn = and(
     eq(assets.id, assetId),
@@ -245,9 +251,13 @@ export async function streamVideoAssetForUser(
         set: { deletedAt },
         setWhere: and(isOwn, isNotNull(assets.deletedAt)),
       })
-    return db.select({ id: assets.id }).from(assets).where(isOwn).limit(1)
+    return db
+      .select({ id: assets.id })
+      .from(assets)
+      .where(onlyNew ? and(isOwn, isNotNull(assets.deletedAt)) : isOwn)
+      .limit(1)
   })
-  // The id is someone else's.
+  // The id is someone else's, or taken.
   if (reserved.length === 0) return { ok: false }
 
   const { env } = await import("cloudflare:workers")

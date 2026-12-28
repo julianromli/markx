@@ -252,11 +252,19 @@ export function editNote(
   }
 }
 
+/** Add an image or a video; both live in `images`. */
 export function addImage(
   state: MarkxState,
   input: Pick<
     BoardImage,
-    "folderId" | "imageId" | "mime" | "naturalWidth" | "naturalHeight"
+    | "folderId"
+    | "imageId"
+    | "mime"
+    | "naturalWidth"
+    | "naturalHeight"
+    | "videoUrl"
+    | "posterUrl"
+    | "title"
   > &
     Point
 ): { state: MarkxState; image: BoardImage } {
@@ -270,6 +278,9 @@ export function addImage(
     mime: input.mime,
     naturalWidth: input.naturalWidth,
     naturalHeight: input.naturalHeight,
+    ...(input.videoUrl ? { videoUrl: input.videoUrl } : {}),
+    ...(input.posterUrl ? { posterUrl: input.posterUrl } : {}),
+    ...(input.title ? { title: input.title } : {}),
     ...place(state, toLocation(input.folderId), size, input),
     z,
   }

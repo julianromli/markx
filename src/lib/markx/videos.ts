@@ -14,7 +14,7 @@ import { store } from "./store"
 import type { MediaPatch } from "./store"
 import { getImageBlob, saveImageBlobs } from "./storage"
 import type { BoardImage } from "./types"
-import type { ClipRequest, ClipResult } from "./clip.worker"
+import type { ClipFile, ClipRequest, ClipResult } from "./clip.worker"
 import {
   isGif,
   isPlayable,
@@ -179,7 +179,7 @@ let idleTimer: ReturnType<typeof setTimeout> | undefined
 let nextRequest = 1
 let queue: Promise<unknown> = Promise.resolve()
 
-function runWorker(file: Blob): Promise<Blob | null> {
+function runWorker(file: ClipFile): Promise<Blob | null> {
   clearTimeout(idleTimer)
   worker ??= new Worker(new URL("./clip.worker.ts", import.meta.url), {
     type: "module",
@@ -211,7 +211,7 @@ function runWorker(file: Blob): Promise<Blob | null> {
 }
 
 /** One at a time: phones have few hardware encoders and little memory. */
-function makeClip(file: Blob): Promise<Blob | null> {
+function makeClip(file: ClipFile): Promise<Blob | null> {
   if (typeof Worker === "undefined") return Promise.resolve(null)
   const clip = queue.then(() => runWorker(file))
   queue = clip.catch(() => undefined)
@@ -220,10 +220,19 @@ function makeClip(file: Blob): Promise<Blob | null> {
 
 const attempted = new Set<string>()
 
+/** Address of a video that this device does not have, for the clip worker. */
+async function findCloudVideo(item: BoardImage): Promise<ClipFile | null> {
+  if (!isVideo(item) || !store.getSyncEngine()) return null
+  const path = await mediaLink(item.imageId, { kind: "own" }).catch(() => null)
+  return path
+    ? { url: new URL(path, window.location.origin).href, type: item.mime }
+    : null
+}
+
 /**
  * Give an item of the user's own workspace its clip, if it has none. Runs
- * after a file is added. Also on hover, for GIFs from before clips existed and
- * for videos whose tab was closed too early.
+ * after a file is added. Also on hover, for GIFs from before clips existed, for
+ * videos whose tab was closed too early, and for those an AI app added.
  */
 export async function ensureClip(
   item: BoardImage,
@@ -238,13 +247,14 @@ export async function ensureClip(
     original ??
     (await getImageBlob(imageId).catch(() => undefined)) ??
     (isGif(item) ? await store.getSyncEngine()?.fetchAsset(imageId) : undefined)
-  const clip = file && (await makeClip(file))
+  const source = file ?? (await findCloudVideo(item))
+  const clip = source && (await makeClip(source))
   if (!clip) return
 
   const clipId = nanoid()
   const assets = [{ imageId: clipId, blob: clip, mime: clip.type }]
   const patch: MediaPatch = { clipId }
-  if (!item.thumbId && isGif(item)) {
+  if (!item.thumbId && file && isGif(item)) {
     const still = await createGifStill(file, {
       width: item.naturalWidth,
       height: item.naturalHeight,
@@ -255,6 +265,45 @@ export async function ensureClip(
       cacheImageUrl(patch.thumbId, still)
     }
   }
+  await saveMadeAssets(assets)
+  cacheImageUrl(clipId, clip)
+  // Deleted meanwhile: nothing refers to the files, so the sweep takes them.
+  store.actions.completeMedia(item.id, patch)
+}
+
+const attemptedStills = new Set<string>()
+let stillQueue: Promise<unknown> = Promise.resolve()
+
+/**
+ * Give an uploaded video of the user's own workspace its still, if it has
+ * none. An AI app sends only the file, and it takes a browser to decode it.
+ */
+export async function ensureStill(item: BoardImage): Promise<void> {
+  const { imageId } = item
+  if (item.thumbId || item.videoUrl || !imageId || !isVideo(item)) return
+  if (attemptedStills.has(imageId)) return
+  attemptedStills.add(imageId)
+
+  // One at a time, as each loads the start of a video.
+  const reading = stillQueue.then(async () => {
+    const original = await resolveOriginal(item, { kind: "own" })
+    return original && readVideo(original.src)
+  })
+  stillQueue = reading.catch(() => undefined)
+  const preview = (await reading.catch(() => null))?.preview
+  if (!preview) return
+
+  const thumbId = nanoid()
+  await saveMadeAssets([
+    { imageId: thumbId, blob: preview, mime: preview.type },
+  ])
+  cacheImageUrl(thumbId, preview)
+  store.actions.completeMedia(item.id, { thumbId })
+}
+
+async function saveMadeAssets(
+  assets: Array<{ imageId: string; blob: Blob; mime: string }>
+): Promise<void> {
   const engine = store.getSyncEngine()
   if (engine) await engine.enqueueAssets(assets)
   else {
@@ -262,9 +311,6 @@ export async function ensureClip(
       assets.map((asset) => ({ id: asset.imageId, blob: asset.blob }))
     )
   }
-  cacheImageUrl(clipId, clip)
-  // Deleted meanwhile: nothing refers to the files, so the sweep takes them.
-  store.actions.completeMedia(item.id, patch)
 }
 
 /* ------------------------------------------------------------------ */

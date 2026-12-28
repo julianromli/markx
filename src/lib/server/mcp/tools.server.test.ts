@@ -41,6 +41,27 @@ vi.mock("@/lib/server/media.server", () => ({
     ttl: number,
     name: string
   ) => `/media/${asset.objectKey.split("/").at(-1)}-${ttl}-${name}`,
+  createUploadPath: async (claims: object) => {
+    uploadClaims = claims
+    return "/media/upload/token"
+  },
+}))
+
+let uploadClaims: object | undefined
+const copyVideoFromUrl = vi.fn(async () => ({
+  mime: "video/mp4",
+  width: 1920,
+  height: 1080,
+}))
+vi.mock("./video-source.server", () => ({
+  CannotCopyError: class extends Error {},
+  copyVideoFromUrl: (...args: unknown[]) => copyVideoFromUrl(...(args as [])),
+}))
+vi.mock("@/lib/server/enrich.server", () => ({
+  enrichAndMirror: async () => ({
+    title: "Page title",
+    imageUrl: "/api/og-preview/x",
+  }),
 }))
 
 const PNG =
@@ -103,6 +124,7 @@ function text(result: { content: Array<{ type: string }> }): string {
 beforeEach(() => {
   state = createEmptyState()
   loadBoard.mockClear()
+  copyVideoFromUrl.mockClear()
   linked = null
   linkAccess = "view"
 })
@@ -431,6 +453,92 @@ describe("markx MCP server", () => {
           items: [{ id: itemId, kind }],
         })
       }
+    })
+  })
+
+  describe("adding videos", () => {
+    async function call(name: string, args: Record<string, unknown>) {
+      return (await connect(true)).callTool({ name, arguments: args })
+    }
+
+    it("plays a video service link from the service", async () => {
+      const added = await call("add_video", {
+        url: "https://youtu.be/dQw4w9WgXcQ",
+      })
+      expect(JSON.parse(text(added))).toMatchObject({
+        kind: "video",
+        title: "Page title",
+        provider: "youtube",
+        natural_width: 1280,
+      })
+      expect(state.images[0]).toMatchObject({
+        imageId: "",
+        posterUrl: "/api/og-preview/x",
+      })
+      expect(copyVideoFromUrl).not.toHaveBeenCalled()
+    })
+
+    it("copies a video file, also from an address without an extension", async () => {
+      for (const url of [
+        "https://cdn.test/a.mp4",
+        "https://cdn.test/download?id=1",
+      ]) {
+        const added = await call("add_video", { url, title: "Demo" })
+        expect(JSON.parse(text(added))).toMatchObject({
+          kind: "video",
+          title: "Demo",
+          mime: "video/mp4",
+          natural_width: 1920,
+        })
+      }
+      expect(state.images).toHaveLength(2)
+      expect(state.images[0].videoUrl).toBeUndefined()
+    })
+
+    it("links to a file it cannot copy, and says so", async () => {
+      const { CannotCopyError } = await import("./video-source.server")
+      const refuse = () =>
+        copyVideoFromUrl.mockRejectedValueOnce(new CannotCopyError("too large"))
+      refuse()
+      const added = await call("add_video", { url: "https://cdn.test/a.mp4" })
+      expect(JSON.parse(text(added))).toMatchObject({
+        source_url: "https://cdn.test/a.mp4",
+        note: expect.stringContaining("too large"),
+      })
+
+      // Nothing suggests that this one would play.
+      refuse()
+      const page = await call("add_video", { url: "https://cdn.test/x" })
+      expect(page.isError).toBe(true)
+      expect(state.images).toHaveLength(1)
+    })
+
+    it("refuses a private address and an unknown folder up front", async () => {
+      const local = await call("add_video", { url: "http://10.0.0.1/a.mp4" })
+      expect(local.isError).toBe(true)
+      const lost = await call("add_video", {
+        url: "https://cdn.test/a.mp4",
+        folder_id: "nope",
+      })
+      expect(lost.isError).toBe(true)
+      expect(copyVideoFromUrl).not.toHaveBeenCalled()
+    })
+
+    it("gives a link that uploads a file to the chosen place", async () => {
+      state.folders = [{ id: "shared", name: "Shared", x: 0, y: 0, z: 1 }]
+      const link = JSON.parse(
+        text(
+          await call("create_video_upload", { board_id: "b", title: "Demo" })
+        )
+      ) as { upload_url: string; example: string }
+      expect(link.upload_url).toBe("https://markx.app/media/upload/token")
+      expect(link.example).toContain("curl")
+      expect(uploadClaims).toMatchObject({
+        userId: "u1",
+        boardId: "b",
+        folderId: "shared",
+        title: "Demo",
+      })
     })
   })
 

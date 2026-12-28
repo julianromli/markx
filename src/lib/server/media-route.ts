@@ -4,6 +4,7 @@ import { VIDEO_UPLOAD_PATH } from "@/lib/markx/video"
 import { streamVideoAssetForUser } from "@/lib/server/assets.server"
 import {
   MEDIA_PATH,
+  MEDIA_UPLOAD_PATH,
   readMediaPath,
   serveStoredObject,
 } from "@/lib/server/media.server"
@@ -15,6 +16,27 @@ function fail(status: number, message: string): Response {
     status,
     headers: { "Cache-Control": "no-store" },
   })
+}
+
+/** R2 needs the length up front too, so a chunked body cannot be stored. */
+function checkVideoSize(request: Request): Response | null {
+  const size = Number(request.headers.get("content-length") ?? 0)
+  if (!(size > 0)) return fail(411, "Length Required")
+  return size > MAX_VIDEO_BYTES ? fail(413, "Video is too large") : null
+}
+
+/**
+ * `PUT /media/upload/:token` adds a video to a board for an AI app, which has
+ * no session here. The link from `create_video_upload` carries permission.
+ */
+async function handleLinkUpload(request: Request): Promise<Response> {
+  if (request.method !== "PUT") return fail(405, "Method Not Allowed")
+  const refused = checkVideoSize(request)
+  if (refused) return refused
+  // Loaded on demand, like the rest of the MCP code.
+  const { receiveVideoUpload } =
+    await import("@/lib/server/mcp/video-upload.server")
+  return receiveVideoUpload(request)
 }
 
 /**
@@ -37,10 +59,9 @@ async function handleUpload(
   if (!ASSET_ID.test(assetId) || !/^video\/[\w.+-]+$/.test(mime)) {
     return fail(400, "Not a video")
   }
-  // R2 needs the length up front too, so a chunked body cannot be stored.
-  const size = Number(request.headers.get("content-length") ?? 0)
-  if (!request.body || !(size > 0)) return fail(411, "Length Required")
-  if (size > MAX_VIDEO_BYTES) return fail(413, "Video is too large")
+  const refused = checkVideoSize(request)
+  if (refused) return refused
+  if (!request.body) return fail(411, "Length Required")
 
   const { ok } = await streamVideoAssetForUser(user.id, {
     assetId,
@@ -59,6 +80,7 @@ export async function handleMediaRequest(
   if (pathname.startsWith(VIDEO_UPLOAD_PATH)) {
     return handleUpload(request, env, pathname.slice(VIDEO_UPLOAD_PATH.length))
   }
+  if (pathname.startsWith(MEDIA_UPLOAD_PATH)) return handleLinkUpload(request)
   if (!pathname.startsWith(MEDIA_PATH)) return null
   if (request.method !== "GET" && request.method !== "HEAD") {
     return fail(405, "Method Not Allowed")

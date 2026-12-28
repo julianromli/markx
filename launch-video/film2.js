@@ -717,10 +717,12 @@ const FILM = (() => {
         seen(node, live)
         if (!live) return
         css(node, {
-          width: `${w}px`,
-          height: `${h}px`,
-          transform: `translate3d(${x}px,${y}px,${mix(s0[2], 0, fly)}px) translate(-50%,-50%) rotate(${q * (i % 2 ? 50 : -50)}deg) scale(${drop * mix(1, 0.12, q)})`,
-          outline: caught ? "7px solid #3b82f6" : "0px solid #3b82f6",
+          // Drawn three times larger and scaled down: 3D layers are otherwise
+          // painted small and blow up blurred.
+          width: `${w * 3}px`,
+          height: `${h * 3}px`,
+          transform: `translate3d(${x}px,${y}px,${mix(s0[2], 0, fly)}px) translate(-50%,-50%) rotate(${q * (i % 2 ? 50 : -50)}deg) scale(${(drop * mix(1, 0.12, q)) / 3})`,
+          outline: caught ? "21px solid #3b82f6" : "0px solid #3b82f6",
         })
         const light = el[`light${i}`]
         if (light) {

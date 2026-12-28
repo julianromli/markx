@@ -227,20 +227,28 @@
   top: 0;
   transform-style: preserve-3d;
 }
+/* Three times the usual size; film2.js scales them back. */
 .space .card {
-  --r: 15px;
-  outline-offset: -1px;
+  --r: 45px;
+  border-width: 7.5px;
+  outline-offset: -3px;
+}
+.space .card,
+.film .space .note {
+  box-shadow:
+    9px 9px 24px rgb(0 0 0 / 0.1),
+    33px 30px 45px rgb(0 0 0 / 0.09);
 }
 .space .plans b {
-  font-size: 30px;
+  font-size: 90px;
 }
 .space .plans span {
-  font-size: 18px;
+  font-size: 54px;
 }
-.film .space .note {
-  padding: 14px;
-  border-radius: 9px;
-  font-size: 23px;
+.film .deep .space .note {
+  padding: 42px;
+  border-radius: 27px;
+  font-size: 60px;
 }
 .note.blue {
   background: #bfdbfe;

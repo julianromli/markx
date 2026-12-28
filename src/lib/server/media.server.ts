@@ -6,6 +6,8 @@ import type { StoredAsset } from "@/lib/server/assets.server"
  */
 
 export const MEDIA_PATH = "/media/"
+/** Followed by a token that lets its holder add one video to a board. */
+export const MEDIA_UPLOAD_PATH = "/media/upload/"
 /** Long enough to watch a video with breaks. */
 export const VIEW_LINK_TTL_S = 6 * 60 * 60
 
@@ -72,6 +74,28 @@ function linkKey(maxAgeMs = KEY_MAX_AGE_MS): Promise<CryptoKey> {
   return loading.key
 }
 
+/**
+ * Encrypt claims into a URL-safe token. `purpose` is authenticated with them,
+ * so a link to watch a video can never be used to upload one, or vice versa.
+ */
+async function seal(claims: object, purpose?: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
+  const sealed = await crypto.subtle.encrypt(
+    cipher(iv, purpose),
+    await linkKey(),
+    new TextEncoder().encode(JSON.stringify(claims))
+  )
+  return toBase64Url(Buffer.concat([iv, new Uint8Array(sealed)]))
+}
+
+function cipher(iv: Uint8Array<ArrayBuffer>, purpose?: string) {
+  return {
+    name: "AES-GCM",
+    iv,
+    ...(purpose ? { additionalData: new TextEncoder().encode(purpose) } : {}),
+  }
+}
+
 /** Path on the app's origin that serves `asset` until it expires. */
 export async function createMediaPath(
   asset: StoredAsset,
@@ -84,23 +108,34 @@ export async function createMediaPath(
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
     ...(name ? { name } : {}),
   }
-  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
-  const sealed = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
-    await linkKey(),
-    new TextEncoder().encode(JSON.stringify(claims))
-  )
-  return `${MEDIA_PATH}${toBase64Url(Buffer.concat([iv, new Uint8Array(sealed)]))}`
+  return `${MEDIA_PATH}${await seal(claims)}`
 }
 
-async function openToken(token: string, key: CryptoKey) {
+async function openToken<T>(token: string, key: CryptoKey, purpose?: string) {
   const bytes = fromBase64Url(token)
   const opened = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: bytes.slice(0, IV_BYTES) },
+    cipher(bytes.slice(0, IV_BYTES), purpose),
     key,
     bytes.slice(IV_BYTES)
   )
-  return JSON.parse(new TextDecoder().decode(opened)) as LinkClaims
+  return JSON.parse(new TextDecoder().decode(opened)) as T
+}
+
+/** The claims of a token we made for `purpose`, or null once it expired. */
+async function unseal<T extends { exp: number }>(
+  token: string,
+  purpose?: string
+): Promise<T | null> {
+  if (!/^[\w-]{40,2000}$/.test(token)) return null
+  const key = await linkKey()
+  const claims = await openToken<T>(token, key, purpose).catch(async () => {
+    // Another location may have replaced the key since this one read it.
+    const newer = await linkKey(KEY_MIN_REFRESH_MS)
+    return newer === key
+      ? null
+      : openToken<T>(token, newer, purpose).catch(() => null)
+  })
+  return claims && claims.exp * 1000 > Date.now() ? claims : null
 }
 
 /** What a link grants, or null when it is expired or not ours. */
@@ -108,15 +143,37 @@ export async function readMediaPath(
   pathname: string
 ): Promise<LinkClaims | null> {
   if (!pathname.startsWith(MEDIA_PATH)) return null
-  const token = pathname.slice(MEDIA_PATH.length)
-  if (!/^[\w-]{40,2000}$/.test(token)) return null
-  const key = await linkKey()
-  const claims = await openToken(token, key).catch(async () => {
-    // Another location may have replaced the key since this one read it.
-    const newer = await linkKey(KEY_MIN_REFRESH_MS)
-    return newer === key ? null : openToken(token, newer).catch(() => null)
-  })
-  return claims && claims.exp * 1000 > Date.now() ? claims : null
+  return unseal<LinkClaims>(pathname.slice(MEDIA_PATH.length))
+}
+
+/** Where a video goes once it is uploaded, and on whose behalf. */
+export type UploadClaims = {
+  userId: string
+  boardId?: string
+  folderId: string | null
+  /** Chosen up front, so that a link adds one video at most. */
+  assetId: string
+  title?: string
+  x?: number
+  y?: number
+  exp: number
+}
+
+const UPLOAD_PURPOSE = "video-upload"
+
+export async function createUploadPath(
+  claims: Omit<UploadClaims, "exp">,
+  ttlSeconds: number
+): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds
+  return `${MEDIA_UPLOAD_PATH}${await seal({ ...claims, exp }, UPLOAD_PURPOSE)}`
+}
+
+export function readUploadPath(pathname: string): Promise<UploadClaims | null> {
+  return unseal<UploadClaims>(
+    pathname.slice(MEDIA_UPLOAD_PATH.length),
+    UPLOAD_PURPOSE
+  )
 }
 
 /* ------------------------------------------------------------------ */

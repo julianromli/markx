@@ -9,6 +9,7 @@ import {
   Mp4OutputFormat,
   Output,
   Quality,
+  UrlSource,
   WebMOutputFormat,
   getFirstEncodableVideoCodec,
 } from "mediabunny"
@@ -22,7 +23,9 @@ import { CLIP_MAX_SECONDS, clipBitrate, clipSize } from "./video"
  * it runs.
  */
 
-export type ClipRequest = { id: number; file: Blob }
+/** A file on this device, or the address of one in the cloud. */
+export type ClipFile = Blob | { url: string; type: string }
+export type ClipRequest = { id: number; file: ClipFile }
 export type ClipResult = { id: number; clip: Blob | null; error?: string }
 
 const MAX_FRAME_RATE = 30
@@ -51,11 +54,20 @@ async function createOutput(size: { width: number; height: number }) {
   return { output, codec, quality, toBlob }
 }
 
-async function clipFromVideo(file: Blob): Promise<Blob | null> {
-  const input = new Input({
-    formats: ALL_FORMATS,
-    source: new BlobSource(file),
-  })
+const MAX_READ_ATTEMPTS = 4
+/** A clip that saves nothing is only another file to store. */
+const MAX_CLIP_SHARE = 0.9
+
+async function clipFromVideo(file: ClipFile): Promise<Blob | null> {
+  // From an address, only the part that ends up in the clip is downloaded.
+  const source =
+    file instanceof Blob
+      ? new BlobSource(file)
+      : new UrlSource(file.url, {
+          getRetryDelay: (attempts) =>
+            attempts < MAX_READ_ATTEMPTS ? 2 ** attempts : null,
+        })
+  const input = new Input({ formats: ALL_FORMATS, source })
   try {
     const track = await input.getPrimaryVideoTrack()
     if (!track || !(await track.canDecode())) return null
@@ -89,7 +101,9 @@ async function clipFromVideo(file: Blob): Promise<Blob | null> {
     })
     if (!conversion.isValid) return null
     await conversion.execute()
-    return toBlob()
+    const clip = toBlob()
+    const originalSize = await source.getSize()
+    return clip && clip.size < originalSize * MAX_CLIP_SHARE ? clip : null
   } finally {
     input.dispose()
   }
@@ -153,17 +167,18 @@ declare const self: DedicatedWorkerGlobalScope
 
 self.onmessage = async ({ data }: MessageEvent<ClipRequest>) => {
   const { id, file } = data
-  const make = file.type === "image/gif" ? clipFromGif : clipFromVideo
+  const making =
+    file instanceof Blob && file.type === "image/gif"
+      ? clipFromGif(file)
+      : clipFromVideo(file)
   let error: string | undefined
-  const clip = await make(file).catch((reason: unknown) => {
+  const clip = await making.catch((reason: unknown) => {
     error = String(reason)
     return null
   })
-  // A clip that saves nothing is only another file to store.
-  const useful = clip && clip.size > 0 && clip.size < file.size * 0.9
   self.postMessage({
     id,
-    clip: useful || (clip && file.type === "image/gif") ? clip : null,
+    clip: clip && clip.size > 0 ? clip : null,
     error,
   } satisfies ClipResult)
 }

@@ -21,6 +21,7 @@ import type {
   BoardImage,
   Bookmark,
   Folder,
+  FolderColor,
   LinkMetadata,
   MarkxState,
   Note,
@@ -89,8 +90,16 @@ export type MarkxActions = {
   redo: () => void
   raiseZ: (ids: string[]) => void
   updatePositions: (updates: PositionUpdate[]) => void
-  createFolder: (x: number, y: number, name?: string) => Folder
-  renameFolder: (id: string, name: string) => void
+  createFolder: (
+    x: number,
+    y: number,
+    name?: string,
+    color?: FolderColor
+  ) => Folder
+  updateFolder: (
+    id: string,
+    change: Partial<Pick<Folder, "name" | "color">>
+  ) => void
   deleteFolders: (ids: string[]) => void
   createNote: (x: number, y: number, folderId: string | null) => Note
   /**
@@ -588,11 +597,11 @@ export function createMarkxStore(
       }))
     },
 
-    createFolder(x, y, name = "Untitled") {
+    createFolder(x, y, name = "Untitled", color) {
       let created!: Folder
       commit((prev) => {
         const { z, zCounter } = nextZ(prev)
-        created = { id: nanoid(), name, x, y, z }
+        created = { id: nanoid(), name, ...(color && { color }), x, y, z }
         return {
           ...prev,
           zCounter,
@@ -603,10 +612,12 @@ export function createMarkxStore(
       return created
     },
 
-    renameFolder(id, name) {
+    updateFolder(id, change) {
       commit((prev) => ({
         ...prev,
-        folders: prev.folders.map((f) => (f.id === id ? { ...f, name } : f)),
+        folders: prev.folders.map((f) =>
+          f.id === id ? { ...f, ...change } : f
+        ),
       }))
     },
 

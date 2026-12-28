@@ -7,9 +7,22 @@ import { z } from "zod"
  * of trusting `z.any()` + casts. Keep these in sync with the types.
  */
 
+export const folderColorSchema = z.enum([
+  "blue",
+  "green",
+  "yellow",
+  "orange",
+  "red",
+  "pink",
+  "purple",
+])
+
 const folderSchema = z.object({
   id: z.string(),
   name: z.string(),
+  // A color this version does not know must not lock anyone out of their
+  // workspace, so it counts as no color.
+  color: folderColorSchema.optional().catch(undefined),
   x: z.number(),
   y: z.number(),
   z: z.number(),

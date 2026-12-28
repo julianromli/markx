@@ -190,6 +190,34 @@ describe("markx MCP server", () => {
     expect(state).toMatchObject({ folders: [], notes: [] })
   })
 
+  it("colors folders, and shows uncolored ones as blue", async () => {
+    state.folders = ["a", "b"].map((id) => ({ id, name: id, x: 0, y: 0, z: 1 }))
+    const client = await connect(true)
+    await client.callTool({
+      name: "create_folder",
+      arguments: { name: "New", color: "pink" },
+    })
+    await client.callTool({
+      name: "set_folder_color",
+      arguments: { ids: ["a"], color: "yellow" },
+    })
+    const colors = async () =>
+      (
+        JSON.parse(
+          text(await client.callTool({ name: "list_folders", arguments: {} }))
+        ) as { folders: Array<{ color: string }> }
+      ).folders.map((folder) => folder.color)
+    expect(await colors()).toEqual(["yellow", "blue", "pink"])
+
+    // One wrong id changes nothing.
+    const refused = await client.callTool({
+      name: "set_folder_color",
+      arguments: { ids: ["b", "nope"], color: "red" },
+    })
+    expect(refused.isError).toBe(true)
+    expect(await colors()).toEqual(["yellow", "blue", "pink"])
+  })
+
   it("stops sharing a folder it deletes, and only that one", async () => {
     state.folders = [{ id: "gone", name: "Old", x: 0, y: 0, z: 1 }]
     const client = await connect(true)

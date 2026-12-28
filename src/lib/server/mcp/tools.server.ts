@@ -14,6 +14,7 @@ import {
 import type { ItemKind } from "@/lib/markx/board-items"
 import { countMarkxEntities } from "@/lib/markx/entity-count"
 import {
+  folderColorSchema,
   noteColorSchema,
   noteFontSchema,
   noteSizeSchema,
@@ -58,6 +59,7 @@ import {
   requireItem,
   resolveFolderId,
   searchItems,
+  setFolderColor,
   toLocation,
 } from "@/lib/server/mcp/board-ops"
 import { loadBoard, mutateBoard } from "@/lib/server/mcp/board-store.server"
@@ -711,7 +713,11 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
   const { user, origin } = caller
   const own = { userId: user.id }
 
-  const createFolderSchema = z.object({ name, ...point })
+  const createFolderSchema = z.object({
+    name,
+    color: folderColorSchema.optional().describe("Omit for blue."),
+    ...point,
+  })
   server.registerTool(
     "create_folder",
     {
@@ -860,6 +866,38 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
           }
         )
       )
+    )
+  )
+
+  const folderColorArgs = z.object({
+    ids: z.array(id).min(1).max(MAX_IDS).describe("Folder ids"),
+    color: folderColorSchema,
+  })
+  server.registerTool(
+    "set_folder_color",
+    {
+      title: "Set folder color",
+      description:
+        "Change the color of one or more folders in the user's own workspace.",
+      inputSchema: folderColorArgs,
+      annotations: EDIT,
+    },
+    guarded(
+      "set_folder_color",
+      async (args: z.output<typeof folderColorArgs>) =>
+        json(
+          await mutateBoard(own, (state) => {
+            const next = setFolderColor(state, args.ids, args.color)
+            return {
+              state: next,
+              result: {
+                updated: [...new Set(args.ids)].map((folder) =>
+                  show(next, folder, origin)
+                ),
+              },
+            }
+          })
+        )
     )
   )
 

@@ -1,12 +1,19 @@
 import geistFont from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?inline"
 
-import pixelFolder from "@/assets/markx/pixel-folder.svg?raw"
+import blue from "@/assets/markx/folders/pixel-folder-blue.svg?raw"
+import green from "@/assets/markx/folders/pixel-folder-green.svg?raw"
+import yellow from "@/assets/markx/folders/pixel-folder-yellow.svg?raw"
+import orange from "@/assets/markx/folders/pixel-folder-orange.svg?raw"
+import red from "@/assets/markx/folders/pixel-folder-red.svg?raw"
+import pink from "@/assets/markx/folders/pixel-folder-pink.svg?raw"
+import purple from "@/assets/markx/folders/pixel-folder-purple.svg?raw"
 import {
   MIN_BOARD_PICTURES,
   SHARE_COVER_HEIGHT,
   SHARE_COVER_WIDTH,
 } from "@/lib/markx/share-cover"
 import type { ShareCoverStyle } from "@/lib/markx/share-cover"
+import type { FolderColor } from "@/lib/markx/types"
 import markxLogo from "../../../public/brand/markx-logo-flat.svg?raw"
 
 export type LoadedPicture = {
@@ -107,13 +114,24 @@ const POCKET_SLOTS: Record<number, string[]> = {
   ],
 }
 
-function folderArt(pictures: LoadedPicture[]): string {
+const FOLDERS: Record<FolderColor, string> = {
+  blue,
+  green,
+  yellow,
+  orange,
+  red,
+  pink,
+  purple,
+}
+
+function folderArt(pictures: LoadedPicture[], color: FolderColor): string {
+  const folder = FOLDERS[color]
   const slots = POCKET_SLOTS[Math.min(3, pictures.length)]
   // The first picture gets the last slot, which is in front.
   const cards = slots.map((slot, i) =>
     card(pictures[slots.length - 1 - i], slot)
   )
-  return `<div class="pocket"><div class="folder">${pixelFolder}</div>${cards.join("")}<div class="folder front">${pixelFolder}</div></div>`
+  return `<div class="pocket"><div class="folder">${folder}</div>${cards.join("")}<div class="folder front">${folder}</div></div>`
 }
 
 function titleSize(title: string): number {
@@ -128,12 +146,13 @@ export function shareCoverHtml(input: {
   summary: string
   /** At least one. */
   pictures: LoadedPicture[]
+  folderColor?: FolderColor
 }): string {
-  const { style, title, summary, pictures } = input
+  const { style, title, summary, pictures, folderColor = "blue" } = input
   // A picture that could not be read may leave too few for the grid.
   const art =
     style === "board" && pictures.length >= MIN_BOARD_PICTURES
       ? boardArt(pictures)
-      : folderArt(pictures)
+      : folderArt(pictures, folderColor)
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${CSS}</style></head><body>${art}<div class="text"><h1 style="font-size:${titleSize(title)}px">${escapeHtml(title)}</h1><p class="summary">${escapeHtml(summary)}</p></div><div class="brand">${markxLogo}markx.app</div></body></html>`
 }

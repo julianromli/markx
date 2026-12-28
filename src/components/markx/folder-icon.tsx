@@ -1,9 +1,12 @@
-import pixelFolder from "@/assets/markx/pixel-folder.svg"
+import { folderImage } from "./folder-colors"
+
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork"
+import type { FolderColor } from "@/lib/markx/types"
 import { cn } from "@/lib/utils"
 
 type FolderIconProps = {
   name: string
+  color?: FolderColor
   /** What the folder holds, e.g. "3 bookmarks, 1 note". */
   contents: string
   selected?: boolean
@@ -14,6 +17,7 @@ type FolderIconProps = {
 
 export function FolderIcon({
   name,
+  color,
   contents,
   selected,
   shared,
@@ -33,7 +37,7 @@ export function FolderIcon({
         )}
       >
         <img
-          src={pixelFolder}
+          src={folderImage(color)}
           alt=""
           className="size-full"
           width={92}

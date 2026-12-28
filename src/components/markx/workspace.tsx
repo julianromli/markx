@@ -7,6 +7,8 @@ import { toast } from "sonner"
 import { Board } from "@/components/markx/board"
 import type { BoardApi, BoardItemModel } from "@/components/markx/board"
 import type { Folder } from "@/lib/markx/types"
+import { folderImage } from "@/components/markx/folder-colors"
+import { DEFAULT_FOLDER_COLOR } from "@/lib/markx/state"
 import { AppShell } from "@/components/markx/app-shell"
 import { MissingFolder } from "@/components/markx/missing-folder"
 import { MobileSelectionBar } from "@/components/markx/mobile-selection-bar"
@@ -804,7 +806,14 @@ export function Workspace(props: WorkspaceProps) {
     if (!id) return null
     if (props.mode === "home") {
       const f = state.folders.find((item) => item.id === id)
-      return f ? { id: f.id, value: f.name, kind: "folder" as const } : null
+      return f
+        ? {
+            id: f.id,
+            value: f.name,
+            color: f.color ?? DEFAULT_FOLDER_COLOR,
+            kind: "folder" as const,
+          }
+        : null
     }
     const b = state.bookmarks.find((item) => item.id === id)
     return b ? { id: b.id, value: b.title, kind: "bookmark" as const } : null
@@ -860,7 +869,10 @@ export function Workspace(props: WorkspaceProps) {
         props.mode === "folder"
           ? [
               { label: "Home", to: "/", home: true },
-              { label: folder?.name ?? "Folder" },
+              {
+                label: folder?.name ?? "Folder",
+                imageSrc: folderImage(folder?.color),
+              },
             ]
           : [{ label: "Home", to: "/", home: true }]
       }
@@ -969,6 +981,7 @@ export function Workspace(props: WorkspaceProps) {
           count={selectedIds.size}
           selectMode={touchSelectMode}
           canRename={selectedRenamable}
+          renameLabel={props.mode === "home" ? "Edit folder" : "Rename"}
           canMove={canMoveSelection}
           onToggleSelectMode={() => setTouchSelectMode((on) => !on)}
           onRename={() => {
@@ -1096,13 +1109,19 @@ export function Workspace(props: WorkspaceProps) {
         open={newFolderOpen}
         title="New folder"
         initialValue=""
+        initialColor={DEFAULT_FOLDER_COLOR}
         onOpenChange={(open) => {
           setNewFolderOpen(open)
           if (!open) pendingCreateRef.current = null
         }}
-        onSubmit={(value) => {
+        onSubmit={(value, color) => {
           const point = pendingCreateRef.current ?? resolveSlot(FOLDER_SIZE)
-          const folderItem = actions.createFolder(point.x, point.y, value)
+          const folderItem = actions.createFolder(
+            point.x,
+            point.y,
+            value,
+            color
+          )
           setSelectedIds(new Set([folderItem.id]))
           setContextTargetId(folderItem.id)
           actions.raiseZ([folderItem.id])
@@ -1114,16 +1133,21 @@ export function Workspace(props: WorkspaceProps) {
         finalFocus={dialogFinalFocus}
         open={renameOpen}
         title={
-          renameTarget?.kind === "bookmark"
-            ? "Rename bookmark"
-            : "Rename folder"
+          renameTarget?.kind === "bookmark" ? "Rename bookmark" : "Edit folder"
         }
         initialValue={renameTarget?.value ?? ""}
+        initialColor={
+          renameTarget?.kind === "folder" ? renameTarget.color : undefined
+        }
         onOpenChange={setRenameOpen}
-        onSubmit={(value) => {
+        onSubmit={(value, color) => {
           if (!renameTarget) return
           if (renameTarget.kind === "folder")
-            actions.renameFolder(renameTarget.id, value)
+            actions.updateFolder(renameTarget.id, {
+              name: value,
+              // Untouched, it must not overwrite a pick from another device.
+              ...(color !== renameTarget.color && { color }),
+            })
           else actions.renameBookmark(renameTarget.id, value)
           actions.markxOnboarded()
         }}

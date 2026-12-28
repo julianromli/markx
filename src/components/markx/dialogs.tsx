@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react"
 
+import { FolderColorChoices } from "./folder-color-choices"
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,16 +23,18 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { parseBookmarkUrl } from "@/lib/markx/board-items"
-import type { Folder } from "@/lib/markx/types"
+import type { Folder, FolderColor } from "@/lib/markx/types"
 import type { WorkspaceLocation } from "@/lib/markx/workspace-items"
 
 /** Where focus goes when a dialog closes (Base UI `finalFocus`). */
 export type FinalFocus = () => HTMLElement | boolean
 
+/** Name an item and, for folders, pick a color. */
 export function RenameDialog({
   open,
   title,
   initialValue,
+  initialColor,
   onOpenChange,
   onSubmit,
   finalFocus,
@@ -39,14 +43,23 @@ export function RenameDialog({
   open: boolean
   title: string
   initialValue: string
+  /** Given for a folder: shows the color choices. */
+  initialColor?: FolderColor
   onOpenChange: (open: boolean) => void
-  onSubmit: (value: string) => void
+  onSubmit: (value: string, color?: FolderColor) => void
 }) {
-  const [value, setValue] = useState(initialValue)
+  // Null until edited: the item can change on another device while this is
+  // open, and then only the untouched fields should follow.
+  const [editedValue, setValue] = useState<string | null>(null)
+  const [editedColor, setColor] = useState<FolderColor | null>(null)
+  const value = editedValue ?? initialValue
+  const color = initialColor && (editedColor ?? initialColor)
 
   useEffect(() => {
-    if (open) setValue(initialValue)
-  }, [open, initialValue])
+    if (!open) return
+    setValue(null)
+    setColor(null)
+  }, [open])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -63,7 +76,7 @@ export function RenameDialog({
             e.preventDefault()
             const next = value.trim()
             if (!next) return
-            onSubmit(next)
+            onSubmit(next, color)
             onOpenChange(false)
           }}
         >
@@ -76,6 +89,9 @@ export function RenameDialog({
               autoFocus
             />
           </div>
+          {color ? (
+            <FolderColorChoices selected={color} onSelect={setColor} />
+          ) : null}
           <DialogFooter>
             <Button
               type="button"

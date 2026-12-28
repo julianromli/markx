@@ -61,6 +61,7 @@ export const WorkspaceBoardItem = memo(
       return (
         <FolderIcon
           name={item.data.name}
+          color={item.data.color}
           contents={folderContentsLabel}
           selected={selected}
           shared={shared}

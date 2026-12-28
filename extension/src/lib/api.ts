@@ -1,6 +1,11 @@
 import { getBaseUrl, getSession } from "./config"
 
-export type ExtensionFolder = { id: string; name: string }
+export type ExtensionFolder = {
+  id: string
+  name: string
+  /** Missing on uncolored folders and from older servers. */
+  color?: string
+}
 
 export type SaveBookmarkResult =
   | {

@@ -1,7 +1,10 @@
 import { createDemoState, createEmptyState } from "./seed"
 import { isGuestImported, loadState } from "./storage"
 import type { MarkxStorage } from "./storage"
-import type { Folder, MarkxState } from "./types"
+import type { Folder, FolderColor, MarkxState } from "./types"
+
+/** What a folder without a color looks like. */
+export const DEFAULT_FOLDER_COLOR: FolderColor = "blue"
 
 export { createEmptyState }
 

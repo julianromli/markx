@@ -90,6 +90,21 @@ describe("one undo history", () => {
 })
 
 describe("store item actions", () => {
+  it("changes a folder's name and color in one undo step", () => {
+    const store = makeStore()
+    const { id } = store.actions.createFolder(0, 0, "F", "pink")
+    store.actions.updateFolder(id, { name: "G", color: "yellow" })
+    expect(store.getState().folders[0]).toMatchObject({
+      name: "G",
+      color: "yellow",
+    })
+    store.actions.undo()
+    expect(store.getState().folders[0]).toMatchObject({
+      name: "F",
+      color: "pink",
+    })
+  })
+
   it("MX-06 createBookmark returns null instead of throwing on a bad link", () => {
     const store = makeStore()
     const folder = store.actions.createFolder(0, 0, "F")

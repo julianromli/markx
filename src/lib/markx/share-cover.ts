@@ -1,5 +1,5 @@
 import { describeContents, folderContents } from "./board-items"
-import type { BoardImage, MarkxState } from "./types"
+import type { BoardImage, FolderColor, MarkxState } from "./types"
 import { isVideo } from "./video"
 
 /**
@@ -32,6 +32,8 @@ export type ShareCover = {
   /** For example "12 bookmarks, 6 images". */
   summary: string
   pictures: ShareCoverPicture[]
+  /** Left out for blue, so covers drawn before colors existed stay valid. */
+  folderColor?: Exclude<FolderColor, "blue">
 }
 
 const OG_IMAGE_RATIO = 1200 / 630
@@ -88,11 +90,13 @@ export function shareCover(slice: MarkxState, title: string): ShareCover {
     if (!pictures.has(key)) pictures.set(key, { source, ratio })
   }
 
-  const folderId = slice.folders.at(0)?.id
+  const folder = slice.folders.at(0)
   return {
     title,
-    summary: folderId ? describeContents(folderContents(slice, folderId)) : "",
+    summary: folder ? describeContents(folderContents(slice, folder.id)) : "",
     pictures: [...pictures.values()],
+    ...(folder?.color &&
+      folder.color !== "blue" && { folderColor: folder.color }),
   }
 }
 

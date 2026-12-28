@@ -1,17 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router"
 
 import { Workspace } from "@/components/markx/workspace"
+import { privateHead } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/folder/$folderId")({
   component: FolderPage,
-  head: () => ({
-    meta: [
-      {
-        name: "robots",
-        content: "noindex",
-      },
-    ],
-  }),
+  head: () => privateHead(),
 })
 
 function FolderPage() {

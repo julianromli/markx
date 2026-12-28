@@ -14,12 +14,11 @@ import {
   loadSharedBoardByToken,
   recordSharedBoardViewEvent,
 } from "@/lib/server/shared-board"
+import { privateHead } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/s/$token")({
   component: SharedBoardRoute,
-  head: () => ({
-    meta: [{ name: "robots", content: "noindex" }],
-  }),
+  head: () => privateHead("Shared board · markx"),
 })
 
 function SharedBoardRoute() {

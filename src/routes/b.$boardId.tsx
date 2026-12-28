@@ -7,12 +7,11 @@ import { Spinner } from "@/components/ui/spinner"
 import { LockSimpleIcon } from "@phosphor-icons/react/dist/csr/LockSimple"
 import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import { loadSharedBoardById } from "@/lib/server/shared-board"
+import { privateHead } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/b/$boardId")({
   component: SharedBoardByIdRoute,
-  head: () => ({
-    meta: [{ name: "robots", content: "noindex" }],
-  }),
+  head: () => privateHead("Shared board · markx"),
 })
 
 function SharedBoardByIdRoute() {

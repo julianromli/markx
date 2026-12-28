@@ -14,13 +14,18 @@ import {
   revokeMcpConnection,
 } from "@/lib/server/mcp-access"
 import type { McpConnection } from "@/lib/server/mcp-access"
+import { publicHead } from "@/lib/site-meta"
 
 /** Setup help and connection management for the markx MCP server. */
 export const Route = createFileRoute("/connect")({
   component: ConnectPage,
-  head: () => ({
-    meta: [{ title: "Connect AI apps · markx" }],
-  }),
+  head: () =>
+    publicHead({
+      path: "/connect",
+      title: "Connect AI apps · markx",
+      description:
+        "Let Claude, ChatGPT, Cursor, or any other MCP client organize your markx boards. Copy the server URL, add it to the app, and sign in.",
+    }),
 })
 
 async function copy(text: string) {

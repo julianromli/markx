@@ -28,6 +28,29 @@ its own `film2.js`, `film2.css`, `shots2.js` (scene list) and `sound2.js`, and
 shares the player, sounds and art with version 1. Record it with
 `node launch-video/render.mjs out.mp4 b v2.html`.
 
+## Version 3
+
+`v3.html` plays version 2 on the beats of a new song and adds a scene on its
+drop, "Ultra fast canvas". `shots3.js` holds the beat map, `film3.js` the new
+scene, `sound3.js` the cues and the music levels. Record it with
+`node launch-video/render.mjs out.mp4 b v3.html`.
+
+The song is "As U Are" by Whos Fault, 144 BPM, from https://ncs.io/asuare. NCS
+music is free in a creator's own videos and on a company's own social accounts,
+with credit; paid ads need a licence, and the file may not be handed out on its
+own, so `assets/sound/music3.mp3` is not in the repository. To make it again
+from the download:
+
+```bash
+ffmpeg -i asuare.mp3 -filter_complex "[0]atrim=26.666667:46.671667,asetpts=PTS-STARTPTS[a];[0]atrim=56.661667:70.6,asetpts=PTS-STARTPTS[b];[a][b]acrossfade=d=0.01:c1=tri:c2=tri[o]" -map "[o]" -ar 44100 -b:a 256k launch-video/assets/sound/music3.mp3
+```
+
+Credit to post with the video:
+
+> Song: Whos Fault - As U are
+> Music provided by NoCopyrightSounds
+> Free Download/Stream: https://ncs.io/asuare
+
 ## Sound option B (the chosen one)
 
 `assets/sound/b/` is not in git: the pack is free to download but states no

@@ -3,3 +3,6 @@ assets/sound/b/
 
 # Rendered videos
 *.mp4
+
+# "As U Are" (NCS) is free in videos, but not to hand out as a file.
+assets/sound/music3.mp3

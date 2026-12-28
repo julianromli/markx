@@ -49,7 +49,7 @@
   function seek(t) {
     time = Math.min(DURATION, Math.max(0, t))
     $("seek").value = time
-    $("time").textContent = `${clock(time)} / 0:32`
+    $("time").textContent = `${clock(time)} / 0:${Math.floor(DURATION)}`
     FILM.render(time)
     const index = shotAt(time)
     if (index === current) return

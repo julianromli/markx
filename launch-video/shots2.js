@@ -1,8 +1,9 @@
 // Version 2: scene list and shared constants. The picture itself is film2.js.
 
-const BPM = 120
-const BEAT = 60 / BPM
-const DURATION = 32
+// Version 3 changes these to fit its own song.
+let BPM = 120
+let BEAT = 60 / BPM
+let DURATION = 32
 const NOTE_TEXT = "Steal this\nhover state"
 
 const icon = (name, size, color) =>

@@ -131,7 +131,7 @@ async function drive({ kind, frames }) {
           ctrlKey: true,
           clientX: cx,
           clientY: cy,
-          deltaY: i <= frames / 2 ? 20 : -20,
+          deltaY: i <= frames / 2 ? 3 : -3,
         })
       )
     } else {

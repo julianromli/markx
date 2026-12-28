@@ -154,7 +154,7 @@ test("a wheel during the Fit animation takes over @desktop", async ({
   const name = (await zoom.getAttribute("aria-label"))!
   const percent = Number(/\d+/.exec(name)![0])
   expect(percent).toBeLessThan(200)
-  expect(percent).toBeGreaterThan(25)
+  expect(percent).toBeGreaterThan(20)
 })
 
 test("far cards are simple until selected or zoomed into @desktop", async ({
@@ -233,4 +233,36 @@ test("a trackpad pinch zooms as much as the fingers spread @desktop", async ({
   await page.waitForTimeout(100)
   const after = (await card(page, "n0").boundingBox())!
   expect(after.width / before.width).toBeCloseTo(1.5, 1)
+})
+
+test("leaving a deep zoom does not freeze the tab @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  const pinch = (deltaY: number, frames: number) =>
+    page.evaluate(
+      async ([delta, count]) => {
+        const board = document.querySelector('[aria-label="Board"]')!
+        for (let i = 0; i < count; i += 1) {
+          board.dispatchEvent(
+            new WheelEvent("wheel", {
+              deltaY: delta,
+              ctrlKey: true,
+              clientX: 300,
+              clientY: 300,
+              bubbles: true,
+              cancelable: true,
+            })
+          )
+          await new Promise((r) => requestAnimationFrame(r))
+        }
+      },
+      [deltaY, frames] as const
+    )
+  const zoom = page.getByRole("button", { name: /^Zoom \d+%/ })
+  await pinch(-15, 40)
+  await expect(zoom).toHaveAccessibleName("Zoom 6400%")
+  await pinch(15, 60)
+  await expect(zoom).toHaveAccessibleName("Zoom 2%")
+  await expect(card(page, "n299")).toContainText("Card 299")
 })

@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest"
 
 import {
   GRID_SIZE,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  cameraFitContentAtMost,
+  farOutlineLevel,
   cameraBetween,
   gridPlacement,
   SLOT_STEP_RATIO,
@@ -263,19 +267,19 @@ describe("cameraFromTouchPinchPan", () => {
       viewport,
       centroid,
       centroid,
-      100,
-      10
+      1000,
+      1
     )
-    expect(zoomedOut.zoom).toBe(0.25)
+    expect(zoomedOut.zoom).toBe(MIN_ZOOM)
     const zoomedIn = cameraFromTouchPinchPan(
       camera,
       viewport,
       centroid,
       centroid,
-      100,
+      1,
       1000
     )
-    expect(zoomedIn.zoom).toBe(2)
+    expect(zoomedIn.zoom).toBe(MAX_ZOOM)
   })
 })
 
@@ -370,8 +374,7 @@ describe("findNearestInDirection", () => {
 })
 
 describe("audit fixes: camera helpers", () => {
-  it("MX-31 first paint on a phone fits all items without zooming past the cap", async () => {
-    const { cameraFitContentAtMost } = await import("./geometry")
+  it("MX-31 first paint on a phone fits all items without zooming past the cap", () => {
     const folders = [
       {
         id: "a",
@@ -446,7 +449,9 @@ describe("cameraBetween", () => {
 
 describe("gridPlacement", () => {
   it("keeps dots on fixed board points at every zoom", () => {
-    for (const zoom of [0.25, 0.4, 0.69, 0.71, 0.85, 1, 1.4, 2]) {
+    for (const zoom of [
+      0.02, 0.07, 0.25, 0.4, 0.69, 0.71, 0.85, 1, 1.4, 2, 9, 64,
+    ]) {
       const camera = { x: -1234.5, y: 987.6, zoom }
       const { x, y, scale } = gridPlacement(camera)
       const spacing = GRID_SIZE * scale
@@ -491,5 +496,37 @@ describe("wheelZoomScale", () => {
 
   it("leaves a plain scroll to panning", () => {
     expect(wheel(-100)).toBeNull()
+  })
+})
+
+describe("zoom limits for framing content", () => {
+  const viewport = { width: 1000, height: 800 }
+  const at = (x: number): BoardItemModel => ({
+    id: String(x),
+    kind: "folder",
+    data: { id: String(x), name: "", x, y: 0, z: 1 },
+  })
+
+  it("fits a very wide board completely", () => {
+    const { zoom } = cameraFitContent([at(0), at(20_000)], viewport)
+    expect(20_200 * zoom).toBeLessThanOrEqual(1000)
+    expect(zoom).toBeGreaterThan(MIN_ZOOM)
+  })
+
+  it("does not blow up a single small item", () => {
+    expect(cameraFitContent([at(0)], viewport).zoom).toBe(2)
+  })
+
+  it("opens a huge board on a phone at a readable zoom", () => {
+    const wide = [at(0), at(20_000)]
+    expect(cameraFitContentAtMost(wide, viewport, 0.5).zoom).toBe(0.25)
+  })
+})
+
+describe("farOutlineLevel", () => {
+  it("doubles the outline each time the zoom halves", () => {
+    expect([1, 0.3, 0.29, 0.14, 0.07, 0.03, 0.02].map(farOutlineLevel)).toEqual(
+      [0, 0, 1, 2, 3, 4, 4]
+    )
   })
 })

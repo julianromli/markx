@@ -121,7 +121,7 @@ describe("serveShareCover", () => {
     const expectDefault = async () => {
       const response = await request()
       expect(response?.status).toBe(302)
-      expect(response?.headers.get("Location")).toMatch(/^\/og\.png/)
+      expect(response?.headers.get("Location")).toMatch(/\/og\.png/)
       expect(response?.headers.get("Cache-Control")).toBe("no-store")
     }
     // Link turned off or unknown.

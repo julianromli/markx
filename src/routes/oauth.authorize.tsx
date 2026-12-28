@@ -17,16 +17,12 @@ import type {
   McpAuthorization,
   McpConsentResult,
 } from "@/lib/server/mcp-access"
+import { privateHead } from "@/lib/site-meta"
 
 /** OAuth consent page for MCP clients (Claude, ChatGPT, Cursor, …). */
 export const Route = createFileRoute("/oauth/authorize")({
   component: AuthorizePage,
-  head: () => ({
-    meta: [
-      { title: "Connect to markx" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: () => privateHead("Connect to markx"),
 })
 
 const UNEXPECTED: McpAuthorization = {

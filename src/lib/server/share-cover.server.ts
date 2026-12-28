@@ -28,7 +28,7 @@ import {
   loadShareCoverSource,
 } from "@/lib/server/shared-board.server"
 import type { ShareCoverSource } from "@/lib/server/shared-board.server"
-import { DEFAULT_OG_IMAGE_PATH } from "@/lib/site-meta"
+import { OG_IMAGE_URL } from "@/lib/site-meta"
 
 /**
  * Pictures travel inside the page as base64, so these bound the Worker's
@@ -180,7 +180,7 @@ export async function serveShareCover(
       : new Response(null, {
           status: 302,
           headers: {
-            Location: DEFAULT_OG_IMAGE_PATH,
+            Location: OG_IMAGE_URL,
             "Cache-Control": "no-store",
           },
         })

@@ -77,6 +77,26 @@ describe("shareCover", () => {
     expect(cover.summary).toBe("4 bookmarks")
   })
 
+  it("shows a video by its still, never by the video file", () => {
+    const poster = "/api/og-preview/abc"
+    const video = { mime: "video/mp4" }
+    const cover = shareCover(
+      slice({
+        images: [
+          image("still", { ...video, thumbId: "still-thumb" }),
+          image("bare", { ...video, x: 1 }),
+          image("linked", { ...video, x: 2, imageId: "", posterUrl: poster }),
+        ],
+      }),
+      "Refs"
+    )
+    expect(cover.pictures.map((p) => p.source)).toEqual([
+      { assetId: "still-thumb" },
+      { previewPath: poster },
+    ])
+    expect(cover.summary).toBe("3 videos")
+  })
+
   it("never carries a note's text", () => {
     const cover = shareCover(
       slice({

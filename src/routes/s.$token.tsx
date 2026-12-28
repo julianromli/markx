@@ -19,7 +19,7 @@ import {
   loadSharedBoardByToken,
   recordSharedBoardViewEvent,
 } from "@/lib/server/shared-board"
-import { SITE_NAME } from "@/lib/site-meta"
+import { SITE_NAME, privateHead, titleMeta } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/s/$token")({
   component: SharedBoardRoute,
@@ -28,32 +28,36 @@ export const Route = createFileRoute("/s/$token")({
   loader: ({ params }) =>
     getSharedBoardMeta({ data: { token: params.token } }).catch(() => null),
   staleTime: Infinity,
-  head: ({ loaderData }) => ({
-    meta: [
-      { name: "robots", content: "noindex" },
-      ...(loaderData ? shareMetaTags(loaderData) : []),
-    ],
-  }),
+  head: ({ loaderData }) =>
+    loaderData ? shareHead(loaderData) : privateHead("Shared board · markx"),
 })
 
-function shareMetaTags({ title, description, url, imageUrl }: SharedBoardMeta) {
-  return [
-    { title: `${title} · ${SITE_NAME}` },
-    { name: "description", content: description },
-    { property: "og:title", content: title },
-    { property: "og:description", content: description },
-    { property: "og:url", content: url },
-    { name: "twitter:title", content: title },
-    { name: "twitter:description", content: description },
-    ...(imageUrl
-      ? [
-          { property: "og:image", content: imageUrl },
-          { property: "og:image:width", content: String(SHARE_COVER_WIDTH) },
-          { property: "og:image:height", content: String(SHARE_COVER_HEIGHT) },
-          { name: "twitter:image", content: imageUrl },
-        ]
-      : []),
-  ]
+/** Lets other sites preview the link, but keeps the board out of search. */
+function shareHead({ title, description, url, imageUrl }: SharedBoardMeta) {
+  const alt = `Pictures from the markx board ${title}`
+  return {
+    meta: [
+      ...titleMeta(title, description),
+      // The site's name goes in the tab, not in the preview's title.
+      { title: `${title} · ${SITE_NAME}` },
+      { name: "robots", content: "noindex" },
+      { property: "og:url", content: url },
+      ...(imageUrl
+        ? [
+            { property: "og:image", content: imageUrl },
+            { property: "og:image:type", content: "image/jpeg" },
+            { property: "og:image:width", content: String(SHARE_COVER_WIDTH) },
+            {
+              property: "og:image:height",
+              content: String(SHARE_COVER_HEIGHT),
+            },
+            { property: "og:image:alt", content: alt },
+            { name: "twitter:image", content: imageUrl },
+            { name: "twitter:image:alt", content: alt },
+          ]
+        : []),
+    ],
+  }
 }
 
 function SharedBoardRoute() {

@@ -1,3 +1,4 @@
+import { isVideoFile } from "@/lib/markx/videos"
 import { useEffect, useRef } from "react"
 
 type WorkspaceGlobalEventsOptions = {
@@ -86,7 +87,7 @@ export function useWorkspaceGlobalEvents(
       }
 
       const imageFiles = Array.from(event.clipboardData?.files ?? []).filter(
-        (file) => file.type.startsWith("image/")
+        (file) => file.type.startsWith("image/") || isVideoFile(file)
       )
       if (imageFiles.length > 0) {
         event.preventDefault()

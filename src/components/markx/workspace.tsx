@@ -29,7 +29,9 @@ import { ShareDialog } from "@/components/markx/share-dialog"
 import { listMySharedBoards } from "@/lib/server/shared-board"
 import { useWorkspaceGlobalEvents } from "@/components/markx/use-workspace-global-events"
 import { copyImage, downloadImage } from "@/components/markx/image-actions"
+import { AddVideoDialog } from "@/components/markx/add-video-dialog"
 import { ImageViewer } from "@/components/markx/image-viewer-loader"
+import { VideoViewer } from "@/components/markx/video-viewer-loader"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
 import { WorkspaceContextMenu } from "@/components/markx/workspace-context-menu"
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -42,7 +44,20 @@ import {
   useMarkxStore,
 } from "@/lib/markx/store"
 import { mapWithConcurrency } from "@/lib/concurrency"
+import { enrichLink } from "@/lib/markx/enrich"
 import { prepareImage } from "@/lib/markx/images"
+import {
+  VIDEO_FILE_ACCEPT,
+  isGif,
+  isVideo,
+  videoProvider,
+} from "@/lib/markx/video"
+import {
+  ensureClip,
+  isVideoFile,
+  prepareLinkedVideo,
+  prepareVideo,
+} from "@/lib/markx/videos"
 import {
   BOOKMARK_SIZE,
   FOLDER_SIZE,
@@ -85,6 +100,9 @@ export function Workspace(props: WorkspaceProps) {
   const trashRef = useRef<HTMLButtonElement>(null)
   const boardApiRef = useRef<BoardApi | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const videoInputRef = useRef<HTMLInputElement>(null)
+  /** Where the file picker or video dialog puts its items; null picks a spot. */
+  const mediaPointRef = useRef<{ x: number; y: number } | null>(null)
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const selectedIdsRef = useRef(selectedIds)
@@ -128,6 +146,7 @@ export function Workspace(props: WorkspaceProps) {
   const [renameOpen, setRenameOpen] = useState(false)
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
+  const [videoOpen, setVideoOpen] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
   const [confirmFolderOpen, setConfirmFolderOpen] = useState(false)
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[]>([])
@@ -172,6 +191,7 @@ export function Workspace(props: WorkspaceProps) {
   )
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const [viewedImageId, setViewedImageId] = useState<string | null>(null)
+  const viewed = state.images.find((i) => i.id === viewedImageId) ?? null
   const [trashArmed, setTrashArmed] = useState(false)
   const [itemMoveDragging, setItemMoveDragging] = useState(false)
   const [touchSelectMode, setTouchSelectMode] = useState(false)
@@ -400,7 +420,11 @@ export function Workspace(props: WorkspaceProps) {
     (ids: string[]) => {
       const counts = actions.deleteItems(ids)
       const total =
-        counts.folders + counts.bookmarks + counts.notes + counts.images
+        counts.folders +
+        counts.bookmarks +
+        counts.notes +
+        counts.images +
+        counts.videos
       if (total === 0) return
       if (editingNoteId && ids.includes(editingNoteId)) setEditingNoteId(null)
       setSelectedIds(new Set())
@@ -413,7 +437,9 @@ export function Workspace(props: WorkspaceProps) {
               ? "Bookmark deleted"
               : counts.notes > 0
                 ? "Note deleted"
-                : "Image deleted"
+                : counts.videos > 0
+                  ? "Video deleted"
+                  : "Image deleted"
       toastWithUndo(message)
     },
     [actions, editingNoteId, toastWithUndo]
@@ -506,6 +532,20 @@ export function Workspace(props: WorkspaceProps) {
     [rememberFocus]
   )
 
+  const openImagePicker = useCallback((point?: { x: number; y: number }) => {
+    mediaPointRef.current = point ?? null
+    fileInputRef.current?.click()
+  }, [])
+
+  const openVideoDialog = useCallback(
+    (point?: { x: number; y: number }) => {
+      mediaPointRef.current = point ?? null
+      rememberFocus()
+      setVideoOpen(true)
+    },
+    [rememberFocus]
+  )
+
   /**
    * Sidebar buttons create in one click: no armed tool, no follow-up canvas
    * click. `link` and `board` still need their dialog for the URL or name, but
@@ -514,7 +554,7 @@ export function Workspace(props: WorkspaceProps) {
   const handleCreate = useCallback(
     (action: CreateAction) => {
       if (initialSyncBlocked) return
-      if (newFolderOpen || linkOpen) return
+      if (newFolderOpen || linkOpen || videoOpen) return
 
       switch (action) {
         case "note":
@@ -529,7 +569,10 @@ export function Workspace(props: WorkspaceProps) {
           openNewFolderDialog()
           return
         case "image":
-          fileInputRef.current?.click()
+          openImagePicker()
+          return
+        case "video":
+          openVideoDialog()
           return
       }
     },
@@ -539,9 +582,12 @@ export function Workspace(props: WorkspaceProps) {
       linkOpen,
       newFolderOpen,
       openAddLinkDialog,
+      openImagePicker,
       openNewFolderDialog,
+      openVideoDialog,
       props.mode,
       resolveSlot,
+      videoOpen,
     ]
   )
 
@@ -558,11 +604,14 @@ export function Workspace(props: WorkspaceProps) {
     actions.resizeItem(id, rect)
   }
 
-  const addImageFiles = useCallback(
-    async (files: FileList | File[]) => {
+  const addMediaFiles = useCallback(
+    async (
+      files: FileList | File[],
+      point: { x: number; y: number } | null = null
+    ) => {
       const center = boardApiRef.current?.getViewCenter() ?? { x: 200, y: 200 }
-      const fileArray = Array.from(files).filter((f) =>
-        f.type.startsWith("image/")
+      const fileArray = Array.from(files).filter(
+        (f) => f.type.startsWith("image/") || isVideoFile(f)
       )
       if (fileArray.length === 0) return
 
@@ -571,30 +620,72 @@ export function Workspace(props: WorkspaceProps) {
         IMAGE_PREPARE_CONCURRENCY,
         async (file, index) => {
           try {
-            const prepared = await prepareImage(file)
+            const video = isVideoFile(file)
+            const prepared = await (video ? prepareVideo : prepareImage)(file)
             if (!prepared) {
-              toast("Could not add image (too large or unsupported)")
+              toast(
+                video
+                  ? "Could not add video (over 95 MB, or your browser cannot play it)"
+                  : "Could not add image (too large or unsupported)"
+              )
               return
             }
             const size = fitImageToWidth(
               prepared.naturalWidth,
               prepared.naturalHeight
             )
+            const spot = point
+              ? pointInView(point, size)
+              : {
+                  x: center.x - size.width / 2,
+                  y: center.y - size.height / 2,
+                }
             const created = await ingestImage({
               ...prepared,
               folderId: activeFolderId,
-              x: center.x - size.width / 2 + index * 24,
-              y: center.y - size.height / 2 + index * 24,
+              x: spot.x + index * 24,
+              y: spot.y + index * 24,
             })
             actions.raiseZ([created.id])
+            void ensureClip(created, prepared.original)
           } catch {
             // Usually the browser's storage quota.
-            toast("Could not save image on this device")
+            toast("Could not save the file on this device")
           }
         }
       )
     },
-    [actions, activeFolderId, ingestImage]
+    [actions, activeFolderId, ingestImage, pointInView]
+  )
+
+  const addVideoUrl = useCallback(
+    async (url: string, point: { x: number; y: number } | null) => {
+      const prepared = await prepareLinkedVideo(url)
+      const size = fitImageToWidth(
+        prepared.naturalWidth,
+        prepared.naturalHeight
+      )
+      const spot = point ? pointInView(point, size) : resolveSlot(size)
+      try {
+        const created = await ingestImage({
+          ...prepared,
+          folderId: activeFolderId,
+          ...spot,
+        })
+        actions.raiseZ([created.id])
+        setSelectedIds(new Set([created.id]))
+        // The title and a better image, from the page itself.
+        if (videoProvider(url) === "file") return
+        const meta = await enrichLink({ data: { url } })
+        actions.completeMedia(created.id, {
+          title: meta.title,
+          ...(meta.imageUrl ? { posterUrl: meta.imageUrl } : {}),
+        })
+      } catch {
+        // The card already plays; only the extras are missing.
+      }
+    },
+    [actions, activeFolderId, ingestImage, pointInView, resolveSlot]
   )
 
   // Shortcut hints only where a keyboard is likely, with the OS modifier.
@@ -628,8 +719,15 @@ export function Workspace(props: WorkspaceProps) {
             .slice(0, 80)
           return excerpt ? `Note: ${excerpt}` : "Empty note"
         }
-        case "image":
-          return "Image"
+        case "image": {
+          const { title } = item.data
+          const kind = isVideo(item.data)
+            ? "Video"
+            : isGif(item.data)
+              ? "GIF"
+              : "Image"
+          return title ? `${title}, ${kind.toLowerCase()}` : kind
+        }
       }
     },
     [folderContentLabels]
@@ -712,7 +810,7 @@ export function Workspace(props: WorkspaceProps) {
     mode: props.mode,
     selectedIds,
     selectedRenamable,
-    onAddImages: addImageFiles,
+    onAddImages: (files) => addMediaFiles(files),
     onCreateBookmark: (url) => {
       if (props.mode !== "folder") return
       const point = resolveSlot(BOOKMARK_SIZE)
@@ -827,6 +925,8 @@ export function Workspace(props: WorkspaceProps) {
             openAddLinkDialog(pointInView(point, BOOKMARK_SIZE))
           }
           onCreateNote={(point) => createNoteAt(pointInView(point, NOTE_SIZE))}
+          onAddImage={openImagePicker}
+          onAddVideo={openVideoDialog}
           onDelete={deleteSelection}
           onMove={() => {
             rememberFocus()
@@ -955,8 +1055,34 @@ export function Workspace(props: WorkspaceProps) {
 
       <ImageViewer
         finalFocus={dialogFinalFocus}
-        image={state.images.find((i) => i.id === viewedImageId) ?? null}
+        image={viewed && !isVideo(viewed) ? viewed : null}
         onClose={() => setViewedImageId(null)}
+      />
+      <VideoViewer
+        finalFocus={dialogFinalFocus}
+        video={viewed && isVideo(viewed) ? viewed : null}
+        onClose={() => setViewedImageId(null)}
+      />
+      <AddVideoDialog
+        finalFocus={dialogFinalFocus}
+        open={videoOpen}
+        onOpenChange={setVideoOpen}
+        onPickFile={() => videoInputRef.current?.click()}
+        onSubmitUrl={(url) => void addVideoUrl(url, mediaPointRef.current)}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept={`${VIDEO_FILE_ACCEPT},image/gif`}
+        multiple
+        className="hidden"
+        data-testid="video-input"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void addMediaFiles(e.target.files, mediaPointRef.current)
+          }
+          e.target.value = ""
+        }}
       />
 
       <RenameDialog
@@ -1088,7 +1214,7 @@ export function Workspace(props: WorkspaceProps) {
         className="hidden"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            void addImageFiles(e.target.files)
+            void addMediaFiles(e.target.files, mediaPointRef.current)
           }
           e.target.value = ""
         }}

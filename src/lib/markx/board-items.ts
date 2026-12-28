@@ -2,6 +2,7 @@ import { findEmptySlot, getBoardItemRect } from "./geometry"
 import type { BoardItemModel, Rect } from "./geometry"
 import type { BoardImage, Bookmark, Folder, MarkxState, Note } from "./types"
 import type { WorkspaceLocation } from "./workspace-items"
+import { isVideo } from "./video"
 import { classifyItemIds, selectWorkspaceItems } from "./workspace-items"
 
 /**
@@ -17,7 +18,12 @@ import { classifyItemIds, selectWorkspaceItems } from "./workspace-items"
 
 export type ItemKind = BoardItemModel["kind"]
 
-export type ContentCounts = { bookmarks: number; notes: number; images: number }
+export type ContentCounts = {
+  bookmarks: number
+  notes: number
+  images: number
+  videos: number
+}
 
 export type DeleteCounts = ContentCounts & { folders: number }
 
@@ -176,10 +182,17 @@ export function deleteItems(
       folders: state.folders.length - folders.length,
       bookmarks: state.bookmarks.length - bookmarks.length,
       notes: state.notes.length - notes.length,
-      images: removedImages.length,
+      ...countMedia(removedImages),
     },
     removedImageIds: removedImages.flatMap(imageAssetIds),
   }
+}
+
+function countMedia(
+  media: readonly BoardImage[]
+): Pick<ContentCounts, "images" | "videos"> {
+  const videos = media.filter(isVideo).length
+  return { images: media.length - videos, videos }
 }
 
 export function folderContents(
@@ -189,7 +202,7 @@ export function folderContents(
   return {
     bookmarks: state.bookmarks.filter((b) => b.folderId === folderId).length,
     notes: state.notes.filter((n) => n.folderId === folderId).length,
-    images: state.images.filter((i) => i.folderId === folderId).length,
+    ...countMedia(state.images.filter((i) => i.folderId === folderId)),
   }
 }
 
@@ -199,7 +212,7 @@ export function allFolderContents(
 ): Map<string, ContentCounts> {
   const counts = new Map<string, ContentCounts>()
   for (const folder of state.folders) {
-    counts.set(folder.id, { bookmarks: 0, notes: 0, images: 0 })
+    counts.set(folder.id, { bookmarks: 0, notes: 0, images: 0, videos: 0 })
   }
   const add = (folderId: string | null, kind: keyof ContentCounts) => {
     const entry = folderId == null ? undefined : counts.get(folderId)
@@ -207,7 +220,9 @@ export function allFolderContents(
   }
   for (const bookmark of state.bookmarks) add(bookmark.folderId, "bookmarks")
   for (const note of state.notes) add(note.folderId, "notes")
-  for (const image of state.images) add(image.folderId, "images")
+  for (const media of state.images) {
+    add(media.folderId, isVideo(media) ? "videos" : "images")
+  }
   return counts
 }
 
@@ -215,18 +230,19 @@ export function contentsOfFolders(
   state: MarkxState,
   folderIds: readonly string[]
 ): ContentCounts {
-  const total: ContentCounts = { bookmarks: 0, notes: 0, images: 0 }
+  const total: ContentCounts = { bookmarks: 0, notes: 0, images: 0, videos: 0 }
   for (const id of folderIds) {
     const counts = folderContents(state, id)
     total.bookmarks += counts.bookmarks
     total.notes += counts.notes
     total.images += counts.images
+    total.videos += counts.videos
   }
   return total
 }
 
 export function hasContents(counts: ContentCounts): boolean {
-  return counts.bookmarks + counts.notes + counts.images > 0
+  return counts.bookmarks + counts.notes + counts.images + counts.videos > 0
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -239,6 +255,7 @@ function countParts(counts: ContentCounts): string[] {
     parts.push(plural(counts.bookmarks, "bookmark", "bookmarks"))
   if (counts.notes > 0) parts.push(plural(counts.notes, "note", "notes"))
   if (counts.images > 0) parts.push(plural(counts.images, "image", "images"))
+  if (counts.videos > 0) parts.push(plural(counts.videos, "video", "videos"))
   return parts
 }
 
@@ -248,11 +265,13 @@ export function describeContents(counts: ContentCounts): string {
   return parts.length > 0 ? parts.join(", ") : "Empty"
 }
 
-/** Every stored asset an image refers to: the original and its preview. */
+/** Every stored asset an image or video refers to. */
 export function imageAssetIds(
-  image: Pick<BoardImage, "imageId" | "thumbId">
+  image: Pick<BoardImage, "imageId" | "thumbId" | "clipId">
 ): string[] {
-  return image.thumbId ? [image.imageId, image.thumbId] : [image.imageId]
+  return [image.imageId, image.thumbId, image.clipId].filter(
+    (id): id is string => Boolean(id)
+  )
 }
 
 /** Sentence form: "3 bookmarks and 1 note". */

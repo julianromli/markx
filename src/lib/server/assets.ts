@@ -1,18 +1,25 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { authMiddleware, requireUser } from "@/lib/auth/middleware"
+import { assetFileName } from "@/lib/markx/asset-file-name"
 import { MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
 import {
   fetchImageAssetForUser,
+  findAssetForUser,
   uploadImageAssetForUser,
 } from "@/lib/server/assets.server"
+import { VIEW_LINK_TTL_S, createMediaPath } from "@/lib/server/media.server"
+import { findSharedBoardImageForUser } from "@/lib/server/shared-board.server"
 
 const uploadSchema = z.object({
   imageId: z.string().min(1),
   file: z
     .file()
     .max(MAX_IMAGE_BYTES, "Image exceeds the 20 MB upload limit")
-    .refine((file) => file.type.startsWith("image/"), "File must be an image"),
+    .refine(
+      (file) => /^(image|video)\//.test(file.type),
+      "File must be an image or a video"
+    ),
 })
 
 /**
@@ -33,7 +40,35 @@ export const uploadImageAsset = createServerFn({ method: "POST" })
     return uploadImageAssetForUser(user.id, data)
   })
 
+const mediaLinkSchema = z.object({
+  assetId: z.string().min(1),
+  /** The shared board it is on, when it belongs to that board's owner. */
+  boardId: z.string().min(1).optional(),
+  /** Id of the item, to save its file instead of playing it. */
+  downloadFor: z.string().min(1).max(200).optional(),
+})
+
 const fetchSchema = z.object({ imageId: z.string().min(1) })
+
+/**
+ * A temporary address for one of the caller's files, for a `<video>` that has
+ * to stream and seek. Null when the file is missing or not the caller's.
+ */
+export const getMediaLink = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(mediaLinkSchema)
+  .handler(async ({ data, context }) => {
+    const user = requireUser(context)
+    const asset = data.boardId
+      ? await findSharedBoardImageForUser(user.id, data.boardId, data.assetId)
+      : await findAssetForUser(user.id, data.assetId)
+    if (!asset) return null
+    return createMediaPath(
+      asset,
+      VIEW_LINK_TTL_S,
+      data.downloadFor ? assetFileName(data.downloadFor, asset.mime) : undefined
+    )
+  })
 
 /**
  * Fetch an image from private R2 on behalf of the authenticated caller.

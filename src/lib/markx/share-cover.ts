@@ -1,5 +1,6 @@
 import { describeContents, folderContents } from "./board-items"
-import type { MarkxState } from "./types"
+import type { BoardImage, MarkxState } from "./types"
+import { isVideo } from "./video"
 
 /**
  * The link preview of a shared board: which pictures it shows, and in which
@@ -38,21 +39,32 @@ const OG_IMAGE_RATIO = 1200 / 630
 /** Long page screenshots and thin strips crop badly, so they go last. */
 const cropsWell = (ratio: number) => ratio >= 0.6 && ratio <= 2.4
 
+/** Pictures still hosted on another site may be gone or blocked. */
+const isStoredPreview = (url: string | undefined): url is string =>
+  url?.startsWith("/api/og-preview/") ?? false
+
+/** The still picture of an image or video, if markx stores one. */
+function stillOf(media: BoardImage): ShareCoverPicture["source"] | null {
+  if (media.thumbId) return { assetId: media.thumbId }
+  if (!isVideo(media)) return { assetId: media.imageId }
+  return isStoredPreview(media.posterUrl)
+    ? { previewPath: media.posterUrl }
+    : null
+}
+
 /**
  * Choose what a board's preview shows. Notes are only counted: their text can
  * be private, and previews stay in other sites' caches after unsharing.
  */
 export function shareCover(slice: MarkxState, title: string): ShareCover {
   const candidates = [
-    ...slice.images.map((image) => ({
-      x: image.x,
-      y: image.y,
-      source: { assetId: image.thumbId ?? image.imageId },
-      ratio: image.naturalWidth / image.naturalHeight || 1,
-    })),
+    ...slice.images.flatMap((media) => {
+      const source = stillOf(media)
+      const ratio = media.naturalWidth / media.naturalHeight || 1
+      return source ? { x: media.x, y: media.y, source, ratio } : []
+    }),
     ...slice.bookmarks.flatMap((bookmark) =>
-      // Previews still hosted on the site itself may be gone or blocked.
-      bookmark.imageUrl?.startsWith("/api/og-preview/")
+      isStoredPreview(bookmark.imageUrl)
         ? {
             x: bookmark.x,
             y: bookmark.y,

@@ -11,89 +11,44 @@ import { Toaster } from "@/components/ui/sonner"
 import { installVisualViewportVars } from "@/lib/visual-viewport"
 import { MarkxProvider } from "@/lib/markx/store"
 import {
-  DEFAULT_OG_IMAGE_PATH,
+  OG_IMAGE_URL,
   PRIVACY_PATH,
   SITE_DESCRIPTION,
   SITE_NAME,
-  SITE_URL,
+  titleMeta,
 } from "@/lib/site-meta"
 import appCss from "../styles.css?url"
 
-/** Preview crawlers follow this, so a share link must not point at the home page. */
-function canonicalUrl(pathname: string): string {
-  const path = pathname.replace(/\/+$/, "")
-  return path === PRIVACY_PATH || path.startsWith("/s/")
-    ? SITE_URL + path
-    : SITE_URL
-}
+const OG_IMAGE_ALT =
+  "A markx board with bookmark previews and folders, next to the words: The spatial bookmark board for designers and builders."
 
 export const Route = createRootRoute({
-  head: ({ matches }) => ({
+  // Defaults for every page. Each route adds its own title and, when it is
+  // public, its canonical URL: see publicHead and privateHead.
+  head: () => ({
     meta: [
-      {
-        charSet: "utf-8",
-      },
+      { charSet: "utf-8" },
       {
         name: "viewport",
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
-      {
-        title: SITE_NAME,
-      },
-      {
-        name: "description",
-        content: SITE_DESCRIPTION,
-      },
-      {
-        name: "theme-color",
-        content: "#000000",
-      },
-      {
-        property: "og:type",
-        content: "website",
-      },
-      {
-        property: "og:site_name",
-        content: SITE_NAME,
-      },
-      {
-        property: "og:title",
-        content: SITE_NAME,
-      },
-      {
-        property: "og:description",
-        content: SITE_DESCRIPTION,
-      },
-      {
-        property: "og:url",
-        content: SITE_URL,
-      },
-      {
-        property: "og:image",
-        content: SITE_URL + DEFAULT_OG_IMAGE_PATH,
-      },
-      {
-        name: "twitter:card",
-        content: "summary_large_image",
-      },
-      {
-        name: "twitter:title",
-        content: SITE_NAME,
-      },
-      {
-        name: "twitter:description",
-        content: SITE_DESCRIPTION,
-      },
-      {
-        name: "twitter:image",
-        content: SITE_URL + DEFAULT_OG_IMAGE_PATH,
-      },
+      ...titleMeta(SITE_NAME, SITE_DESCRIPTION),
+      { name: "application-name", content: SITE_NAME },
+      { name: "apple-mobile-web-app-title", content: SITE_NAME },
+      { name: "theme-color", content: "#000000" },
+      { property: "og:type", content: "website" },
+      { property: "og:site_name", content: SITE_NAME },
+      { property: "og:locale", content: "en_US" },
+      { property: "og:image", content: OG_IMAGE_URL },
+      { property: "og:image:type", content: "image/png" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: OG_IMAGE_ALT },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:image", content: OG_IMAGE_URL },
+      { name: "twitter:image:alt", content: OG_IMAGE_ALT },
     ],
     links: [
-      {
-        rel: "canonical",
-        href: canonicalUrl(matches.at(-1)?.pathname ?? "/"),
-      },
       {
         rel: "icon",
         href: "/favicon.ico",
@@ -107,7 +62,8 @@ export const Route = createRootRoute({
       },
       {
         rel: "apple-touch-icon",
-        href: "/favicon-markx.png",
+        href: "/apple-touch-icon.png",
+        sizes: "180x180",
       },
       {
         rel: "manifest",

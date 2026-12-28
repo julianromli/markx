@@ -1,8 +1,18 @@
-import { and, eq, gte, inArray, isNull, lt, min } from "drizzle-orm"
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  min,
+  sql,
+} from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
-import { assets } from "@/lib/db/schema"
+import { assets, workspaces } from "@/lib/db/schema"
 import { imageAssetIds } from "@/lib/markx/board-items"
 import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import { filterDeletedImageIdsForState } from "@/lib/markx/merge-workspace"
@@ -206,6 +216,67 @@ export async function uploadImageAssetForUser(
 }
 
 /**
+ * Store a large upload straight from the request, without holding it in
+ * memory. The row starts out soft-deleted, so an upload that breaks off is
+ * cleaned up like a removed image. No transaction stays open meanwhile: on a
+ * phone this can take minutes.
+ */
+export async function streamVideoAssetForUser(
+  userId: string,
+  input: { assetId: string; mime: string; body: ReadableStream }
+): Promise<{ ok: boolean }> {
+  const { assetId, mime, body } = input
+  const objectKey = assetKey(userId, assetId)
+  const isOwn = and(
+    eq(assets.id, assetId),
+    eq(assets.userId, userId),
+    eq(assets.objectKey, objectKey)
+  )
+  const deletedAt = new Date()
+  await noteAssetPurgeDue(deletedAt.getTime() + ASSET_RETENTION_MS)
+
+  const reserved = await withDb(async ({ db }) => {
+    await db
+      .insert(assets)
+      .values({ id: assetId, userId, objectKey, mime, deletedAt })
+      .onConflictDoUpdate({
+        target: assets.id,
+        // Keep the cleanup away from a row that is about to expire.
+        set: { deletedAt },
+        setWhere: and(isOwn, isNotNull(assets.deletedAt)),
+      })
+    return db.select({ id: assets.id }).from(assets).where(isOwn).limit(1)
+  })
+  // The id is someone else's.
+  if (reserved.length === 0) return { ok: false }
+
+  const { env } = await import("cloudflare:workers")
+  await env.MARKX_BUCKET.put(objectKey, body, {
+    httpMetadata: { contentType: mime },
+  })
+  // Deleted from the board meanwhile, or not saved to it yet: the row stays
+  // pending, for the next save to restore or the cleanup to take.
+  const onBoard = sql`exists (
+    select 1 from ${workspaces}
+    where ${workspaces.userId} = ${userId}
+      and ${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
+        jsonb_build_object('imageId', ${assetId}::text)
+      ))
+  )`
+  const stored = await withDb(({ db }) =>
+    db
+      .update(assets)
+      .set({
+        mime,
+        deletedAt: sql`case when ${onBoard} then null else ${assets.deletedAt} end`,
+      })
+      .where(isOwn)
+      .returning({ id: assets.id })
+  )
+  return { ok: stored.length > 0 }
+}
+
+/**
  * Private response for an asset row the caller may read (404 without one).
  * Streams from R2, so the object's size never counts against Worker memory.
  */
@@ -227,10 +298,12 @@ export async function streamPrivateAsset(
   })
 }
 
-export async function fetchImageAssetForUser(
+export type StoredAsset = { objectKey: string; mime: string }
+
+export async function findAssetForUser(
   userId: string,
   imageId: string
-): Promise<Response> {
+): Promise<StoredAsset | undefined> {
   const rows = await withDb(({ db }) =>
     db
       .select({ objectKey: assets.objectKey, mime: assets.mime })
@@ -244,5 +317,12 @@ export async function fetchImageAssetForUser(
       )
       .limit(1)
   )
-  return streamPrivateAsset(rows.at(0))
+  return rows.at(0)
+}
+
+export async function fetchImageAssetForUser(
+  userId: string,
+  imageId: string
+): Promise<Response> {
+  return streamPrivateAsset(await findAssetForUser(userId, imageId))
 }

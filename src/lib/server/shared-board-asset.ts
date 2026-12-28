@@ -1,4 +1,8 @@
+import { createMediaPath, serveStoredObject } from "@/lib/server/media.server"
 import { findSharedBoardImageByToken } from "@/lib/server/shared-board.server"
+
+/** As long as browsers may keep an image after its link is turned off. */
+const VIDEO_LINK_TTL_S = 60 * 60
 
 /**
  * Match `/s/:token/asset/:imageId` and return the parsed parts, or null when
@@ -24,10 +28,6 @@ export function parseSharedBoardAssetPath(pathname: string): {
   }
 }
 
-function isObjectBody(object: R2Object): object is R2ObjectBody {
-  return "body" in object
-}
-
 /**
  * Serve a shared-board image asset by share token. No login required — the
  * token (view or edit) grants read access while either toggle is on.
@@ -48,31 +48,17 @@ export async function serveSharedBoardAsset(
   }
 
   const image = await findSharedBoardImageByToken(parsed.token, parsed.imageId)
-  const object = image
-    ? await env.MARKX_BUCKET.get(image.objectKey, { onlyIf: request.headers })
-    : null
-  if (!image || !object) {
-    return new Response("Not Found", {
-      status: 404,
-      headers: { "Cache-Control": "no-store" },
+  // A player asks for a video in many small ranges. Sending it to a temporary
+  // link means only the first of them reaches the database.
+  if (image?.mime.startsWith("video/")) {
+    const path = await createMediaPath(image, VIDEO_LINK_TTL_S)
+    return new Response(null, {
+      status: 302,
+      headers: { Location: path, "Cache-Control": "no-store" },
     })
   }
 
-  const headers = new Headers({
-    "Content-Type": object.httpMetadata?.contentType ?? image.mime,
+  return serveStoredObject(request, env, image, {
     "Cache-Control": "private, max-age=3600",
-    ETag: object.httpEtag,
-    "X-Content-Type-Options": "nosniff",
-    // Originals are stored as uploaded and an SVG can carry scripts. `<img>`
-    // never runs them; this covers opening the URL directly.
-    "Content-Security-Policy":
-      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-  })
-
-  // R2 leaves the body out when the browser's copy is still current.
-  if (!isObjectBody(object)) return new Response(null, { status: 304, headers })
-
-  return new Response(request.method === "HEAD" ? null : object.body, {
-    headers,
   })
 }

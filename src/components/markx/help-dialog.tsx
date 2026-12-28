@@ -16,7 +16,7 @@ import { KeyboardIcon } from "@phosphor-icons/react/dist/csr/Keyboard"
 import { CloudIcon } from "@phosphor-icons/react/dist/csr/Cloud"
 import { CloudSlashIcon } from "@phosphor-icons/react/dist/csr/CloudSlash"
 import { CloudWarningIcon } from "@phosphor-icons/react/dist/csr/CloudWarning"
-import { PRIVACY_PATH, REPO_URL } from "@/lib/site-meta"
+import { PRIVACY_PATH, REPO_URL, SUPPORT_EMAIL } from "@/lib/site-meta"
 import { CodeIcon } from "@phosphor-icons/react/dist/csr/Code"
 import { CursorIcon } from "@phosphor-icons/react/dist/csr/Cursor"
 
@@ -68,6 +68,7 @@ function AboutSection() {
   const links = [
     { href: REPO_URL, label: "Source code" },
     { href: `${REPO_URL}/issues`, label: "Report a bug or suggest an idea" },
+    { href: `mailto:${SUPPORT_EMAIL}`, label: "Email support" },
     // Full page load: the policy renders outside the workspace.
     { href: PRIVACY_PATH, label: "Privacy policy" },
   ]

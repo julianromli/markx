@@ -8,6 +8,8 @@ export const SITE_DESCRIPTION = `${SITE_TAGLINE}. Drop links, notes, images, and
 export const OG_IMAGE_URL = `${SITE_URL}/og.png?v=2`
 /** Source code, issues, and the contributing guide. */
 export const REPO_URL = "https://github.com/julianromli/markx"
+/** Support inbox. Sign-in codes are sent from this address too. */
+export const SUPPORT_EMAIL = "faiz@markx.app"
 /** Public policy page; its URL is on the Chrome Web Store listing. */
 export const PRIVACY_PATH = "/privacy"
 

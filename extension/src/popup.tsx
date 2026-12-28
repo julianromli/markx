@@ -21,6 +21,7 @@ import {
   hasDataConsent,
   setLastFolderId,
 } from "./lib/config"
+import { folderImage } from "./lib/folder-images"
 import { isMacPlatform, prioritizeLastUsedFolder, tabHost } from "./lib/folders"
 
 type View =
@@ -549,7 +550,7 @@ function PopupApp() {
                     onClick={() => void saveTo(folder.id)}
                   >
                     <img
-                      src={chrome.runtime.getURL("pixel-folder.svg")}
+                      src={folderImage(folder.color)}
                       alt=""
                       width={18}
                       height={18}

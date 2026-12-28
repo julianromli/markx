@@ -112,6 +112,17 @@ describe("listFoldersLastUsedFirst", () => {
     ])
   })
 
+  it("carries the folder's color", () => {
+    const state = stateWith([
+      { ...folder("a", "A", 2), color: "pink" },
+      folder("b", "B", 1),
+    ])
+    expect(listFoldersLastUsedFirst(state)).toEqual([
+      { id: "a", name: "A", color: "pink" },
+      { id: "b", name: "B" },
+    ])
+  })
+
   it("places the folder a new bookmark was added to first", () => {
     const state = stateWith(
       [folder("home", "Home", 1), folder("work", "Work", 2)],

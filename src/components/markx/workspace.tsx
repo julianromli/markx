@@ -7,10 +7,8 @@ import { toast } from "sonner"
 import { Board } from "@/components/markx/board"
 import type { BoardApi, BoardItemModel } from "@/components/markx/board"
 import type { Folder } from "@/lib/markx/types"
-import {
-  DEFAULT_FOLDER_COLOR,
-  folderImage,
-} from "@/components/markx/folder-colors"
+import { folderImage } from "@/components/markx/folder-colors"
+import { DEFAULT_FOLDER_COLOR } from "@/lib/markx/state"
 import { AppShell } from "@/components/markx/app-shell"
 import { MissingFolder } from "@/components/markx/missing-folder"
 import { MobileSelectionBar } from "@/components/markx/mobile-selection-bar"

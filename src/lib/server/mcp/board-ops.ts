@@ -24,11 +24,12 @@ import {
 import type { BoardItemModel } from "@/lib/markx/geometry"
 import { sharedAssetUrl } from "@/lib/markx/image-urls"
 import { noteHtmlToText } from "@/lib/markx/note-text"
-import { nextZ } from "@/lib/markx/state"
+import { DEFAULT_FOLDER_COLOR, nextZ } from "@/lib/markx/state"
 import type {
   BoardImage,
   Bookmark,
   Folder,
+  FolderColor,
   LinkMetadata,
   MarkxState,
   Note,
@@ -123,12 +124,13 @@ function place(
 
 export function addFolder(
   state: MarkxState,
-  input: { name: string } & Point
+  input: { name: string; color?: FolderColor } & Point
 ): { state: MarkxState; folder: Folder } {
   const { z, zCounter } = nextZ(state)
   const folder: Folder = {
     id: nanoid(),
     name: input.name,
+    ...(input.color && { color: input.color }),
     ...place(state, { mode: "home" }, FOLDER_SIZE, input),
     z,
   }
@@ -320,6 +322,19 @@ export function renameItem(
   )
 }
 
+export function setFolderColor(
+  state: MarkxState,
+  ids: readonly string[],
+  color: FolderColor
+): MarkxState {
+  for (const id of ids) requireFolder(state, id)
+  const chosen = new Set(ids)
+  return {
+    ...state,
+    folders: state.folders.map((f) => (chosen.has(f.id) ? { ...f, color } : f)),
+  }
+}
+
 export type LayoutChange = {
   id: string
   width?: number
@@ -418,6 +433,7 @@ export function describeItem(
         id: item.id,
         kind: "folder",
         name: item.data.name,
+        color: item.data.color ?? DEFAULT_FOLDER_COLOR,
         contents: describeContents(folderContents(state, item.id)),
         url: `${options.origin}/folder/${item.id}`,
         x,

@@ -6,7 +6,7 @@ import {
 } from "./geometry"
 import type { Rect } from "./geometry"
 import { getFolder, nextZ } from "./state"
-import type { Bookmark, MarkxState } from "./types"
+import type { Bookmark, FolderColor, MarkxState } from "./types"
 import { selectWorkspaceItems } from "./workspace-items"
 import { buildOptimisticBookmark } from "./bookmark-meta"
 
@@ -19,6 +19,7 @@ export const FOLDER_STACK_GAP = 24
 export type ExtensionFolder = {
   id: string
   name: string
+  color?: FolderColor
 }
 
 export type AddBookmarkToFolderResult =
@@ -93,7 +94,11 @@ export function listFoldersLastUsedFirst(state: MarkxState): ExtensionFolder[] {
       if (recency !== 0) return recency
       return a.index - b.index
     })
-    .map(({ folder }) => ({ id: folder.id, name: folder.name }))
+    .map(({ folder }) => ({
+      id: folder.id,
+      name: folder.name,
+      ...(folder.color && { color: folder.color }),
+    }))
 }
 
 /**

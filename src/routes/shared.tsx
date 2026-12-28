@@ -6,12 +6,11 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import type { SharedWithMeBoard } from "@/lib/markx/shared-board"
 import { listSharedWithMe } from "@/lib/server/shared-board"
+import { privateHead } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/shared")({
   component: SharedWithMeRoute,
-  head: () => ({
-    meta: [{ name: "robots", content: "noindex" }],
-  }),
+  head: () => privateHead("Shared with me · markx"),
 })
 
 function SharedWithMeRoute() {

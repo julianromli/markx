@@ -1,3 +1,7 @@
 # https://www.robotstxt.org/robotstxt.html
+# Private pages use a noindex tag. Do not block them here: a crawler that
+# cannot open a page never sees the tag.
 User-agent: *
 Disallow:
+
+Sitemap: https://markx.app/sitemap.xml

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
-import { PRIVACY_PATH, SITE_URL } from "@/lib/site-meta"
+import { PRIVACY_PATH, publicHead } from "@/lib/site-meta"
 
 const LAST_UPDATED = "December 27, 2026"
 const DESCRIPTION =
@@ -16,13 +16,12 @@ const DESCRIPTION =
  */
 export const Route = createFileRoute("/privacy")({
   component: PrivacyPage,
-  head: () => ({
-    meta: [
-      { title: "Privacy policy · markx" },
-      { name: "description", content: DESCRIPTION },
-      { property: "og:url", content: SITE_URL + PRIVACY_PATH },
-    ],
-  }),
+  head: () =>
+    publicHead({
+      path: PRIVACY_PATH,
+      title: "Privacy policy · markx",
+      description: DESCRIPTION,
+    }),
 })
 
 function PrivacyPage() {

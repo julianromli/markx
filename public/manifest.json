@@ -1,12 +1,25 @@
 {
   "short_name": "markx",
   "name": "markx",
+  "description": "The spatial bookmark board for designers and builders.",
   "icons": [
     {
-      "src": "favicon-markx.png",
-      "sizes": "64x64",
+      "src": "icon-192.png",
+      "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "favicon.ico",

@@ -132,7 +132,7 @@ test("MX-20 opening an image on Home stays on Home @desktop", async ({
   page,
 }) => {
   await openBoard(page)
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.locator('input[accept="image/*"]').setInputFiles({
     name: "red.png",
     mimeType: "image/png",
     buffer: PNG,

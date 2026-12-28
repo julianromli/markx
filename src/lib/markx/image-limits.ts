@@ -1,6 +1,12 @@
 /** Largest original accepted, enforced in the browser and on upload. */
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
+/**
+ * Largest video accepted. Cloudflare rejects request bodies over 100 MB, so
+ * this leaves some room.
+ */
+export const MAX_VIDEO_BYTES = 95 * 1000 * 1000
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**

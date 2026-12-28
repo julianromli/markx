@@ -1,3 +1,4 @@
+import { assetFileName } from "./asset-file-name"
 import { MAX_IMAGE_BYTES } from "./image-limits"
 import { cacheImageUrl, getCachedImageUrl, sharedAssetUrl } from "./image-urls"
 import { store } from "./store"
@@ -15,8 +16,8 @@ const PREVIEW_MAX_PIXELS = 4_000_000
 const PREVIEW_QUALITY = 0.82
 /** An unscaled original this light is its own preview. */
 const PREVIEW_SKIP_BYTES = 150 * 1024
-/** A raster preview would freeze a GIF and only make an SVG heavier. */
-const NO_PREVIEW_TYPES = new Set(["image/gif", "image/svg+xml"])
+/** A raster preview would only make an SVG heavier. */
+const NO_PREVIEW_TYPES = new Set(["image/svg+xml"])
 
 export type PreparedImage = {
   /** The file's bytes, untouched. */
@@ -146,9 +147,25 @@ function encode(
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality))
 }
 
+/** Compressed still of a video frame or of the first frame of a GIF. */
+export async function createStillPreview(
+  source: CanvasImageSource,
+  natural: Size
+): Promise<Blob | null> {
+  const size = previewSize(natural)
+  const webp = await encode(source, size, "image/webp", PREVIEW_QUALITY)
+  return webp?.type === "image/webp"
+    ? webp
+    : encode(source, size, "image/jpeg", PREVIEW_QUALITY)
+}
+
 async function createPreview(file: File, natural: Size): Promise<Blob | null> {
   if (NO_PREVIEW_TYPES.has(file.type)) return null
   const size = previewSize(natural)
+  // The board shows a GIF as a still until it is hovered.
+  if (file.type === "image/gif") {
+    return createStillPreview(await createImageBitmap(file), natural)
+  }
   const downscaled = size.width < natural.width
   if (!downscaled && file.size <= PREVIEW_SKIP_BYTES) return null
 
@@ -231,26 +248,20 @@ export async function copyOriginal(
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })])
 }
 
-const EXTENSIONS: Partial<Record<string, string>> = {
-  "image/jpeg": "jpg",
-  "image/svg+xml": "svg",
-}
-
-export function imageFileName(id: string, mime: string): string {
-  const extension = EXTENSIONS[mime] ?? mime.replace(/^image\//, "")
-  return `markx-${id}.${extension}`
-}
-
 /** Save the original file, byte for byte. */
 export async function downloadOriginal(
   image: BoardImage,
   source: ImageSource
 ): Promise<void> {
   const blob = await requireOriginal(image, source)
+  downloadBlob(blob, assetFileName(image.id, blob.type || image.mime))
+}
+
+export function downloadBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
   link.href = url
-  link.download = imageFileName(image.id, blob.type || image.mime)
+  link.download = name
   link.click()
   // The download reads the URL after this task; release it once it has.
   setTimeout(() => URL.revokeObjectURL(url), 10_000)

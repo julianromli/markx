@@ -4,6 +4,7 @@
  *
  *   bun run build && bun run preview --port 4173
  *   node scripts/bench/canvas.mjs --url http://localhost:4173 --sizes 100,1000
+ *   node scripts/bench/canvas.mjs --url http://localhost:4173 --items videos
  *
  * "busy" is main-thread milliseconds per frame (script + style + layout +
  * paint recording). It is what limits smoothness on a real machine; the frame
@@ -31,6 +32,7 @@ function seed(count) {
   const columns = Math.ceil(Math.sqrt(count))
   const bookmarks = []
   const notes = []
+  const images = []
   for (let i = 0; i < count; i += 1) {
     const x = (i % columns) * 520
     const y = Math.floor(i / columns) * 330
@@ -42,6 +44,16 @@ function seed(count) {
         color: ["yellow", "blue", "pink", "green"][i % 4],
         font: "sans",
         fontSize: "m",
+      })
+    } else if (args.items === "videos") {
+      images.push({
+        ...base,
+        imageId: "",
+        mime: "video/x-link",
+        videoUrl: `${url}/bench-${i}.mp4`,
+        posterUrl: `${url}/bench.svg?i=${i % 40}`,
+        naturalWidth: 960,
+        naturalHeight: 504,
       })
     } else {
       bookmarks.push({
@@ -61,7 +73,7 @@ function seed(count) {
     folders: [{ id: FOLDER, name: "Bench", x: 100, y: 100, z: 1 }],
     bookmarks,
     notes,
-    images: [],
+    images,
   }
 }
 

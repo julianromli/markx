@@ -48,10 +48,18 @@ export type Note = {
   height?: number
 }
 
+/**
+ * An image, a GIF, or a video. Videos share this type and `MarkxState.images`
+ * so that sync, undo, sharing, and deletes treat all media the same way. Keep
+ * the fields flat: merges compare them one by one, by value.
+ */
 export type BoardImage = {
   id: string
   folderId: string | null
-  /** Asset id of the untouched original. Used by view, copy, and download. */
+  /**
+   * Asset id of the untouched original. Used by view, copy, and download.
+   * Empty for a video that plays from `videoUrl`.
+   */
   imageId: string
   /**
    * Asset id of the compressed preview the board renders. Absent when the
@@ -59,6 +67,17 @@ export type BoardImage = {
    * original is rendered then.
    */
   thumbId?: string
+  /**
+   * Asset id of a short, silent, compressed video of an uploaded video or GIF.
+   * The board plays it on hover. Absent until the browser has made it.
+   */
+  clipId?: string
+  /** Where a linked video plays from: YouTube, Vimeo, a file URL, and so on. */
+  videoUrl?: string
+  /** Still image of a linked video. */
+  posterUrl?: string
+  title?: string
+  /** `video/*` for uploaded videos, {@link LINKED_VIDEO_MIME} for links. */
   mime: string
   naturalWidth: number
   naturalHeight: number

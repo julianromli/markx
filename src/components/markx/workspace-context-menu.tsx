@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/context-menu"
 import type { BoardItemModel } from "@/lib/markx/geometry"
 import type { BoardImage } from "@/lib/markx/types"
+import { isVideo } from "@/lib/markx/video"
 
 type WorkspaceContextMenuProps = {
   mode: "home" | "folder"
@@ -71,6 +72,7 @@ export function WorkspaceContextMenu({
   onSetNoteColor,
 }: WorkspaceContextMenuProps) {
   const ids = [...selectedIds]
+  const video = selectedImage !== null && isVideo(selectedImage)
   return (
     <ContextMenuContent>
       {/* Right-click carries an explicit location, so these place at the cursor
@@ -118,18 +120,22 @@ export function WorkspaceContextMenu({
         }}
       >
         <ArrowSquareOutIcon weight="regular" />
-        {selectedImage ? "View image" : "Open"}
+        {selectedImage ? (video ? "Play video" : "View image") : "Open"}
       </ContextMenuItem>
       {selectedImage ? (
         <>
-          <ContextMenuItem onClick={() => onCopyImage(selectedImage)}>
-            <CopySimpleIcon weight="regular" />
-            Copy image
-          </ContextMenuItem>
-          <ContextMenuItem onClick={() => onDownloadImage(selectedImage)}>
-            <DownloadSimpleIcon weight="regular" />
-            Download image
-          </ContextMenuItem>
+          {video ? null : (
+            <ContextMenuItem onClick={() => onCopyImage(selectedImage)}>
+              <CopySimpleIcon weight="regular" />
+              Copy image
+            </ContextMenuItem>
+          )}
+          {selectedImage.videoUrl ? null : (
+            <ContextMenuItem onClick={() => onDownloadImage(selectedImage)}>
+              <DownloadSimpleIcon weight="regular" />
+              Download {video ? "video" : "image"}
+            </ContextMenuItem>
+          )}
         </>
       ) : null}
       <ContextMenuItem

@@ -23,9 +23,21 @@ vi.mock("./board-store.server", () => ({
 
 const uploadImageAssetForUser = vi.fn(async () => ({ ok: true }))
 vi.mock("@/lib/server/assets.server", () => ({
-  fetchImageAssetForUser: vi.fn(),
+  fetchImageAssetForUser: async () => new Response(null, { status: 404 }),
+  findAssetForUser: async (_user: string, id: string) =>
+    id === "original"
+      ? { objectKey: "users/u1/images/original", mime: "video/quicktime" }
+      : undefined,
   uploadImageAssetForUser: (...args: unknown[]) =>
     uploadImageAssetForUser(...(args as [])),
+}))
+
+vi.mock("@/lib/server/media.server", () => ({
+  createMediaPath: async (
+    asset: { objectKey: string },
+    ttl: number,
+    name: string
+  ) => `/media/${asset.objectKey.split("/").at(-1)}-${ttl}-${name}`,
 }))
 
 const PNG =
@@ -102,6 +114,7 @@ describe("markx MCP server", () => {
       "get_folder_sharing",
       "get_image",
       "get_item",
+      "get_video",
       "list_folders",
       "list_items",
       "list_shared_boards",
@@ -322,6 +335,80 @@ describe("markx MCP server", () => {
       linked = null
       const dead = await call("get_image", { link, id: "image" })
       expect(text(dead)).toContain("turned off")
+    })
+  })
+
+  describe("get_video", () => {
+    const video = {
+      id: "v1",
+      folderId: null,
+      imageId: "original",
+      thumbId: "still",
+      mime: "video/quicktime",
+      naturalWidth: 1920,
+      naturalHeight: 1080,
+      x: 0,
+      y: 0,
+      z: 1,
+    }
+    const call = async (itemId: string) =>
+      (await connect(false)).callTool({
+        name: "get_video",
+        arguments: { id: itemId },
+      })
+
+    it("gives a temporary link to the original file", async () => {
+      state = { ...state, images: [video] }
+      expect(JSON.parse(text(await call("v1")))).toMatchObject({
+        kind: "video",
+        natural_width: 1920,
+        file_name: "markx-v1.mov",
+        download_url: "https://markx.app/media/original-3600-markx-v1.mov",
+      })
+    })
+
+    it("gives the address of a linked video", async () => {
+      const videoUrl = "https://vimeo.com/76979871"
+      state = {
+        ...state,
+        images: [{ ...video, imageId: "", thumbId: undefined, videoUrl }],
+      }
+      const details = JSON.parse(text(await call("v1")))
+      expect(details).toMatchObject({ source_url: videoUrl, provider: "vimeo" })
+      expect(details).not.toHaveProperty("download_url")
+    })
+
+    it("refuses a still image and a file that is not uploaded yet", async () => {
+      state = {
+        ...state,
+        images: [
+          { ...video, id: "png", mime: "image/png" },
+          { ...video, id: "late", imageId: "missing" },
+        ],
+      }
+      expect((await call("png")).isError).toBe(true)
+      expect(text(await call("late"))).toMatch(/still be uploading/)
+    })
+
+    it("lists videos apart from images", async () => {
+      state = {
+        ...state,
+        images: [video, { ...video, id: "png", mime: "image/png" }],
+      }
+      const client = await connect(false)
+      for (const [kind, itemId] of [
+        ["video", "v1"],
+        ["image", "png"],
+      ]) {
+        const page = await client.callTool({
+          name: "list_items",
+          arguments: { kind },
+        })
+        expect(JSON.parse(text(page))).toMatchObject({
+          total: 1,
+          items: [{ id: itemId, kind }],
+        })
+      }
     })
   })
 

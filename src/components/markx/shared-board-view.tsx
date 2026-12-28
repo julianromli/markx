@@ -5,6 +5,7 @@ import { Board } from "@/components/markx/board"
 import type { BoardApi } from "@/components/markx/board"
 import { AuthDialog } from "@/components/markx/auth-dialog"
 import { ImageViewer } from "@/components/markx/image-viewer-loader"
+import { VideoViewer } from "@/components/markx/video-viewer-loader"
 import { ImageSourceContext } from "@/components/markx/image-source-context"
 import { ShareCta } from "@/components/markx/share-cta"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
@@ -14,6 +15,7 @@ import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
 import { imageAssetIds } from "@/lib/markx/board-items"
 import type { ImageSource } from "@/lib/markx/images"
+import { isVideo } from "@/lib/markx/video"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { nextZ } from "@/lib/markx/state"
 import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
@@ -194,6 +196,9 @@ function SharedBoard({
   )
 
   const [viewedImageId, setViewedImageId] = useState<string | null>(null)
+  const viewed = state.images.find((i) => i.id === viewedImageId) ?? null
+  const [videoViewerUsed, setVideoViewerUsed] = useState(false)
+  if (viewed && isVideo(viewed) && !videoViewerUsed) setVideoViewerUsed(true)
   const handleOpenItem = useCallback(
     (id: string) => {
       const item = items.find((i) => i.id === id)
@@ -357,7 +362,12 @@ function SharedBoard({
         readOnly={!editable}
       />
       <ImageViewer
-        image={state.images.find((i) => i.id === viewedImageId) ?? null}
+        image={viewed && !isVideo(viewed) ? viewed : null}
+        onClose={() => setViewedImageId(null)}
+      />
+      <VideoViewer
+        video={viewed && isVideo(viewed) ? viewed : null}
+        everOpened={videoViewerUsed}
         onClose={() => setViewedImageId(null)}
       />
     </div>

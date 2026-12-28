@@ -7,7 +7,7 @@ the project, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 `https://mcp.markx.app` is a remote [MCP](https://modelcontextprotocol.io)
 server (Streamable HTTP, stateless) that lets AI apps manage a signed-in user's workspace:
-folders, bookmarks, notes, images, layout, search, sharing, and shared boards.
+folders, bookmarks, notes, images, videos, layout, search, sharing, and shared boards.
 Users add the URL to their app and sign in with their markx
 account; `/connect` has per-app setup steps and lists connected apps with a
 Disconnect button.
@@ -73,6 +73,35 @@ save or on reopening the board. There is no polling.
 
 Edits are also kept in IndexedDB, per user, until the server confirms them. If
 the tab closes before that, the next visit to the board merges and sends them.
+
+## Videos
+
+A video is an item in `images` whose `mime` starts with `video/`, so sync, undo,
+sharing, and deletes need nothing extra. Its fields stay flat because merges
+compare them one by one.
+
+| | On the board | In the viewer |
+| --- | --- | --- |
+| Uploaded video, GIF | `thumbId` (still), `clipId` (on hover) | `imageId`, the original |
+| Link (`videoUrl`) | `posterUrl` or `thumbId`, then the service's player | the service's player |
+
+- **The clip** is at most 960 px, 30 fps, 60 seconds, and silent. `clip.worker.ts`
+  makes it in the browser with [Mediabunny](https://mediabunny.dev) after the
+  card appears. Where the browser cannot encode video, the board plays the
+  original instead.
+- **At rest, a card is one `<img>`.** Hovering it (or selecting it, on touch)
+  loads Video.js and mounts a player. `board-playback.ts` keeps three players
+  alive, one on touch, and remembers where the others stopped. Measure changes
+  with `node scripts/bench/canvas.mjs --items videos`.
+- **Uploads over 20 MB** go to `PUT /api/video/:id`, which streams the body to
+  R2. Cloudflare allows 100 MB per request, so videos stop at 95 MB.
+- **Playing and downloading** use `/media/<token>`, which supports byte ranges.
+  The token is the encrypted storage key and expiry, so a player's many
+  requests never reach Postgres. The key is made on first use and kept in
+  `OAUTH_KV` as `markx:media-link-key`; deleting it ends every open link. Share
+  links redirect here for videos, so one can play for up to an hour after its
+  link is turned off.
+- **MCP** offers `get_video`, with a download link that works for an hour.
 
 ## Keeping the database asleep
 

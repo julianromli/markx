@@ -10,6 +10,7 @@ import { cacheImageUrl } from "./image-urls"
 import { saveImageBlobs } from "./storage"
 import type { SyncEngine } from "./sync"
 import type { BoardImage, MarkxState } from "./types"
+import { isVideo } from "./video"
 
 export type { InitialSyncStatus }
 
@@ -121,7 +122,8 @@ export function useMarkxActions(): MarkxActions {
 }
 
 type ImageIngestInput = Omit<BoardImage, "id" | "imageId" | "thumbId" | "z"> & {
-  original: Blob
+  /** Null for a linked video: only its still is stored. */
+  original: Blob | null
   preview: Blob | null
 }
 
@@ -132,10 +134,20 @@ export function useMarkxImageIngest(): (
   return useMemo(
     () => async (input: ImageIngestInput) => {
       const { original, preview, ...meta } = input
-      const imageId = nanoid()
+      const imageId = original ? nanoid() : ""
       const thumbId = preview ? nanoid() : undefined
       const assets = [
-        { imageId, blob: original, mime: meta.mime, deferred: preview != null },
+        ...(original
+          ? [
+              {
+                imageId,
+                blob: original,
+                mime: meta.mime,
+                // A video is large, so saving the board never waits for one.
+                deferred: preview != null || isVideo(meta),
+              },
+            ]
+          : []),
         ...(thumbId && preview
           ? [{ imageId: thumbId, blob: preview, mime: preview.type }]
           : []),
@@ -148,7 +160,8 @@ export function useMarkxImageIngest(): (
         )
       }
       // The card renders from memory instead of reading the blob back.
-      cacheImageUrl(thumbId ?? imageId, preview ?? original)
+      const shown = preview ?? original
+      if (shown) cacheImageUrl(thumbId ?? imageId, shown)
 
       return storeApi.actions.createImage({
         ...meta,

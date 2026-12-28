@@ -2,7 +2,7 @@ import type { SaveResult, WorkspaceSnapshot } from "@/lib/server/workspace"
 import { startActivePoll } from "@/lib/active-poll"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
-import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
+import { ASSET_RETENTION_MS, MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
 import {
   filterDeletedImageIdsForState,
   mergeWorkspaceStates,
@@ -180,6 +180,10 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
   },
   assets: {
     async upload({ imageId, mime, blob }) {
+      if (mime.startsWith("video/") && blob.size > MAX_IMAGE_BYTES) {
+        const { uploadLargeVideo } = await import("@/lib/markx/video-upload")
+        return uploadLargeVideo({ imageId, mime, blob })
+      }
       const { uploadImageAsset } = await import("@/lib/server/assets")
       // Multipart carries the raw bytes: no base64 inflation, no JSON parse.
       const data = new FormData()

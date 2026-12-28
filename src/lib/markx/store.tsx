@@ -80,6 +80,10 @@ function settleStaleEnrichStatus(state: MarkxState): MarkxState {
   }
 }
 
+export type MediaPatch = Partial<
+  Pick<BoardImage, "clipId" | "thumbId" | "posterUrl" | "title">
+>
+
 export type MarkxActions = {
   undo: () => void
   redo: () => void
@@ -104,6 +108,12 @@ export type MarkxActions = {
   ) => void
   deleteNotes: (ids: string[]) => Note[]
   createImage: (meta: Omit<BoardImage, "z">) => BoardImage
+  /**
+   * Fill in what is only known after the item was added: its clip, or a
+   * linked video's title and poster. Not an undo step; undo and redo keep it.
+   * Returns false when no such item exists any more.
+   */
+  completeMedia: (id: string, patch: MediaPatch) => boolean
   deleteImages: (ids: string[]) => BoardImage[]
   /**
    * Returns the optimistic bookmark synchronously so callers can select it right
@@ -141,6 +151,7 @@ export type MarkxActions = {
     bookmarks: number
     notes: number
     images: number
+    videos: number
   }
   /** Id of the latest undo step, for toast "Undo" buttons. */
   lastEntryId: () => number | null
@@ -500,16 +511,11 @@ export function createMarkxStore(
     },
 
     deleteItems(ids) {
-      let counts = { folders: 0, bookmarks: 0, notes: 0, images: 0 }
+      let counts = { folders: 0, bookmarks: 0, notes: 0, images: 0, videos: 0 }
       if (ids.length === 0) return counts
       const result = deleteBoardItems(state, ids)
       counts = result.counts
-      if (
-        counts.folders + counts.bookmarks + counts.notes + counts.images ===
-        0
-      ) {
-        return counts
-      }
+      if (Object.values(counts).every((count) => count === 0)) return counts
       for (const imageId of result.removedImageIds) {
         retireAsset(imageId)
       }
@@ -673,6 +679,30 @@ export function createMarkxStore(
         }
       })
       return created
+    },
+
+    completeMedia(id, fields) {
+      const complete = (from: MarkxState): MarkxState =>
+        from.images.some((item) => item.id === id)
+          ? {
+              ...from,
+              images: from.images.map((item) =>
+                item.id === id ? { ...item, ...fields } : item
+              ),
+            }
+          : from
+      const next = complete(state)
+      if (next === state) return false
+      const completeEntry = (entry: HistoryEntry): HistoryEntry => ({
+        ...entry,
+        snapshot: complete(entry.snapshot),
+      })
+      past = past.map(completeEntry)
+      future = future.map(completeEntry)
+      state = next
+      emit()
+      persist()
+      return true
     },
 
     deleteImages(ids) {

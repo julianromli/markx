@@ -149,6 +149,34 @@ describe("store persistence with a sync engine", () => {
     expect(lastDeleted()).toEqual(["original", "preview"])
   })
 
+  it("completes media without an undo step, and keeps it through undo", () => {
+    const { store } = makeStore()
+    store.actions.createImage({
+      id: "vid",
+      folderId: null,
+      imageId: "original",
+      mime: "video/mp4",
+      naturalWidth: 10,
+      naturalHeight: 10,
+      x: 0,
+      y: 0,
+    })
+    store.actions.updatePositions([{ id: "vid", x: 500, y: 0 }])
+    const step = store.actions.lastEntryId()
+
+    expect(store.actions.completeMedia("vid", { clipId: "clip" })).toBe(true)
+    expect(store.actions.lastEntryId()).toBe(step)
+
+    store.actions.undo()
+    expect(store.getState().images[0]).toMatchObject({ x: 0, clipId: "clip" })
+    store.actions.redo()
+    expect(store.getState().images[0]).toMatchObject({ x: 500, clipId: "clip" })
+
+    store.actions.deleteItems(["vid"])
+    expect(store.getState().images).toHaveLength(0)
+    expect(store.actions.completeMedia("vid", { title: "x" })).toBe(false)
+  })
+
   it("uploads an image again when undo comes after the cloud may have purged it", () => {
     vi.useFakeTimers()
     const { store } = makeStore()

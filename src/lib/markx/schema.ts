@@ -63,6 +63,12 @@ const boardImageSchema = z.object({
   folderId: z.string().nullable(),
   imageId: z.string(),
   thumbId: z.string().optional(),
+  clipId: z.string().optional(),
+  // It ends up in a player and in links, so nothing but http(s) gets in.
+  videoUrl: z.url({ protocol: /^https?$/ }).optional(),
+  // Mirrored previews are paths on our own origin.
+  posterUrl: z.string().optional(),
+  title: z.string().optional(),
   mime: z.string(),
   naturalWidth: z.number(),
   naturalHeight: z.number(),

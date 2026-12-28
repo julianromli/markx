@@ -382,7 +382,7 @@ async function findSharedBoardImage(
   imageId: string,
   access: (db: Database) => SQL | undefined
 ): Promise<{ objectKey: string; mime: string } | undefined> {
-  const boardHasImage = (key: "imageId" | "thumbId") =>
+  const boardHasImage = (key: "imageId" | "thumbId" | "clipId") =>
     sql`${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
       jsonb_build_object(
         'folderId', ${sharedBoards.folderId},
@@ -404,7 +404,14 @@ async function findSharedBoardImage(
         )
       )
       .where(
-        and(access(db), or(boardHasImage("imageId"), boardHasImage("thumbId")))
+        and(
+          access(db),
+          or(
+            boardHasImage("imageId"),
+            boardHasImage("thumbId"),
+            boardHasImage("clipId")
+          )
+        )
       )
       .limit(1)
   )
@@ -437,13 +444,13 @@ export async function fetchSharedBoardImageByToken(
   return streamPrivateAsset(await findSharedBoardImageByToken(token, imageId))
 }
 
-/** Serve an image of a shared board to its owner or an editor. */
-export async function fetchSharedBoardImageForUser(
+/** Image of a shared board, for its owner or an editor. */
+export function findSharedBoardImageForUser(
   callerUserId: string,
   boardId: string,
   imageId: string
-): Promise<Response> {
-  const image = await findSharedBoardImage(imageId, (db) =>
+) {
+  return findSharedBoardImage(imageId, (db) =>
     and(
       eq(sharedBoards.id, boardId),
       or(
@@ -458,7 +465,17 @@ export async function fetchSharedBoardImageForUser(
       )
     )
   )
-  return streamPrivateAsset(image)
+}
+
+/** Serve an image of a shared board to its owner or an editor. */
+export async function fetchSharedBoardImageForUser(
+  callerUserId: string,
+  boardId: string,
+  imageId: string
+): Promise<Response> {
+  return streamPrivateAsset(
+    await findSharedBoardImageForUser(callerUserId, boardId, imageId)
+  )
 }
 
 /**
@@ -705,6 +722,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       folderId: newFolderId,
       imageId: newAssetIds.get(i.imageId) ?? i.imageId,
       ...(i.thumbId ? { thumbId: newAssetIds.get(i.thumbId) } : {}),
+      ...(i.clipId ? { clipId: newAssetIds.get(i.clipId) } : {}),
     }))
 
     // Copy image blobs from the owner's R2 keys into the caller's namespace.

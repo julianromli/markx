@@ -86,7 +86,7 @@ export function useWorkspaceGlobalEvents(
       }
 
       const imageFiles = Array.from(event.clipboardData?.files ?? []).filter(
-        (file) => file.type.startsWith("image/")
+        (file) => /^(image|video)\//.test(file.type)
       )
       if (imageFiles.length > 0) {
         event.preventDefault()

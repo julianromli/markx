@@ -17,6 +17,7 @@ import type { ImageSource } from "@/lib/markx/images"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { nextZ } from "@/lib/markx/state"
 import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
+import { sharedBoardEditsStore } from "@/lib/markx/storage"
 import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { cn } from "@/lib/utils"
@@ -95,6 +96,10 @@ function SharedBoard({
           const { saveSharedBoard } = await import("@/lib/server/shared-board")
           return saveSharedBoard({ data: input })
         },
+        editsStore:
+          snapshot.callerUserId === undefined
+            ? undefined
+            : sharedBoardEditsStore(snapshot.callerUserId, snapshot.boardId),
       }
     )
   }, [editable])

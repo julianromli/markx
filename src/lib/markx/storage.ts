@@ -35,6 +35,8 @@ const userStateKey = (userId: string) => `user:${userId}:state`
  *   it was edited from. Absent means no pending write.
  * - `pendingSnapshot:{userId}` — the same from older app versions, without
  *   the cloud state. Read once, never written.
+ * - `sharedEdits:{userId}:{boardId}:{tabId}` — edits of a shared board the
+ *   server has not confirmed yet, one record per open view of the board.
  * - `pendingDeletedImageIds:{userId}` — accumulated image IDs removed since
  *   the last successful sync, so the server can soft-delete them.
  * - `assetQueue:{userId}:{imageId}` — one record per image waiting to be
@@ -51,6 +53,8 @@ const guestImportedKey = (userId: string) => `guestImported:${userId}`
 const pendingSnapshotKey = (userId: string) => `pendingSnapshot:${userId}`
 const unsentEditsKey = (userId: string) => `unsentEdits:${userId}`
 const pendingDeletedKey = (userId: string) => `pendingDeletedImageIds:${userId}`
+const sharedEditsKey = (userId: string, boardId = "", tabId = "") =>
+  ["sharedEdits", userId, boardId, tabId].filter(Boolean).join(":")
 const ASSET_QUEUE_PREFIX = "assetQueue:"
 const legacyAssetQueueKey = (userId: string) => `${ASSET_QUEUE_PREFIX}${userId}`
 const assetQueueKey = (userId: string, imageId: string) =>
@@ -283,6 +287,7 @@ export async function clearUserCache(userId: string): Promise<void> {
   await db.delete("sync", pendingDeletedKey(userId))
   await db.delete("sync", legacyAssetQueueKey(userId))
   await db.delete("sync", assetQueueRange(userId))
+  await db.delete("sync", keysWithPrefix(`${sharedEditsKey(userId)}:`))
 }
 
 /* ------------------------------------------------------------------ */
@@ -428,6 +433,62 @@ export async function setPendingSnapshot(
     tx.store.delete(pendingSnapshotKey(userId)),
     tx.done,
   ])
+}
+
+/** Unsent edits of a shared board, and the board they were made on. */
+export type SharedBoardEdits = {
+  state: MarkxState
+  baseState: MarkxState
+  deletedImageIds: string[]
+  /** When they were stored (ms). */
+  savedAt: number
+}
+
+export type SharedBoardEditsStore = {
+  /** Replace what this view of the board has stored. `null` clears it. */
+  set: (edits: SharedBoardEdits | null) => Promise<void>
+  /**
+   * Hand over all stored edits of this board, oldest first, and store what
+   * `merge` returns in their place. One transaction, so closing the tab
+   * halfway cannot lose them. `merge` is only called when there are any, and
+   * leaves them in place by returning `null`.
+   */
+  takeOver: (
+    merge: (found: SharedBoardEdits[]) => SharedBoardEdits | null
+  ) => Promise<void>
+}
+
+/** Device storage for one open view of a shared board. */
+export function sharedBoardEditsStore(
+  userId: string,
+  boardId: string
+): SharedBoardEditsStore {
+  const ownKey = sharedEditsKey(userId, boardId, crypto.randomUUID())
+  const boardRange = keysWithPrefix(`${sharedEditsKey(userId, boardId)}:`)
+  return {
+    async set(edits) {
+      if (typeof indexedDB === "undefined") return
+      const db = await openMarkxDatabase()
+      if (edits) await db.put(SYNC_STORE, edits, ownKey)
+      else await db.delete(SYNC_STORE, ownKey)
+    },
+    async takeOver(merge) {
+      if (typeof indexedDB === "undefined") return
+      const db = await openMarkxDatabase()
+      const tx = db.transaction(SYNC_STORE, "readwrite")
+      const found = (await tx.store.getAll(boardRange)) as SharedBoardEdits[]
+      const merged =
+        found.length > 0
+          ? merge(found.sort((a, b) => a.savedAt - b.savedAt))
+          : null
+      await Promise.all([
+        ...(merged
+          ? [tx.store.delete(boardRange), tx.store.put(merged, ownKey)]
+          : []),
+        tx.done,
+      ])
+    },
+  }
 }
 
 /**

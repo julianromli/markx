@@ -4,6 +4,10 @@ import {
 } from "@/lib/markx/sync-timings"
 import { threeWayMergeWorkspaceStates } from "@/lib/markx/merge-workspace"
 import type { SharedBoardSaveResult } from "@/lib/markx/shared-board"
+import type {
+  SharedBoardEdits,
+  SharedBoardEditsStore,
+} from "@/lib/markx/storage"
 import type { MarkxState } from "@/lib/markx/types"
 
 export type SharedBoardSyncStatus = "saved" | "saving" | "offline" | "error"
@@ -23,12 +27,17 @@ export type SharedBoardSyncDependency = {
     baseVersion: number
     deletedImageIds: string[]
   }) => Promise<SharedBoardSaveResult>
+  /** Keeps unsent edits on this device. Absent when the user is unknown. */
+  editsStore?: SharedBoardEditsStore
 }
 
 /**
  * SharedBoardSyncEngine orchestrates local ↔ cloud sync for a single shared
  * board (owner or editor). The server merges each save with what others
  * changed; this client adopts the result and keeps edits made meanwhile.
+ *
+ * Edits stay on this device until the server has them, so closing the tab
+ * does not lose them. The next visit sends them (see {@link restoreEdits}).
  */
 export class SharedBoardSyncEngine {
   private boardId: string
@@ -65,6 +74,50 @@ export class SharedBoardSyncEngine {
     this.online = typeof navigator !== "undefined" ? navigator.onLine : true
     this.setStatus("saved")
     this.attachOnlineListeners()
+    void this.restoreEdits()
+  }
+
+  /** Continue with edits that an earlier visit could not send. */
+  private async restoreEdits(): Promise<void> {
+    try {
+      await this.deps.editsStore?.takeOver((found) => {
+        // Opened and closed again right away: leave them for the next visit.
+        if (this.destroyed) return null
+        // Only what was edited is applied, on top of the current board.
+        this.currentState = found.reduce(
+          (board, edits) =>
+            threeWayMergeWorkspaceStates(edits.baseState, edits.state, board),
+          this.currentState
+        )
+        this.deletedImageIds = [
+          ...found.flatMap((edits) => edits.deletedImageIds),
+          ...this.deletedImageIds,
+        ]
+        this.editGeneration += 1
+        this.setStatus(this.online ? this.status : "offline", this.currentState)
+        return this.unsentEdits()
+      })
+    } catch (err) {
+      console.error("[markx sync] could not restore unsent edits", err)
+    }
+    await this.sync()
+  }
+
+  private unsentEdits(): SharedBoardEdits {
+    return {
+      state: this.currentState,
+      baseState: this.serverState,
+      deletedImageIds: this.deletedImageIds,
+      savedAt: Date.now(),
+    }
+  }
+
+  private storeEdits(): void {
+    this.deps.editsStore
+      ?.set(this.hasUnsavedEdits() ? this.unsentEdits() : null)
+      .catch((err: unknown) => {
+        console.error("[markx sync] could not store unsent edits", err)
+      })
   }
 
   getBoardId(): string {
@@ -90,6 +143,7 @@ export class SharedBoardSyncEngine {
     if (deletedImageIds.length > 0) {
       this.deletedImageIds = [...this.deletedImageIds, ...deletedImageIds]
     }
+    this.storeEdits()
 
     if (!this.online) {
       this.setStatus("offline")
@@ -158,6 +212,7 @@ export class SharedBoardSyncEngine {
       this.currentState,
       result.state
     )
+    this.storeEdits()
     this.setStatus("saved", this.currentState)
     if (this.hasUnsavedEdits()) this.scheduleFlush()
   }
@@ -182,6 +237,7 @@ export class SharedBoardSyncEngine {
     if (typeof window === "undefined") return
     window.addEventListener("online", this.handleOnline)
     window.addEventListener("offline", this.handleOffline)
+    window.addEventListener("pagehide", this.handlePageHide)
   }
 
   private handleOnline = () => {
@@ -190,6 +246,9 @@ export class SharedBoardSyncEngine {
     else if (this.hasUnsavedEdits()) void this.sync()
     else this.setStatus("saved")
   }
+
+  /** Often gets through in time. If not, the next visit sends it. */
+  private handlePageHide = () => void this.sync()
 
   private handleOffline = () => {
     this.online = false
@@ -246,6 +305,7 @@ export class SharedBoardSyncEngine {
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline)
       window.removeEventListener("offline", this.handleOffline)
+      window.removeEventListener("pagehide", this.handlePageHide)
     }
     this.listeners.clear()
   }

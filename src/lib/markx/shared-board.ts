@@ -25,6 +25,8 @@ export type SharedBoardSnapshot = {
   requiresLogin?: boolean
   /** Resolved role for a logged-in caller; null for an anonymous view. */
   role: SharedBoardRole | null
+  /** The logged-in caller. Unsent edits are stored on the device per user. */
+  callerUserId?: string
 }
 
 /**

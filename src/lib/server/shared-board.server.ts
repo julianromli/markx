@@ -326,6 +326,7 @@ export async function loadSharedBoardSnapshotForCaller(
     access,
     requiresLogin: access === "edit" && role === null,
     role,
+    callerUserId: callerUserId ?? undefined,
   }
 }
 
@@ -366,6 +367,7 @@ export async function loadSharedBoardByIdForCaller(
     access: "edit",
     requiresLogin: false,
     role,
+    callerUserId,
   }
 }
 

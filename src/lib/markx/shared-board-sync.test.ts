@@ -5,6 +5,10 @@ import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
 import type { SharedBoardSaveResult } from "@/lib/markx/shared-board"
 import { SYNC_STATE_DEBOUNCE_MS } from "@/lib/markx/sync-timings"
 import { createEmptyState } from "@/lib/markx/seed"
+import type {
+  SharedBoardEdits,
+  SharedBoardEditsStore,
+} from "@/lib/markx/storage"
 import type { MarkxState } from "@/lib/markx/types"
 
 const DEBOUNCE = SYNC_STATE_DEBOUNCE_MS
@@ -98,8 +102,30 @@ describe("SharedBoardSyncEngine", () => {
     ])
   })
 
+  let nextTab = 0
+  function fakeEditsStore(
+    device: Map<string, SharedBoardEdits>
+  ): SharedBoardEditsStore {
+    const own = `tab-${(nextTab += 1)}`
+    return {
+      set: async (edits) => {
+        if (edits) device.set(own, structuredClone(edits))
+        else device.delete(own)
+      },
+      takeOver: async (merge) => {
+        const merged = device.size > 0 ? merge([...device.values()]) : null
+        if (!merged) return
+        device.clear()
+        device.set(own, structuredClone(merged))
+      },
+    }
+  }
+
   /** A server that merges like the real one, with one save held open. */
-  function createServer(state: MarkxState) {
+  function createServer(
+    state: MarkxState,
+    device?: Map<string, SharedBoardEdits>
+  ) {
     const server = { state, version: 1, during: null as null | (() => void) }
     const save = makeSave(async (input) => {
       await Promise.resolve()
@@ -118,9 +144,17 @@ describe("SharedBoardSyncEngine", () => {
         state: structuredClone(server.state),
       }
     })
-    const engine = new SharedBoardSyncEngine("board-1", state, 1, { save })
+    /** Open the board, like another tab or a later visit. */
+    const open = () =>
+      new SharedBoardSyncEngine(
+        "board-1",
+        structuredClone(server.state),
+        server.version,
+        { save, editsStore: device && fakeEditsStore(device) }
+      )
+    const engine = open()
     const settle = () => vi.advanceTimersByTimeAsync(DEBOUNCE * 5)
-    return { server, save, engine, settle }
+    return { server, save, engine, settle, open }
   }
 
   const twoNotes = (): MarkxState => ({
@@ -230,6 +264,56 @@ describe("SharedBoardSyncEngine", () => {
     window.dispatchEvent(new Event("online"))
     await settle()
     expect(positions(server.state)).toEqual({ a: 500, b: 900 })
+  })
+
+  it("sends edits of a closed tab on the next visit, on the newer board", async () => {
+    const device = new Map<string, SharedBoardEdits>()
+    const { server, engine, settle, open } = createServer(twoNotes(), device)
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500), ["img"])
+    // The browser closes the tab: nothing else runs.
+    engine.destroy()
+    expect(device.size).toBe(1)
+    server.state = {
+      ...moved(server.state, "b", 70),
+      zCounter: server.state.zCounter,
+    }
+
+    const next = open()
+    let shown: MarkxState | undefined
+    next.subscribe((_status, state) => {
+      if (state) shown = state
+    })
+    await settle()
+    expect(positions(shown!)).toEqual({ a: 500, b: 70 })
+    expect(positions(server.state)).toEqual({ a: 500, b: 70 })
+    expect(device.size).toBe(0)
+  })
+
+  it("keeps the stored edits until the server has them", async () => {
+    const device = new Map<string, SharedBoardEdits>()
+    const { server, save, engine, settle, open } = createServer(
+      twoNotes(),
+      device
+    )
+    save.mockRejectedValue(new Error("network"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    await settle()
+    engine.destroy()
+    const second = open()
+    second.onStateChange(moved(second.getLoadedState(), "b", 900))
+    await settle()
+    second.destroy()
+    expect(device.size).toBe(1)
+    expect(positions(server.state)).toEqual({ a: 0, b: 0 })
+    expect(positions([...device.values()][0].state)).toEqual({ a: 500, b: 900 })
+  })
+
+  it("sends right away when the page is hidden", async () => {
+    const { save, engine } = createServer(twoNotes())
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    window.dispatchEvent(new Event("pagehide"))
+    expect(save).toHaveBeenCalledTimes(1)
+    engine.destroy()
   })
 
   it("sends the edit again after a failed save", async () => {

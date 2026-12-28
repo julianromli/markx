@@ -165,3 +165,36 @@ test("a tap plays the video, a double tap opens it @phone", async ({
   await viewer.locator("video").waitFor()
   await expect.poll(async () => (await video(viewer)).width).toBe(1280)
 })
+
+test("right-click adds an image or a video where it was clicked @desktop", async ({
+  page,
+}) => {
+  await openBoard(page)
+  const board = (await page.getByLabel("Board", { exact: true }).boundingBox())!
+  const at = { x: board.x + 60, y: board.y + 60 }
+  const openMenu = () => page.mouse.click(at.x, at.y, { button: "right" })
+  const expectAtClick = async (card: Locator) => {
+    const box = (await card.boundingBox())!
+    expect(Math.abs(box.x - at.x)).toBeLessThan(6)
+    expect(Math.abs(box.y - at.y)).toBeLessThan(6)
+  }
+
+  await openMenu()
+  const picker = page.waitForEvent("filechooser")
+  await page.getByRole("menuitem", { name: "Add image" }).click()
+  await (await picker).setFiles(GIF)
+  const gif = page.locator("[data-video-card]")
+  await gif.waitFor()
+  await expectAtClick(gif)
+  // Shortcuts are off while the menu is still closing.
+  await expect(page.getByRole("menu")).toHaveCount(0)
+  await page.keyboard.press("ControlOrMeta+z")
+  await expect(gif).toHaveCount(0)
+
+  await openMenu()
+  await page.getByRole("menuitem", { name: "Add video" }).click()
+  await page.getByLabel("Or paste a video URL").fill("youtu.be/aqz-KE-bpKQ")
+  await page.getByRole("button", { name: "Add video" }).click()
+  await gif.waitFor()
+  await expectAtClick(gif)
+})

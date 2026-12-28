@@ -6,11 +6,13 @@ import { CopySimpleIcon } from "@phosphor-icons/react/dist/csr/CopySimple"
 import { CornersInIcon } from "@phosphor-icons/react/dist/csr/CornersIn"
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple"
 import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple"
+import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image"
 import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { NoteBlankIcon } from "@phosphor-icons/react/dist/csr/NoteBlank"
 import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple"
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
+import { VideoCameraIcon } from "@phosphor-icons/react/dist/csr/VideoCamera"
 
 import {
   ContextMenuContent,
@@ -35,6 +37,8 @@ type WorkspaceContextMenuProps = {
   onCreateFolder: (point: { x: number; y: number }) => void
   onCreateBookmark: (point: { x: number; y: number }) => void
   onCreateNote: (point: { x: number; y: number }) => void
+  onAddImage: (point: { x: number; y: number }) => void
+  onAddVideo: (point: { x: number; y: number }) => void
   onDelete: (ids: string[]) => void
   onMove: () => void
   onOpen: (id: string) => void
@@ -61,6 +65,8 @@ export function WorkspaceContextMenu({
   onCreateFolder,
   onCreateBookmark,
   onCreateNote,
+  onAddImage,
+  onAddVideo,
   onDelete,
   onMove,
   onOpen,
@@ -91,6 +97,14 @@ export function WorkspaceContextMenu({
       <ContextMenuItem onClick={() => onCreateNote(contextPoint)}>
         <NoteBlankIcon weight="regular" />
         New note
+      </ContextMenuItem>
+      <ContextMenuItem onClick={() => onAddImage(contextPoint)}>
+        <ImageIcon weight="regular" />
+        Add image
+      </ContextMenuItem>
+      <ContextMenuItem onClick={() => onAddVideo(contextPoint)}>
+        <VideoCameraIcon weight="regular" />
+        Add video
       </ContextMenuItem>
       <ContextMenuSeparator />
       {selectedNotes.length > 0 ? (

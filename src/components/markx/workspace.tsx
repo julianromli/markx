@@ -101,6 +101,8 @@ export function Workspace(props: WorkspaceProps) {
   const boardApiRef = useRef<BoardApi | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
+  /** Where the file picker or video dialog puts its items; null picks a spot. */
+  const mediaPointRef = useRef<{ x: number; y: number } | null>(null)
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const selectedIdsRef = useRef(selectedIds)
@@ -533,6 +535,20 @@ export function Workspace(props: WorkspaceProps) {
     [rememberFocus]
   )
 
+  const openImagePicker = useCallback((point?: { x: number; y: number }) => {
+    mediaPointRef.current = point ?? null
+    fileInputRef.current?.click()
+  }, [])
+
+  const openVideoDialog = useCallback(
+    (point?: { x: number; y: number }) => {
+      mediaPointRef.current = point ?? null
+      rememberFocus()
+      setVideoOpen(true)
+    },
+    [rememberFocus]
+  )
+
   /**
    * Sidebar buttons create in one click: no armed tool, no follow-up canvas
    * click. `link` and `board` still need their dialog for the URL or name, but
@@ -556,11 +572,10 @@ export function Workspace(props: WorkspaceProps) {
           openNewFolderDialog()
           return
         case "image":
-          fileInputRef.current?.click()
+          openImagePicker()
           return
         case "video":
-          rememberFocus()
-          setVideoOpen(true)
+          openVideoDialog()
           return
       }
     },
@@ -570,9 +585,10 @@ export function Workspace(props: WorkspaceProps) {
       linkOpen,
       newFolderOpen,
       openAddLinkDialog,
+      openImagePicker,
       openNewFolderDialog,
+      openVideoDialog,
       props.mode,
-      rememberFocus,
       resolveSlot,
       videoOpen,
     ]
@@ -592,7 +608,10 @@ export function Workspace(props: WorkspaceProps) {
   }
 
   const addMediaFiles = useCallback(
-    async (files: FileList | File[]) => {
+    async (
+      files: FileList | File[],
+      point: { x: number; y: number } | null = null
+    ) => {
       const center = boardApiRef.current?.getViewCenter() ?? { x: 200, y: 200 }
       const fileArray = Array.from(files).filter(
         (f) => f.type.startsWith("image/") || isVideoFile(f)
@@ -618,11 +637,17 @@ export function Workspace(props: WorkspaceProps) {
               prepared.naturalWidth,
               prepared.naturalHeight
             )
+            const spot = point
+              ? pointInView(point, size)
+              : {
+                  x: center.x - size.width / 2,
+                  y: center.y - size.height / 2,
+                }
             const created = await ingestImage({
               ...prepared,
               folderId: activeFolderId,
-              x: center.x - size.width / 2 + index * 24,
-              y: center.y - size.height / 2 + index * 24,
+              x: spot.x + index * 24,
+              y: spot.y + index * 24,
             })
             actions.raiseZ([created.id])
             void ensureClip(created, prepared.original)
@@ -633,20 +658,22 @@ export function Workspace(props: WorkspaceProps) {
         }
       )
     },
-    [actions, activeFolderId, ingestImage]
+    [actions, activeFolderId, ingestImage, pointInView]
   )
 
   const addVideoUrl = useCallback(
-    async (url: string) => {
+    async (url: string, point: { x: number; y: number } | null) => {
       const prepared = await prepareLinkedVideo(url)
-      const point = resolveSlot(
-        fitImageToWidth(prepared.naturalWidth, prepared.naturalHeight)
+      const size = fitImageToWidth(
+        prepared.naturalWidth,
+        prepared.naturalHeight
       )
+      const spot = point ? pointInView(point, size) : resolveSlot(size)
       try {
         const created = await ingestImage({
           ...prepared,
           folderId: activeFolderId,
-          ...point,
+          ...spot,
         })
         actions.raiseZ([created.id])
         setSelectedIds(new Set([created.id]))
@@ -661,7 +688,7 @@ export function Workspace(props: WorkspaceProps) {
         // The card already plays; only the extras are missing.
       }
     },
-    [actions, activeFolderId, ingestImage, resolveSlot]
+    [actions, activeFolderId, ingestImage, pointInView, resolveSlot]
   )
 
   // Shortcut hints only where a keyboard is likely, with the OS modifier.
@@ -786,7 +813,7 @@ export function Workspace(props: WorkspaceProps) {
     mode: props.mode,
     selectedIds,
     selectedRenamable,
-    onAddImages: addMediaFiles,
+    onAddImages: (files) => addMediaFiles(files),
     onCreateBookmark: (url) => {
       if (props.mode !== "folder") return
       const point = resolveSlot(BOOKMARK_SIZE)
@@ -901,6 +928,8 @@ export function Workspace(props: WorkspaceProps) {
             openAddLinkDialog(pointInView(point, BOOKMARK_SIZE))
           }
           onCreateNote={(point) => createNoteAt(pointInView(point, NOTE_SIZE))}
+          onAddImage={openImagePicker}
+          onAddVideo={openVideoDialog}
           onDelete={deleteSelection}
           onMove={() => {
             rememberFocus()
@@ -1043,7 +1072,7 @@ export function Workspace(props: WorkspaceProps) {
         open={videoOpen}
         onOpenChange={setVideoOpen}
         onPickFile={() => videoInputRef.current?.click()}
-        onSubmitUrl={(url) => void addVideoUrl(url)}
+        onSubmitUrl={(url) => void addVideoUrl(url, mediaPointRef.current)}
       />
       <input
         ref={videoInputRef}
@@ -1054,7 +1083,7 @@ export function Workspace(props: WorkspaceProps) {
         data-testid="video-input"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            void addMediaFiles(e.target.files)
+            void addMediaFiles(e.target.files, mediaPointRef.current)
           }
           e.target.value = ""
         }}
@@ -1189,7 +1218,7 @@ export function Workspace(props: WorkspaceProps) {
         className="hidden"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            void addMediaFiles(e.target.files)
+            void addMediaFiles(e.target.files, mediaPointRef.current)
           }
           e.target.value = ""
         }}

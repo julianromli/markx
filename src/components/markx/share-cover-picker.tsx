@@ -100,16 +100,19 @@ export function ShareCoverPicker({
     })
   }
 
-  // The first request draws the image, which takes several seconds: longer than
-  // some sites wait. Two styles load below; draw an only style here.
-  const onlyStyle = cover.available.length === 1 ? cover.available[0] : null
-  useEffect(() => {
-    if (!onlyStyle) return
-    new Image().src = shareCoverPath(token, cover.version, onlyStyle)
-  }, [token, cover.version, onlyStyle])
-
-  // With one style or none there is nothing to pick.
-  if (cover.available.length < 2) return null
+  if (cover.available.length === 0) return null
+  if (cover.available.length === 1) {
+    // Nothing to pick, but load it anyway. The first request draws the image,
+    // which takes several seconds: longer than some sites wait.
+    return (
+      <div hidden>
+        <CoverImage
+          key={cover.version}
+          src={shareCoverPath(token, cover.version, cover.available[0])}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-1.5">

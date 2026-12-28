@@ -175,16 +175,7 @@ describe("ShareDialog link preview", () => {
     expect((await option("Board")).ariaChecked).toBe("true")
   })
 
-  it("draws an only style without showing a choice", async () => {
-    const requested: string[] = []
-    vi.stubGlobal(
-      "Image",
-      class {
-        set src(url: string) {
-          requested.push(url)
-        }
-      }
-    )
+  it("draws an only style, with a retry, without showing a choice", async () => {
     server.getSharedBoardAccess.mockResolvedValue({
       ...accessView("tok"),
       cover: { style: "folder", available: ["folder"], version: "v1" },
@@ -193,7 +184,20 @@ describe("ShareDialog link preview", () => {
     await screen.findByLabelText("Share link")
     expect(screen.queryByText("Link preview")).toBeNull()
     expect(screen.queryByRole("radio")).toBeNull()
-    expect(requested).toEqual(["/s/tok/og?v=v1&style=folder"])
-    vi.unstubAllGlobals()
+
+    const url = "/s/tok/og?v=v1&style=folder"
+    const image = () =>
+      [...document.images].find((img) => img.getAttribute("src") === url)
+    const first = image()
+    expect(first?.closest("[hidden]")).toBeTruthy()
+    vi.useFakeTimers()
+    try {
+      fireEvent.error(first!)
+      act(() => void vi.advanceTimersByTime(11_000))
+      expect(image()).toBeDefined()
+      expect(image()).not.toBe(first)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

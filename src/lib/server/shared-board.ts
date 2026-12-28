@@ -1,10 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
 import { z } from "zod"
 
 import { authMiddleware, requireUser } from "@/lib/auth/middleware"
 import { markxStateSchema } from "@/lib/markx/schema"
+import { SHARE_COVER_STYLES } from "@/lib/markx/share-cover"
 import type {
   SharedBoardAccessView,
+  SharedBoardMeta,
   SharedBoardSaveResult,
   SharedBoardSnapshot,
   SharedWithMeBoard,
@@ -25,9 +28,15 @@ import {
   regenerateLinkForUser,
   removeMemberForUser,
   saveSharedBoardForUser,
+  updateCoverStyleForUser,
   updateLinkSlugForUser,
   updateLinkTogglesForUser,
 } from "@/lib/server/shared-board.server"
+import {
+  deleteShareCovers,
+  getShareCoverInfo,
+  getShareMeta,
+} from "@/lib/server/share-cover.server"
 import type { CreateSharedBoardResult } from "@/lib/server/shared-board.server"
 import type { SaveResult } from "@/lib/server/workspace-helpers"
 
@@ -156,7 +165,29 @@ export const getSharedBoardAccess = createServerFn({ method: "GET" })
   .validator(boardIdSchema)
   .handler(async ({ data, context }): Promise<SharedBoardAccessView | null> => {
     const user = requireUser(context)
-    return getSharedBoardAccessForUser(user.id, data.boardId)
+    const view = await getSharedBoardAccessForUser(user.id, data.boardId)
+    return view && { ...view, cover: await getShareCoverInfo(data.boardId) }
+  })
+
+/** Title, description, and image a share link shows on other sites. Public. */
+export const getSharedBoardMeta = createServerFn({ method: "GET" })
+  .validator(tokenSchema)
+  .handler(async ({ data }): Promise<SharedBoardMeta | null> => {
+    return getShareMeta(data.token, new URL(getRequest().url).origin)
+  })
+
+const coverStyleSchema = z.object({
+  boardId: z.string(),
+  style: z.enum(SHARE_COVER_STYLES),
+})
+
+/** Pick the link preview's style (owner). */
+export const updateSharedBoardCoverStyle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(coverStyleSchema)
+  .handler(async ({ data, context }): Promise<boolean> => {
+    const user = requireUser(context)
+    return updateCoverStyleForUser(user.id, data.boardId, data.style)
   })
 
 /** Regenerate the single share link's token (owner). */
@@ -229,7 +260,9 @@ export const deleteSharedBoard = createServerFn({ method: "POST" })
   .validator(deleteSchema)
   .handler(async ({ data, context }) => {
     const user = requireUser(context)
-    return deleteSharedBoardForUser(user.id, data.boardId)
+    const result = await deleteSharedBoardForUser(user.id, data.boardId)
+    if (result.ok) await deleteShareCovers(data.boardId)
+    return result
   })
 
 /** Boards shared with the caller (for the "shared with me" list). */

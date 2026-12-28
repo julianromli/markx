@@ -1,3 +1,4 @@
+import type { ShareCoverStyle } from "./share-cover"
 import type { MarkxState } from "./types"
 
 /** Access granted by a share link. */
@@ -67,6 +68,25 @@ export type UpdateShareSlugResult =
   | { ok: true; token: string }
   | { ok: false; reason: "invalid" | "taken" | "not_found" }
 
+/** Link preview settings as seen by the owner. */
+export type SharedBoardCoverInfo = {
+  /** The style in use, which can differ from the pick on a small board. */
+  style: ShareCoverStyle
+  /** Styles this board has enough pictures for. Empty: the default preview. */
+  available: ShareCoverStyle[]
+  /** Changes when the previews do, so the browser loads them again. */
+  version: string
+}
+
+/** Page metadata of a share link. */
+export type SharedBoardMeta = {
+  title: string
+  description: string
+  url: string
+  /** Null when the board has no pictures to draw a preview from. */
+  imageUrl: string | null
+}
+
 /** Manage-access response for the owner. */
 export type SharedBoardAccessView = {
   boardId: string
@@ -75,6 +95,7 @@ export type SharedBoardAccessView = {
   members: SharedBoardMemberInfo[]
   viewCount: number
   recentViewerSeeds: string[]
+  cover: SharedBoardCoverInfo | null
 }
 
 /** A board shared with the caller (for the "shared with me" list). */

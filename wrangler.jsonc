@@ -47,6 +47,8 @@
       "id": "e350ce8b19b44756ad877e79b4c0675f"
     }
   ],
+  // Draws the link preview of shared boards (share-cover.server.ts).
+  "browser": { "binding": "BROWSER" },
   "triggers": {
     "crons": ["0 3 * * *"]
   },
@@ -73,7 +75,8 @@
       ],
       "hyperdrive": [
         { "binding": "HYPERDRIVE", "id": "4cd54e42a2b34ccc8de5269df683cba9" }
-      ]
+      ],
+      "browser": { "binding": "BROWSER" }
     }
   }
 }

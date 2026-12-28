@@ -90,7 +90,10 @@ function PrivacyPage() {
             <Term>Sharing.</Term> Anyone with a share link can see that board,
             and can edit it if you allow editing. Editors who join your board
             can see your email address, and you can see theirs. We count views
-            of public boards using a random identifier.
+            of public boards using a random identifier. Posting a share link
+            lets other sites fetch a preview with the board&rsquo;s title, item
+            counts, and some of its pictures. They may keep it after you stop
+            sharing.
           </li>
           <li>
             <Term>Past payments.</Term> markx is free and no longer takes

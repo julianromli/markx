@@ -121,6 +121,8 @@ export const sharedBoards = pgTable(
     /** The shared folder's id in the owner's workspace blob. */
     folderId: text("folder_id").notNull(),
     title: text("title").notNull(),
+    /** Link preview the owner picked; see `ShareCoverStyle`. */
+    coverStyle: text("cover_style").notNull().default("board"),
     /** Per-board optimistic version for editor saves. */
     version: integer("version").notNull().default(1),
     /** Total public views. Incremented once per browser session by the view API. */

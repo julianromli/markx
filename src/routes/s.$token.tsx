@@ -8,18 +8,57 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { WarningCircleIcon } from "@phosphor-icons/react/dist/csr/WarningCircle"
 import { useAuthSession } from "@/lib/markx/hooks"
-import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
+import { SHARE_COVER_HEIGHT, SHARE_COVER_WIDTH } from "@/lib/markx/share-cover"
+import type {
+  SharedBoardMeta,
+  SharedBoardSnapshot,
+} from "@/lib/markx/shared-board"
 import {
   acceptEditorLink,
+  getSharedBoardMeta,
   loadSharedBoardByToken,
   recordSharedBoardViewEvent,
 } from "@/lib/server/shared-board"
-import { privateHead } from "@/lib/site-meta"
+import { SITE_NAME, privateHead, titleMeta } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/s/$token")({
   component: SharedBoardRoute,
-  head: () => privateHead("Shared board · markx"),
+  // Only link previews need this; the board itself loads in the component.
+  // Without it (guest mode, database down) the page keeps the site's metadata.
+  loader: ({ params }) =>
+    getSharedBoardMeta({ data: { token: params.token } }).catch(() => null),
+  staleTime: Infinity,
+  head: ({ loaderData }) =>
+    loaderData ? shareHead(loaderData) : privateHead("Shared board · markx"),
 })
+
+/** Lets other sites preview the link, but keeps the board out of search. */
+function shareHead({ title, description, url, imageUrl }: SharedBoardMeta) {
+  const alt = `Pictures from the markx board ${title}`
+  return {
+    meta: [
+      ...titleMeta(title, description),
+      // The site's name goes in the tab, not in the preview's title.
+      { title: `${title} · ${SITE_NAME}` },
+      { name: "robots", content: "noindex" },
+      { property: "og:url", content: url },
+      ...(imageUrl
+        ? [
+            { property: "og:image", content: imageUrl },
+            { property: "og:image:type", content: "image/jpeg" },
+            { property: "og:image:width", content: String(SHARE_COVER_WIDTH) },
+            {
+              property: "og:image:height",
+              content: String(SHARE_COVER_HEIGHT),
+            },
+            { property: "og:image:alt", content: alt },
+            { name: "twitter:image", content: imageUrl },
+            { name: "twitter:image:alt", content: alt },
+          ]
+        : []),
+    ],
+  }
+}
 
 function SharedBoardRoute() {
   const { token } = Route.useParams()

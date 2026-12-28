@@ -21,7 +21,7 @@ it("links to the Chrome extension download in a new tab", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Account" }))
 
   const item = await screen.findByRole("menuitem", {
-    name: "Download Chrome extension",
+    name: "Download extension",
   })
   expect(item.getAttribute("href")).toBe(EXTENSION_DOWNLOAD_URL)
   expect(item.getAttribute("target")).toBe("_blank")

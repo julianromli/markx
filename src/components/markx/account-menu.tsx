@@ -92,7 +92,7 @@ export function AccountMenu() {
           }
         >
           <BrowserIcon weight="regular" />
-          Download Chrome extension
+          Download extension
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

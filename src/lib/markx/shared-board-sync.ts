@@ -44,6 +44,8 @@ export class SharedBoardSyncEngine {
   private online = true
   private listeners = new Set<SharedBoardSyncListener>()
   private destroyed = false
+  /** The board was closed while edits still wait for a connection. */
+  private closing = false
   private editGeneration = 0
   /** The last edit that reached the server. */
   private savedGeneration = 0
@@ -184,7 +186,8 @@ export class SharedBoardSyncEngine {
 
   private handleOnline = () => {
     this.online = true
-    if (this.hasUnsavedEdits()) void this.sync()
+    if (this.closing) void this.flushAndDestroy()
+    else if (this.hasUnsavedEdits()) void this.sync()
     else this.setStatus("saved")
   }
 
@@ -224,12 +227,17 @@ export class SharedBoardSyncEngine {
     return this.destroyed
   }
 
-  /** Flush pending changes, then tear down listeners. */
+  /**
+   * Send what is left, then tear down. Without a connection the engine stays
+   * around after the board is closed and does this on reconnect.
+   */
   async flushAndDestroy(): Promise<void> {
     // A save on its way does not include edits made after it started.
     await this.activeSync
     await this.sync()
-    this.destroy()
+    // A refused save would only be refused again.
+    this.closing = this.hasUnsavedEdits() && this.status !== "error"
+    if (!this.closing) this.destroy()
   }
 
   destroy(): void {

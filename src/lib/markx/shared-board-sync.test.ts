@@ -195,6 +195,43 @@ describe("SharedBoardSyncEngine", () => {
     expect(positions(server.state)).toEqual({ a: 500, b: 900 })
   })
 
+  it("sends edits after reconnecting when the board was closed offline", async () => {
+    const { server, save, engine, settle } = createServer(twoNotes())
+    window.dispatchEvent(new Event("offline"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    void engine.flushAndDestroy()
+    await settle()
+    expect(save).not.toHaveBeenCalled()
+
+    // The first try after reconnecting can still fail.
+    save.mockRejectedValueOnce(new Error("network"))
+    window.dispatchEvent(new Event("online"))
+    await settle()
+    window.dispatchEvent(new Event("online"))
+    await settle()
+    expect(positions(server.state)).toEqual({ a: 500, b: 0 })
+
+    // Now it is really gone.
+    window.dispatchEvent(new Event("online"))
+    await settle()
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  it("also waits when the connection drops while closing", async () => {
+    const { server, save, engine, settle } = createServer(twoNotes())
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    server.during = () => {
+      engine.onStateChange(moved(engine.getLoadedState(), "b", 900))
+      window.dispatchEvent(new Event("offline"))
+      void engine.flushAndDestroy()
+    }
+    await settle()
+    expect(save).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event("online"))
+    await settle()
+    expect(positions(server.state)).toEqual({ a: 500, b: 900 })
+  })
+
   it("sends the edit again after a failed save", async () => {
     const { server, save, engine, settle } = createServer(twoNotes())
     save.mockRejectedValueOnce(new Error("network"))

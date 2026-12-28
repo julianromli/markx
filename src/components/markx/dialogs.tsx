@@ -48,14 +48,18 @@ export function RenameDialog({
   onOpenChange: (open: boolean) => void
   onSubmit: (value: string, color?: FolderColor) => void
 }) {
-  const [value, setValue] = useState(initialValue)
-  const [color, setColor] = useState(initialColor)
+  // Null until edited: the item can change on another device while this is
+  // open, and then only the untouched fields should follow.
+  const [editedValue, setValue] = useState<string | null>(null)
+  const [editedColor, setColor] = useState<FolderColor | null>(null)
+  const value = editedValue ?? initialValue
+  const color = initialColor && (editedColor ?? initialColor)
 
   useEffect(() => {
     if (!open) return
-    setValue(initialValue)
-    setColor(initialColor)
-  }, [open, initialValue, initialColor])
+    setValue(null)
+    setColor(null)
+  }, [open])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

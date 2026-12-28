@@ -9,7 +9,7 @@ import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { PlugsConnectedIcon } from "@phosphor-icons/react/dist/csr/PlugsConnected"
 
 import pixelFolder from "@/assets/markx/pixel-folder.svg"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog"
 import { closeWelcome, shouldShowWelcome } from "@/lib/markx/welcome"
 import { REPO_URL, SITE_TAGLINE } from "@/lib/site-meta"
+import { cn } from "@/lib/utils"
 
 const linkClass =
   "rounded-sm font-medium text-ink underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
@@ -72,15 +73,7 @@ export function WelcomeDialog() {
             <DialogDescription className="text-pretty">
               markx keeps your links, notes, and images on an infinite canvas,
               so you can arrange them the way you think. It is free and open
-              source:{" "}
-              <a
-                href={REPO_URL}
-                target="_blank"
-                rel="noreferrer"
-                className={linkClass}
-              >
-                {REPO_URL.replace("https://", "")}
-              </a>
+              source, with no paid plan and no item limit.
             </DialogDescription>
 
             <ul className="space-y-4">
@@ -143,7 +136,7 @@ export function WelcomeDialog() {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t px-6 py-4">
+        <div className="flex shrink-0 flex-col gap-3 border-t px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
           <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-muted select-none pointer-coarse:min-h-11">
             <Checkbox
               className="border-ink/30 bg-background"
@@ -152,16 +145,39 @@ export function WelcomeDialog() {
             />
             Don&rsquo;t show again
           </label>
-          <Button
-            ref={startRef}
-            className="pointer-coarse:h-11 pointer-coarse:px-4"
-            onClick={close}
-          >
-            Start exploring
-          </Button>
+          <div className="flex gap-2 max-sm:*:flex-1">
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "pointer-coarse:h-11 pointer-coarse:px-4"
+              )}
+            >
+              <GitHubMark />
+              GitHub
+            </a>
+            <Button
+              ref={startRef}
+              className="pointer-coarse:h-11 pointer-coarse:px-4"
+              onClick={close}
+            >
+              Start exploring
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** GitHub's official mark, from Octicons (`mark-github-16`). */
+function GitHubMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+      <path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656" />
+    </svg>
   )
 }
 

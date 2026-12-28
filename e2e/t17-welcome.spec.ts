@@ -19,7 +19,7 @@ test("greets a first visit and fits the screen @desktop @phone @webkit", async (
   await expect(welcome(page)).toBeVisible()
   await expect(start(page)).toBeInViewport({ ratio: 1 })
   await expect(
-    welcome(page).getByRole("link", { name: /github\.com/ })
+    welcome(page).getByRole("link", { name: "GitHub" })
   ).toHaveAttribute("href", "https://github.com/julianromli/markx")
   await page.screenshot({ path: shotPath(`welcome-${info.project.name}`) })
 })

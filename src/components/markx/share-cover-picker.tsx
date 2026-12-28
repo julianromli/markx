@@ -100,8 +100,18 @@ export function ShareCoverPicker({
     })
   }
 
-  // With one style or none there is nothing to pick.
-  if (cover.available.length < 2) return null
+  // A new address is a new image, with its own retry.
+  const coverImage = (style: ShareCoverStyle) => {
+    const src = shareCoverPath(token, cover.version, style)
+    return <CoverImage key={src} src={src} />
+  }
+
+  if (cover.available.length === 0) return null
+  if (cover.available.length === 1) {
+    // Nothing to pick, but load it anyway. The first request draws the image,
+    // which takes several seconds: longer than some sites wait.
+    return <div hidden>{coverImage(cover.available[0])}</div>
+  }
 
   return (
     <div className="space-y-1.5">
@@ -120,10 +130,7 @@ export function ShareCoverPicker({
             className="group flex cursor-pointer flex-col gap-1.5 rounded-xl text-left outline-none"
           >
             <span className="relative flex aspect-[1200/630] w-full items-center justify-center overflow-hidden rounded-xl bg-muted ring-1 ring-black/10 transition-shadow group-focus-visible:ring-3 group-focus-visible:ring-ring/50 group-data-checked:ring-2 group-data-checked:ring-ink">
-              <CoverImage
-                key={cover.version}
-                src={shareCoverPath(token, cover.version, style)}
-              />
+              {coverImage(style)}
             </span>
             <span className="flex items-center gap-1 text-sm">
               {STYLE_LABEL[style]}

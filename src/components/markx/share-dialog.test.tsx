@@ -123,12 +123,33 @@ describe("ShareDialog link preview", () => {
 
   it("goes back to the old style when saving fails", async () => {
     server.getSharedBoardAccess.mockResolvedValue(accessView("tok"))
-    server.updateSharedBoardCoverStyle.mockRejectedValue(new Error("offline"))
+    const save = Promise.withResolvers<boolean>()
+    server.updateSharedBoardCoverStyle.mockReturnValue(save.promise)
     render(dialog(true))
     fireEvent.click(await option("Folder"))
+    expect((await option("Folder")).ariaChecked).toBe("true")
+    save.reject(new Error("offline"))
     await vi.waitFor(async () =>
       expect((await option("Board")).ariaChecked).toBe("true")
     )
+  })
+
+  it("saves quick picks in order", async () => {
+    const first = Promise.withResolvers<boolean>()
+    const save = server.updateSharedBoardCoverStyle
+    save.mockReturnValueOnce(first.promise).mockResolvedValue(true)
+    server.getSharedBoardAccess.mockResolvedValue(accessView("tok"))
+    render(dialog(true))
+    fireEvent.click(await option("Folder"))
+    fireEvent.click(await option("Board"))
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    first.resolve(true)
+    await vi.waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith({
+        data: { boardId: "b1", style: "board" },
+      })
+    )
+    expect((await option("Board")).ariaChecked).toBe("true")
   })
 
   it("hides the choice while the board has too few pictures for both", async () => {

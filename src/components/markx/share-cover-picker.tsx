@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Radio } from "@base-ui/react/radio"
@@ -74,19 +74,25 @@ export function ShareCoverPicker({
   cover: SharedBoardCoverInfo
   onChange: (style: ShareCoverStyle) => void
 }) {
-  async function pick(style: ShareCoverStyle) {
-    const previous = cover.style
+  /** Saves run one after another, so the last pick is the one that stays. */
+  const queue = useRef(Promise.resolve())
+  const savedStyle = useRef(cover.style)
+  const lastPick = useRef(cover.style)
+
+  function pick(style: ShareCoverStyle) {
+    lastPick.current = style
     onChange(style)
-    try {
+    queue.current = queue.current.then(async () => {
       const saved = await updateSharedBoardCoverStyle({
         data: { boardId, style },
-      })
-      if (saved) return
-    } catch {
-      // Handled below, the same as a refused save.
-    }
-    onChange(previous)
-    toast.error("Could not change the link preview.")
+      }).catch(() => false)
+      if (saved) {
+        savedStyle.current = style
+        return
+      }
+      if (lastPick.current === style) onChange(savedStyle.current)
+      toast.error("Could not change the link preview.")
+    })
   }
 
   // With one style or none there is nothing to pick.
@@ -99,7 +105,7 @@ export function ShareCoverPicker({
         aria-labelledby="share-cover-label"
         className="grid-cols-2"
         value={cover.style}
-        onValueChange={(value) => void pick(value as ShareCoverStyle)}
+        onValueChange={(value) => pick(value as ShareCoverStyle)}
       >
         {cover.available.map((style) => (
           <Radio.Root

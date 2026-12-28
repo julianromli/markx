@@ -220,6 +220,7 @@ export function ShareDialog({
   // Local toggle state (synced from the link, pushed to the server on change).
   const [allowRead, setAllowRead] = useState(true)
   const [allowEdit, setAllowEdit] = useState(false)
+  const toggleQueue = useRef<Promise<unknown>>(Promise.resolve())
 
   // Load the manage-access view when the folder is already shared.
   useEffect(() => {
@@ -325,9 +326,14 @@ export function ShareDialog({
     setAllowEdit(nextEdit)
     if (!boardId) return
     try {
-      await updateSharedBoardLinkToggles({
-        data: { boardId, allowRead: nextRead, allowEdit: nextEdit },
-      })
+      // One after another, so quick changes cannot be saved out of order.
+      const save = toggleQueue.current.then(() =>
+        updateSharedBoardLinkToggles({
+          data: { boardId, allowRead: nextRead, allowEdit: nextEdit },
+        })
+      )
+      toggleQueue.current = save.catch(() => undefined)
+      await save
       setAccess((prev) =>
         prev?.link
           ? {

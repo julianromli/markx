@@ -55,7 +55,7 @@ export default function BoardPlayer({
     // Rejects when the browser blocks it (iOS in low power mode) or when
     // `pause` comes first. The still stays up in both cases.
     Promise.resolve(media.play()).catch((error: unknown) => {
-      if (error instanceof Error && error.name === "AbortError") return
+      if ((error as { name?: string } | null)?.name === "AbortError") return
       onBlockedRef.current()
     })
   }, [media, playing])

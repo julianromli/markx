@@ -49,6 +49,7 @@ import { prepareImage } from "@/lib/markx/images"
 import {
   VIDEO_FILE_ACCEPT,
   isGif,
+  isPlayable,
   isVideo,
   videoProvider,
 } from "@/lib/markx/video"
@@ -649,7 +650,9 @@ export function Workspace(props: WorkspaceProps) {
               y: spot.y + index * 24,
             })
             actions.raiseZ([created.id])
-            clips.push(() => void ensureClip(created, prepared.original))
+            if (isPlayable(created)) {
+              clips.push(() => void ensureClip(created, prepared.original))
+            }
           } catch {
             // Usually the browser's storage quota.
             toast("Could not save the file on this device")

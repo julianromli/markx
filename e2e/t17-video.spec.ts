@@ -262,9 +262,7 @@ const dropStills = (page: Page) =>
     }
   })
 
-test("a video without a still gets its first frame at once @desktop", async ({
-  page,
-}) => {
+test("a video without a still soon gets one @desktop", async ({ page }) => {
   const card = await addFile(page, CLIP)
   await expect.poll(() => clipAssets(page), { timeout: 20_000 }).toBe(true)
   await page.waitForTimeout(500)
@@ -293,4 +291,26 @@ test("a slow video shimmers on hover until it plays @desktop", async ({
   await waiting.waitFor()
   await expect.poll(paused(card)).toBe(false)
   await expect(waiting).toHaveCount(0)
+})
+
+test("a linked file whose pixels are off limits shows its first frame @desktop", async ({
+  page,
+}) => {
+  // A site without CORS headers. Playwright adds them to what it fulfills, so
+  // turn away the requests that need them instead.
+  await page.route("https://videos.test/**", (route) =>
+    route.request().headers().origin
+      ? route.abort()
+      : route.fulfill({ path: CLIP, contentType: "video/webm" })
+  )
+  await openBoard(page)
+  await page.locator("aside").getByRole("button", { name: "Video" }).click()
+  await page
+    .getByLabel("Or paste a video URL")
+    .fill("https://videos.test/a.webm")
+  await page.getByRole("button", { name: "Add video" }).click()
+  const card = page.locator("[data-video-card]")
+  await expect(card.locator("video")).toHaveCSS("opacity", "1")
+  await expect(card.locator("img")).toHaveCount(0)
+  expect(await video(card)).toMatchObject({ paused: true, width: 1280 })
 })

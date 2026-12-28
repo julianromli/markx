@@ -112,8 +112,8 @@ compare them one by one.
   original instead.
 - **At rest, a card is one `<img>`.** Hovering it (or selecting it, on touch)
   mounts a player. The first card on a board loads Video.js shortly after it
-  shows, and cards in view ask for their media links in one request, so a hover
-  plays at once. A video without a clip plays its original. `board-playback.ts` keeps three players
+  shows, and cards in view of the user's own boards ask for their media links
+  together, 50 per request, so a hover plays at once. A video without a clip plays its original. `board-playback.ts` keeps three players
   alive, one on touch, and remembers where the others stopped. Measure changes
   with `node scripts/bench/canvas.mjs --items videos`.
 - **Uploads over 20 MB** go to `PUT /api/video/:id`, which streams the body to

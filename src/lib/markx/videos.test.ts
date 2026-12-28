@@ -48,6 +48,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe("resolveClip", () => {
@@ -83,17 +84,41 @@ describe("resolveClip", () => {
 
 describe("ensureStill", () => {
   it("reads several videos at once, but not all of them", async () => {
-    const loading: string[] = []
+    const loading: HTMLMediaElement[] = []
     vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
       this: HTMLMediaElement
     ) {
-      if (this.src) loading.push(this.src)
+      if (this.hasAttribute("src")) loading.push(this)
     })
-    const stills = Array.from({ length: 6 }, (_, i) =>
-      ensureStill(video(`still${i}`))
-    )
+    const items = Array.from({ length: 6 }, (_, i) => video(`still${i}`))
+    const stills = Promise.all(items.map(ensureStill))
     await vi.waitFor(() => expect(loading).toHaveLength(4))
     expect(getMediaLinks).toHaveBeenCalledOnce()
-    void stills
+
+    // One that ends, even badly, lets the next one start.
+    for (let i = 0; i < items.length; i += 1) {
+      await vi.waitFor(() => expect(loading.length).toBeGreaterThan(i))
+      loading[i].dispatchEvent(new Event("error"))
+    }
+    expect(await stills).toEqual(items.map(() => false))
+  })
+
+  it("tries a few times, then says that there is none", async () => {
+    let loads = 0
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
+      this: HTMLMediaElement
+    ) {
+      if (!this.hasAttribute("src")) return
+      loads += 1
+      setTimeout(() => this.dispatchEvent(new Event("error")))
+    })
+    const item = video("broken")
+    expect(await Promise.all([ensureStill(item), ensureStill(item)])).toEqual([
+      false,
+      false,
+    ])
+    expect(loads).toBe(1)
+    for (let i = 0; i < 4; i += 1) expect(await ensureStill(item)).toBe(false)
+    expect(loads).toBe(3)
   })
 })

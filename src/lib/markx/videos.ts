@@ -267,6 +267,7 @@ export async function ensureClip(
 /** Loading can fail in passing, but some videos no browser here can decode. */
 const MAX_STILL_ATTEMPTS = 3
 const stillAttempts = new Map<string, number>()
+const stillsInProgress = new Map<string, Promise<boolean>>()
 /** Several at once: each mostly waits for the start of its video. */
 const MAX_STILLS_AT_ONCE = 4
 let stillsRunning = 0
@@ -289,16 +290,27 @@ async function whenStillSlotFree<T>(run: () => Promise<T>): Promise<T> {
 /**
  * Give an uploaded video of the user's own workspace its still, if it has
  * none. An AI app sends only the file, and it takes a browser to decode it.
- * Returns false once it is clear that there will be no still.
+ * Resolves to whether it has one now; calls meanwhile get the same promise.
  */
-export async function ensureStill(item: BoardImage): Promise<boolean> {
+export function ensureStill(item: BoardImage): Promise<boolean> {
   const { imageId } = item
-  if (item.thumbId || item.videoUrl || !imageId || !isVideo(item)) return false
+  if (item.thumbId || item.videoUrl || !imageId || !isVideo(item)) {
+    return Promise.resolve(false)
+  }
+  const running = stillsInProgress.get(imageId)
+  if (running) return running
   const attempts = stillAttempts.get(imageId) ?? 0
-  if (attempts >= MAX_STILL_ATTEMPTS) return true
-  // Until this one is over, the card must not start another.
-  stillAttempts.set(imageId, MAX_STILL_ATTEMPTS)
+  if (attempts >= MAX_STILL_ATTEMPTS) return Promise.resolve(false)
+  stillAttempts.set(imageId, attempts + 1)
 
+  const making = makeStill(item)
+    .catch(() => false)
+    .finally(() => stillsInProgress.delete(imageId))
+  stillsInProgress.set(imageId, making)
+  return making
+}
+
+async function makeStill(item: BoardImage): Promise<boolean> {
   // Ask for the link first, so that waiting ones share one request.
   const finding = resolveOriginal(item, { kind: "own" })
   const read = await whenStillSlotFree(async () => {
@@ -306,10 +318,7 @@ export async function ensureStill(item: BoardImage): Promise<boolean> {
     return original && readVideo(original.src)
   }).catch(() => null)
   const preview = read?.preview
-  if (!preview) {
-    stillAttempts.set(imageId, attempts + 1)
-    return false
-  }
+  if (!preview) return false
 
   const thumbId = nanoid()
   await saveMadeAssets([

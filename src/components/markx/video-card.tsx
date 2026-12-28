@@ -197,6 +197,8 @@ export function VideoCard({
     }
   }, [clipId, hasSource, live, playsClip, source, wanted])
 
+  const needsOriginal = !clipId || (hasSource && !playsClip)
+
   // Only once it is in view: a large board mounts many cards at once.
   const needsStill =
     source.kind === "own" && isVideo(media) && !media.thumbId && !!imageId
@@ -220,13 +222,14 @@ export function VideoCard({
   }, [clipId, isOwnFile, needsStill, source])
 
   useEffect(() => {
-    const releases = [clipId, imageId]
+    // The original can be large: hold on to it only while it is what plays.
+    const releases = [clipId, needsOriginal ? imageId : undefined]
       .filter((assetId) => !!assetId)
       .map((assetId) => retainImageUrl(assetId as string))
     return () => {
       for (const release of releases) release()
     }
-  }, [clipId, imageId])
+  }, [clipId, imageId, needsOriginal])
 
   const fitSize = fitImageToWidth(media.naturalWidth, media.naturalHeight)
   const gif = isGif(media)
@@ -256,7 +259,7 @@ export function VideoCard({
       {needsStill && !noStill ? (
         <div aria-hidden className="media-placeholder absolute inset-0" />
       ) : null}
-      <Still media={media} moving={movingGif} />
+      <Still media={media} moving={movingGif} noStill={noStill} />
       {live && playSource && Player ? (
         <Player
           key={playSource.src}
@@ -289,7 +292,16 @@ export function VideoCard({
 }
 
 /** The image shown while nothing plays. */
-function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
+function Still({
+  media,
+  moving,
+  noStill,
+}: {
+  media: BoardImage
+  moving: boolean
+  /** Making one failed. */
+  noStill: boolean
+}) {
   const stored = usePreviewUrl(media)
   const [failedPoster, setFailedPoster] = useState<string | null>(null)
   const original = usePreviewUrl({
@@ -305,7 +317,7 @@ function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
     (moving && original.url) ||
     stored.url ||
     (posterUrl !== failedPoster ? posterUrl : undefined)
-  if (!url) return <FirstFrame media={media} />
+  if (!url) return <FirstFrame media={media} noStill={noStill} />
   return (
     <img
       src={url}
@@ -330,16 +342,27 @@ function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
 
 /**
  * First frame of a video that has no still and gets none here: one linked by
- * its file address, or one on a board that belongs to someone else.
+ * its file address, one on a board that belongs to someone else, or one whose
+ * still could not be made.
  */
-function FirstFrame({ media }: { media: BoardImage }) {
+function FirstFrame({
+  media,
+  noStill,
+}: {
+  media: BoardImage
+  noStill: boolean
+}) {
   const source = useContext(ImageSourceContext)
   const [src, setSrc] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
-  const { videoUrl } = media
+  const { clipId, imageId, videoUrl } = media
   const isFile = videoUrl ? videoProvider(videoUrl) === "file" : isVideo(media)
-  const wanted = isFile && (videoUrl !== undefined || source.kind !== "own")
+  const wanted =
+    isFile && (videoUrl !== undefined || source.kind !== "own" || noStill)
   const mediaRef = useRef(media)
+  useEffect(() => {
+    mediaRef.current = media
+  })
 
   useEffect(() => {
     if (!wanted) return
@@ -350,7 +373,7 @@ function FirstFrame({ media }: { media: BoardImage }) {
     return () => {
       cancelled = true
     }
-  }, [source, wanted])
+  }, [clipId, imageId, source, videoUrl, wanted])
 
   if (!wanted || !src) return null
   return (

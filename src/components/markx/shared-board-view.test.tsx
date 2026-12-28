@@ -205,4 +205,43 @@ describe("SharedBoardView editing", () => {
     view.rerender(<SharedBoardView snapshot={after} token="t" mode="edit" />)
     expect(board.props!.items.map((i) => i.id)).toEqual(["new"])
   })
+
+  it("switches to another board completely", async () => {
+    saveSharedBoard.mockReset()
+    saveSharedBoard.mockResolvedValue({
+      ok: false,
+      reason: "error",
+      message: "",
+    })
+    const boardWith = (id: string): SharedBoardSnapshot => ({
+      ...makeSnapshot(),
+      boardId: id,
+      state: {
+        ...createEmptyState(),
+        folders: [{ id: "f", name: "F", x: 0, y: 0, z: 1 }],
+        bookmarks: [
+          {
+            id: `in-${id}`,
+            folderId: "f",
+            url: "https://x.y",
+            title: "",
+            x: 0,
+            y: 0,
+            z: 1,
+          },
+        ],
+      },
+    })
+    const view = render(
+      <SharedBoardView snapshot={boardWith("one")} token="" mode="edit" />
+    )
+    view.rerender(
+      <SharedBoardView snapshot={boardWith("two")} token="" mode="edit" />
+    )
+    expect(board.props!.items.map((i) => i.id)).toEqual(["in-two"])
+    act(() => board.props!.onMoveItems([{ id: "in-two", x: 5, y: 0 }]))
+    view.unmount()
+    await waitFor(() => expect(saveSharedBoard).toHaveBeenCalledTimes(1))
+    expect(saveSharedBoard.mock.calls[0][0].data.boardId).toBe("two")
+  })
 })

@@ -62,7 +62,8 @@ export function SharedBoardView(props: SharedBoardViewProps) {
   )
   return (
     <ImageSourceContext value={imageSource}>
-      <SharedBoard {...props} />
+      {/* Another board needs its own sync engine. */}
+      <SharedBoard key={boardId} {...props} />
     </ImageSourceContext>
   )
 }

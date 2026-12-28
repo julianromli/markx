@@ -79,27 +79,35 @@ export class SharedBoardSyncEngine {
 
   /** Continue with edits that an earlier visit could not send. */
   private async restoreEdits(): Promise<void> {
+    let found: SharedBoardEdits[]
     try {
-      await this.deps.editsStore?.takeOver((found) => {
-        // Opened and closed again right away: leave them for the next visit.
-        if (this.destroyed) return null
-        // Only what was edited is applied, on top of the current board.
-        this.currentState = found.reduce(
-          (board, edits) =>
-            threeWayMergeWorkspaceStates(edits.baseState, edits.state, board),
-          this.currentState
-        )
-        this.deletedImageIds = [
-          ...found.flatMap((edits) => edits.deletedImageIds),
-          ...this.deletedImageIds,
-        ]
-        this.editGeneration += 1
-        this.setStatus(this.online ? this.status : "offline", this.currentState)
-        return this.unsentEdits()
-      })
+      found = (await this.deps.editsStore?.load()) ?? []
     } catch (err) {
-      console.error("[markx sync] could not restore unsent edits", err)
+      console.error("[markx sync] could not load unsent edits", err)
+      return
     }
+    // Closed again right away: they stay stored for the next visit.
+    if (this.destroyed || found.length === 0) return
+
+    // Only what was edited is applied, on top of the current board. Edits
+    // made here while loading are newer, so they go last.
+    const restored = found.reduce(
+      (board, edits) =>
+        threeWayMergeWorkspaceStates(edits.baseState, edits.state, board),
+      this.serverState
+    )
+    this.currentState = threeWayMergeWorkspaceStates(
+      this.serverState,
+      this.currentState,
+      restored
+    )
+    this.deletedImageIds = [
+      ...found.flatMap((edits) => edits.deletedImageIds),
+      ...this.deletedImageIds,
+    ]
+    this.editGeneration += 1
+    this.storeEdits()
+    this.setStatus(this.online ? this.status : "offline", this.currentState)
     await this.sync()
   }
 
@@ -302,6 +310,7 @@ export class SharedBoardSyncEngine {
   destroy(): void {
     this.destroyed = true
     this.clearTimers()
+    this.deps.editsStore?.close()
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline)
       window.removeEventListener("offline", this.handleOffline)

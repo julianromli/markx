@@ -1,5 +1,6 @@
 import { openDB } from "idb"
 import type { DBSchema, IDBPDatabase } from "idb"
+import { nanoid } from "nanoid"
 
 import { dataUrlToBlob } from "@/lib/data-url"
 
@@ -288,6 +289,11 @@ export async function clearUserCache(userId: string): Promise<void> {
   await db.delete("sync", legacyAssetQueueKey(userId))
   await db.delete("sync", assetQueueRange(userId))
   await db.delete("sync", keysWithPrefix(`${sharedEditsKey(userId)}:`))
+  if (typeof BroadcastChannel !== "undefined") {
+    const signOuts = new BroadcastChannel(SIGNED_OUT_CHANNEL)
+    signOuts.postMessage(userId)
+    signOuts.close()
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -445,48 +451,115 @@ export type SharedBoardEdits = {
 }
 
 export type SharedBoardEditsStore = {
-  /** Replace what this view of the board has stored. `null` clears it. */
-  set: (edits: SharedBoardEdits | null) => Promise<void>
   /**
-   * Hand over all stored edits of this board, oldest first, and store what
-   * `merge` returns in their place. One transaction, so closing the tab
-   * halfway cannot lose them. `merge` is only called when there are any, and
-   * leaves them in place by returning `null`.
+   * Edits that closed views of this board could not send, oldest first. They
+   * stay stored until the next {@link set}, which must include them.
    */
-  takeOver: (
-    merge: (found: SharedBoardEdits[]) => SharedBoardEdits | null
-  ) => Promise<void>
+  load: () => Promise<SharedBoardEdits[]>
+  /** Replace the stored edits. `null` clears them. */
+  set: (edits: SharedBoardEdits | null) => Promise<void>
+  /** Let later views load what is still stored. */
+  close: () => void
 }
 
-/** Device storage for one open view of a shared board. */
+const SIGNED_OUT_CHANNEL = "markx:signed-out"
+
+/**
+ * Device storage for one open view of a shared board.
+ *
+ * Every view writes its own record and holds a lock with the same name until
+ * it closes or its tab is gone. A record that can be locked therefore has no
+ * view left to send it. Taking one from a live view would send its edits
+ * twice, and the second time could undo something newer.
+ */
 export function sharedBoardEditsStore(
   userId: string,
   boardId: string
 ): SharedBoardEditsStore {
-  const ownKey = sharedEditsKey(userId, boardId, crypto.randomUUID())
-  const boardRange = keysWithPrefix(`${sharedEditsKey(userId, boardId)}:`)
-  return {
-    async set(edits) {
-      if (typeof indexedDB === "undefined") return
-      const db = await openMarkxDatabase()
-      if (edits) await db.put(SYNC_STORE, edits, ownKey)
-      else await db.delete(SYNC_STORE, ownKey)
-    },
-    async takeOver(merge) {
-      if (typeof indexedDB === "undefined") return
+  if (typeof indexedDB === "undefined") {
+    return { load: async () => [], set: async () => {}, close: () => {} }
+  }
+
+  const ownKey = sharedEditsKey(userId, boardId, nanoid())
+  let loadedKeys: string[] = []
+  let lastWrite: Promise<unknown> = Promise.resolve()
+  let signedOut = false
+
+  let releaseLocks = () => {}
+  const closed = new Promise<void>((resolve) => {
+    releaseLocks = resolve
+  })
+  /** False when another view has the lock. */
+  const lock = (key: string) =>
+    new Promise<boolean>((resolve) => {
+      // Missing in old browsers, where every record counts as left behind.
+      const locks = navigator.locks as LockManager | undefined
+      if (!locks) return resolve(true)
+      locks
+        .request(key, { ifAvailable: true }, (granted) => {
+          resolve(granted !== null)
+          return granted ? closed : undefined
+        })
+        .catch(() => resolve(false))
+    })
+  void lock(ownKey)
+
+  const write = (edits: SharedBoardEdits | null) => {
+    // Read now: a write from before the load does not include those edits.
+    const replacedKeys = loadedKeys
+    const written = (async () => {
       const db = await openMarkxDatabase()
       const tx = db.transaction(SYNC_STORE, "readwrite")
-      const found = (await tx.store.getAll(boardRange)) as SharedBoardEdits[]
-      const merged =
-        found.length > 0
-          ? merge(found.sort((a, b) => a.savedAt - b.savedAt))
-          : null
       await Promise.all([
-        ...(merged
-          ? [tx.store.delete(boardRange), tx.store.put(merged, ownKey)]
-          : []),
+        ...replacedKeys.map((key) => tx.store.delete(key)),
+        edits && !signedOut
+          ? tx.store.put(edits, ownKey)
+          : tx.store.delete(ownKey),
         tx.done,
       ])
+    })()
+    lastWrite = written.catch(() => {})
+    return written
+  }
+
+  // Signing out in any tab removes the records; do not bring this one back.
+  const signOuts =
+    typeof BroadcastChannel === "undefined"
+      ? null
+      : new BroadcastChannel(SIGNED_OUT_CHANNEL)
+  signOuts?.addEventListener("message", (event) => {
+    if (event.data !== userId) return
+    signedOut = true
+    void write(null).catch(() => {})
+  })
+
+  return {
+    async load() {
+      const db = await openMarkxDatabase()
+      const keys = await db.getAllKeys(
+        SYNC_STORE,
+        keysWithPrefix(`${sharedEditsKey(userId, boardId)}:`)
+      )
+      const locked = await Promise.all(
+        keys.map(async (key) => key !== ownKey && (await lock(key)))
+      )
+      const leftBehind = keys.filter((_key, index) => locked[index])
+      const tx = db.transaction(SYNC_STORE)
+      const found = await Promise.all(
+        leftBehind.map((key) => tx.store.get(key))
+      )
+      loadedKeys = leftBehind
+      return (found as Array<SharedBoardEdits | undefined>)
+        .filter((edits) => edits !== undefined)
+        .sort((a, b) => a.savedAt - b.savedAt)
+    },
+    set: write,
+    close() {
+      // Not before the last write: another view could load sent edits.
+      void lastWrite.then(() => {
+        signOuts?.close()
+        releaseLocks()
+      })
     },
   }
 }

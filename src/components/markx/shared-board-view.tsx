@@ -25,7 +25,7 @@ import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { createBoardViewStore } from "@/lib/markx/board-view-store"
-import { createZoomStore } from "@/lib/markx/zoom-store"
+import { DEFAULT_ZOOM_PERCENT, createZoomStore } from "@/lib/markx/zoom-store"
 import { cn } from "@/lib/utils"
 import type { MarkxState, Note } from "@/lib/markx/types"
 import type { BoardItemModel } from "@/lib/markx/geometry"
@@ -114,7 +114,7 @@ function SharedBoard({
   const boardApiRef = useRef<BoardApi | null>(null)
   const trashRef = useRef<HTMLButtonElement>(null)
   const isMobile = useIsMobile()
-  const [zoomStore] = useState(() => createZoomStore(85))
+  const [zoomStore] = useState(() => createZoomStore(DEFAULT_ZOOM_PERCENT))
   const [viewStore] = useState(createBoardViewStore)
   const editable = mode === "edit"
   const session = useAuthSession()

@@ -49,13 +49,17 @@ test("the map opens when the board is cut off and closes when it fits @desktop @
   await open(page)
   await expect(dock(page)).toHaveAttribute("data-map-open", "true")
   await page.waitForTimeout(400)
-  await page.screenshot({ path: shotPath("zoom-dock-open") })
+  await page.screenshot({
+    path: shotPath(`zoom-dock-open-${test.info().project.name}`),
+  })
 
   await dock(page).getByRole("button", { name: "Fit" }).click()
   await expect(dock(page)).toHaveAttribute("data-map-open", "false")
   await expect(card(page, "n11")).toBeInViewport({ ratio: 0.99 })
   await page.waitForTimeout(400)
-  await page.screenshot({ path: shotPath("zoom-dock-closed") })
+  await page.screenshot({
+    path: shotPath(`zoom-dock-closed-${test.info().project.name}`),
+  })
   expect((await dock(page).boundingBox())!.height).toBeLessThan(60)
 
   await dock(page).getByRole("button", { name: "Zoom in" }).click()
@@ -114,6 +118,9 @@ test("phones keep the zoom pill instead of the dock @phone", async ({
   await open(page)
   await expect(dock(page)).toHaveCount(0)
   await expect(zoomButton(page)).toBeVisible()
+  // The server renders a desktop zoom; the name must not stay at that.
+  const shown = await zoomButton(page).textContent()
+  await expect(zoomButton(page)).toHaveAccessibleName(`Zoom ${shown}`)
 })
 
 test("zoom out works until the real limit @desktop", async ({ page }) => {

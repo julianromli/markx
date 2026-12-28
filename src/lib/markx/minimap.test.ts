@@ -35,6 +35,8 @@ describe("minimapOpens", () => {
     const view = { ...around, x: bounds.x + 10 }
     expect(minimapOpens(bounds, view, 1, false)).toBe(false)
     expect(minimapOpens(bounds, view, 1, true)).toBe(true)
+    // The same 10 board units are 40 px on screen here.
+    expect(minimapOpens(bounds, view, 4, false)).toBe(true)
   })
 })
 
@@ -52,6 +54,7 @@ describe("minimapFrame", () => {
     const view = { x: 0, y: 0, width: 9000, height: 5000 }
     const frame = minimapFrame(bounds, view)
     expect(minimapFrame(bounds, { ...view, x: 7000 })).toEqual(frame)
+    expect(minimapFrame(bounds, { ...view, y: 7000 })).toEqual(frame)
     expect(toMinimapRect(view, frame).width).toBeLessThan(MINIMAP_SIZE.width)
   })
 })

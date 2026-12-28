@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ZOOM_PRESET_PERCENTS } from "@/lib/markx/geometry"
+import { DEFAULT_ZOOM_PERCENT } from "@/lib/markx/zoom-store"
 import type { ZoomStore } from "@/lib/markx/zoom-store"
 
 /** Subscribes on its own, so zooming re-renders only this control. */
@@ -34,7 +35,7 @@ export function ZoomMenu({
   const zoomPercent = useSyncExternalStore(
     zoomStore.subscribe,
     zoomStore.get,
-    zoomStore.get
+    () => DEFAULT_ZOOM_PERCENT
   )
   return (
     <DropdownMenu>

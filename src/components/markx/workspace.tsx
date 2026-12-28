@@ -84,7 +84,7 @@ import {
   classifyItemIds,
   selectWorkspaceItems,
 } from "@/lib/markx/workspace-items"
-import { createZoomStore } from "@/lib/markx/zoom-store"
+import { DEFAULT_ZOOM_PERCENT, createZoomStore } from "@/lib/markx/zoom-store"
 import { createBoardViewStore } from "@/lib/markx/board-view-store"
 import { cn } from "@/lib/utils"
 
@@ -191,7 +191,9 @@ export function Workspace(props: WorkspaceProps) {
   const [contextPoint, setContextPoint] = useState({ x: 180, y: 160 })
   const [zoomStore] = useState(() =>
     createZoomStore(
-      typeof window !== "undefined" && window.innerWidth < 768 ? 50 : 85
+      typeof window !== "undefined" && window.innerWidth < 768
+        ? 50
+        : DEFAULT_ZOOM_PERCENT
     )
   )
   const [viewStore] = useState(createBoardViewStore)

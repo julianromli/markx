@@ -21,7 +21,25 @@ test("greets a first visit and fits the screen @desktop @phone @webkit", async (
   await expect(
     welcome(page).getByRole("link", { name: "GitHub" })
   ).toHaveAttribute("href", "https://github.com/julianromli/markx")
+  await expect(
+    welcome(page).getByRole("link", { name: "Chrome extension" })
+  ).toHaveAttribute(
+    "href",
+    "https://github.com/julianromli/markx/tree/main/extension#readme"
+  )
+  // The content area scrolls only when the dialog is taller than the screen.
+  const hidden = await welcome(page)
+    .locator(".overflow-y-auto")
+    .evaluate((el) => el.scrollHeight - el.clientHeight)
+  expect(hidden).toBe(0)
   await page.screenshot({ path: shotPath(`welcome-${info.project.name}`) })
+})
+
+test("greets a first visit that starts in a folder @desktop", async ({
+  page,
+}) => {
+  await openBoard(page, "/folder/folder-vibe-coding")
+  await expect(welcome(page)).toBeVisible()
 })
 
 test("closing without the checkbox lasts for this visit only @desktop", async ({

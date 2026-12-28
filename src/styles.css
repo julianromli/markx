@@ -250,6 +250,21 @@
     }
   }
 
+  /* Selected items seen from far away (see `farOutlineLevel`): the outline is
+   * in board units, so it doubles each time the zoom halves. */
+  [data-far-outline="1"] > [aria-pressed="true"] {
+    outline: 8px solid var(--ink);
+  }
+  [data-far-outline="2"] > [aria-pressed="true"] {
+    outline: 16px solid var(--ink);
+  }
+  [data-far-outline="3"] > [aria-pressed="true"] {
+    outline: 32px solid var(--ink);
+  }
+  [data-far-outline="4"] > [aria-pressed="true"] {
+    outline: 64px solid var(--ink);
+  }
+
   /* Large boards mount cards as they come into view. A running fade gives
    * each image its own compositor layer, and dozens at once cost more than
    * drawing the cards, so there previews just appear. */

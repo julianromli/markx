@@ -243,13 +243,45 @@ export function withLiveResize(
   } as BoardItemModel
 }
 
-export const MIN_ZOOM = 0.25
-export const MAX_ZOOM = 2
-/** Discrete zoom picker steps (percent). Matches MIN_ZOOM…MAX_ZOOM. */
+/**
+ * Wide enough that people do not run into either end. Beyond 64x, browsers
+ * round item positions to more than a screen pixel (they lay out in 1/64 px).
+ */
+export const MIN_ZOOM = 0.02
+export const MAX_ZOOM = 64
+/** Fit never magnifies a few small items more than this. */
+const FIT_MAX_ZOOM = 2
+/** The first view on a phone stays readable, even if items are cut off. */
+const FIRST_VIEW_MIN_ZOOM = 0.25
+/** Common zoom levels offered in the zoom menu (percent). */
 export const ZOOM_PRESET_PERCENTS = [
-  25, 50, 75, 100, 125, 150, 175, 200,
+  10, 25, 50, 75, 100, 125, 150, 200, 400,
 ] as const
 export const DRAG_THRESHOLD = 5
+
+/** Browsers report a trackpad pinch as `deltaY = -100 * ln(scale)`. */
+const PINCH_RATE = 1 / 100
+/**
+ * Most one pinch event may count for. A mouse wheel with Ctrl looks the same
+ * as a pinch but reports 100 or more per notch; this makes a notch ~16%.
+ */
+const PINCH_MAX_DELTA = 15
+/** Cmd + scroll reports scrolled pixels, which add up much faster. */
+const SCROLL_ZOOM_RATE = 0.0015
+
+/** How much a wheel event multiplies the zoom by, or null when it pans. */
+export function wheelZoomScale({
+  deltaY,
+  ctrlKey,
+  metaKey,
+}: Pick<WheelEvent, "deltaY" | "ctrlKey" | "metaKey">): number | null {
+  // Browsers set ctrlKey on a pinch, also on a Mac.
+  if (ctrlKey) {
+    const delta = Math.max(-PINCH_MAX_DELTA, Math.min(PINCH_MAX_DELTA, deltaY))
+    return Math.exp(-delta * PINCH_RATE)
+  }
+  return metaKey ? Math.exp(-deltaY * SCROLL_ZOOM_RATE) : null
+}
 
 /**
  * Zoom around the viewport center so content under the middle of the screen
@@ -344,6 +376,14 @@ export function gridPlacement({ x, y, zoom }: Camera): {
   return { x: offset(x), y: offset(y), scale }
 }
 
+/**
+ * How many times the outline of selected items must double to stay visible,
+ * since it shrinks with the board. 0 while their own border is enough.
+ */
+export function farOutlineLevel(zoom: number): number {
+  return zoom >= 0.3 ? 0 : Math.min(4, Math.floor(Math.log2(0.3 / zoom)) + 1)
+}
+
 /** Average of active pointer screen positions. */
 export function pointerCentroid(
   pointers: Iterable<{ x: number; y: number }>
@@ -414,7 +454,7 @@ export function cameraFitContent(
   const availW = Math.max(1, viewport.width - padding * 2)
   const availH = Math.max(1, viewport.height - padding * 2)
   const zoom = Math.min(
-    MAX_ZOOM,
+    FIT_MAX_ZOOM,
     Math.max(MIN_ZOOM, Math.min(availW / contentW, availH / contentH))
   )
   const contentCx = bounds.x + bounds.width / 2
@@ -516,9 +556,10 @@ export function cameraFitContentAtMost(
   padding = 24
 ): Camera {
   const fit = cameraFitContent(items, viewport, padding)
-  return fit.zoom > maxZoom
-    ? cameraZoomAroundViewportCenter(fit, maxZoom, viewport)
-    : fit
+  const zoom = Math.min(maxZoom, Math.max(FIRST_VIEW_MIN_ZOOM, fit.zoom))
+  return zoom === fit.zoom
+    ? fit
+    : cameraZoomAroundViewportCenter(fit, zoom, viewport)
 }
 
 /** Keep the zoom; put the center of `rect` (board units) at the view center. */

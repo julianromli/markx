@@ -39,11 +39,13 @@ import {
   cameraFitContentAtMost,
   cameraToReveal,
   cameraZoomAroundViewportCenter,
+  farOutlineLevel,
   findNearestInDirection,
   getBoardItemRect,
   gridPlacement,
   hitTestBoardItems,
   screenToBoard,
+  wheelZoomScale,
   withLiveResize,
 } from "@/lib/markx/geometry"
 import type {
@@ -71,7 +73,7 @@ export type BoardApi = {
   getViewCenter: () => { x: number; y: number }
   /** The visible area in board coordinates, for placing items the user didn't point at. */
   getViewBounds: () => Rect
-  /** Zoom to a percent (25–200), keeping the viewport center stable. */
+  /** Zoom to a percent (MIN_ZOOM to MAX_ZOOM), keeping the viewport center stable. */
   setZoomPercent: (percent: number) => void
   /** Fit all board items in the viewport with padding. */
   fitToContent: () => void
@@ -129,6 +131,12 @@ const NO_RESIZES: Resizes = new Map()
 
 /** How long the camera must rest before the board is redrawn sharp. */
 const CAMERA_IDLE_MS = 150
+/**
+ * How far a zoom may stretch what is already drawn. Zooming out shows more of
+ * the board at the old, larger scale, which grows with the square of this:
+ * without a limit, leaving a deep zoom froze the tab.
+ */
+const REDRAW_RATIO = 3
 /** Fit and the zoom presets glide to their target. */
 const CAMERA_GLIDE_MS = 280
 /** Room for card shadows around the outermost items. */
@@ -219,6 +227,8 @@ export function Board({
   const glideFrameRef = useRef<number | null>(null)
   const marqueeElRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef(new Map<string, HTMLElement>())
+  /** Zoom the board was last drawn at while moving; null when at rest. */
+  const drawnZoomRef = useRef<number | null>(null)
   const cameraIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const marqueeRef = useRef<Rect | null>(null)
@@ -288,24 +298,43 @@ export function Board({
     itemsRef.current = items
   })
 
-  /**
-   * While the camera moves, `will-change` lets the compositor scale the
-   * existing pixels instead of redrawing every card at each zoom level. It is
-   * dropped once the camera rests, which redraws the board sharp.
-   */
+  const setLayerHint = useCallback((on: boolean) => {
+    for (const el of [layerRef.current, gridRef.current]) {
+      if (on) el?.style.setProperty("will-change", "transform")
+      else el?.style.removeProperty("will-change")
+    }
+  }, [])
+
   const markCameraMoving = useCallback(() => {
     if (cameraIdleTimerRef.current != null) {
       clearTimeout(cameraIdleTimerRef.current)
-    } else {
-      layerRef.current?.style.setProperty("will-change", "transform")
-      gridRef.current?.style.setProperty("will-change", "transform")
     }
     cameraIdleTimerRef.current = setTimeout(() => {
       cameraIdleTimerRef.current = null
-      layerRef.current?.style.removeProperty("will-change")
-      gridRef.current?.style.removeProperty("will-change")
+      drawnZoomRef.current = null
+      setLayerHint(false)
     }, CAMERA_IDLE_MS)
-  }, [])
+  }, [setLayerHint])
+
+  /**
+   * While the camera moves, `will-change` lets the compositor scale the
+   * existing pixels instead of redrawing every card at each zoom level. It is
+   * dropped once the camera rests, which redraws the board sharp, and for one
+   * frame whenever a long zoom has stretched those pixels too far. Call once
+   * per frame: dropping and restoring it within one frame redraws nothing.
+   */
+  const paintLayerHint = useCallback(() => {
+    if (cameraIdleTimerRef.current == null) return
+    const { zoom } = cameraRef.current
+    const drawn = drawnZoomRef.current
+    if (drawn === null) {
+      drawnZoomRef.current = zoom
+      setLayerHint(true)
+    } else if (zoom < drawn / REDRAW_RATIO || zoom > drawn * REDRAW_RATIO) {
+      drawnZoomRef.current = null
+      setLayerHint(false)
+    }
+  }, [setLayerHint])
 
   /**
    * Touch resize handles size themselves to 44 screen px. Only selected items
@@ -324,7 +353,12 @@ export function Board({
     const layer = layerRef.current
     if (!layer) return
     const { current: camera } = cameraRef
+    paintLayerHint()
     layer.style.transform = cameraTransform(camera)
+    // Steps, not a width per zoom: only selected items match the rule, and
+    // they restyle a few times over the whole range instead of every frame.
+    const level = String(farOutlineLevel(camera.zoom))
+    if (layer.dataset.farOutline !== level) layer.dataset.farOutline = level
     if (gridRef.current) gridRef.current.style.transform = gridTransform(camera)
     updateCulling()
     const percent = Math.round(camera.zoom * 100)
@@ -333,7 +367,7 @@ export function Board({
       onZoomChangeRef.current?.(percent)
     }
     syncResizeZone()
-  }, [syncResizeZone, updateCulling])
+  }, [paintLayerHint, syncResizeZone, updateCulling])
 
   const paintOffsets = useCallback(() => {
     const offsets = liveOffsetsRef.current
@@ -392,6 +426,7 @@ export function Board({
     el.style.transform = `translate(${rect.x}px, ${rect.y}px)`
     el.style.width = `${rect.width}px`
     el.style.height = `${rect.height}px`
+    el.style.borderWidth = `${1 / cameraRef.current.zoom}px`
   }, [])
 
   const stopGlide = useCallback(() => {
@@ -1114,12 +1149,11 @@ export function Board({
       const viewport = el.getBoundingClientRect()
       const prev = cameraRef.current
 
-      // Pinch-zoom (ctrl/meta) or trackpad pinch
-      if (e.ctrlKey || e.metaKey) {
-        const delta = -e.deltaY * 0.0015
+      const scale = wheelZoomScale(e)
+      if (scale !== null) {
         const nextZoom = Math.min(
           MAX_ZOOM,
-          Math.max(MIN_ZOOM, prev.zoom * (1 + delta))
+          Math.max(MIN_ZOOM, prev.zoom * scale)
         )
         const cursorX = e.clientX - viewport.left
         const cursorY = e.clientY - viewport.top

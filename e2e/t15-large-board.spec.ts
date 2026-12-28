@@ -154,7 +154,7 @@ test("a wheel during the Fit animation takes over @desktop", async ({
   const name = (await zoom.getAttribute("aria-label"))!
   const percent = Number(/\d+/.exec(name)![0])
   expect(percent).toBeLessThan(200)
-  expect(percent).toBeGreaterThan(25)
+  expect(percent).toBeGreaterThan(20)
 })
 
 test("far cards are simple until selected or zoomed into @desktop", async ({
@@ -207,4 +207,94 @@ test("a right click does not keep later selections simple @desktop", async ({
   const next = card(page, "n171")
   await expect(next).toHaveAttribute("aria-pressed", "true")
   await expect(next.locator(".cursor-se-resize")).toBeVisible()
+})
+
+test("a trackpad pinch zooms as much as the fingers spread @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  const before = (await card(page, "n0").boundingBox())!
+  await page.evaluate(async () => {
+    const board = document.querySelector('[aria-label="Board"]')!
+    for (let i = 0; i < 20; i += 1) {
+      board.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: (-100 * Math.log(1.5)) / 20,
+          ctrlKey: true,
+          clientX: 300,
+          clientY: 300,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+      await new Promise((r) => requestAnimationFrame(r))
+    }
+  })
+  await page.waitForTimeout(100)
+  const after = (await card(page, "n0").boundingBox())!
+  expect(after.width / before.width).toBeCloseTo(1.5, 1)
+})
+
+test("leaving a deep zoom does not freeze the tab @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  const pinch = (deltaY: number, frames: number) =>
+    page.evaluate(
+      async ([delta, count]) => {
+        const board = document.querySelector('[aria-label="Board"]')!
+        // Trackpads can report several steps between two frames.
+        for (let i = 0; i < count; i += 1) {
+          board.dispatchEvent(
+            new WheelEvent("wheel", {
+              deltaY: delta,
+              ctrlKey: true,
+              clientX: 300,
+              clientY: 300,
+              bubbles: true,
+              cancelable: true,
+            })
+          )
+          if (i % 4 === 3) await new Promise((r) => requestAnimationFrame(r))
+        }
+      },
+      [deltaY, frames] as const
+    )
+  const zoom = page.getByRole("button", { name: /^Zoom \d+%/ })
+  await pinch(-15, 40)
+  await expect(zoom).toHaveAccessibleName("Zoom 6400%")
+  await pinch(15, 60)
+  await expect(zoom).toHaveAccessibleName("Zoom 2%")
+  await expect(card(page, "n299")).toContainText("Card 299")
+})
+
+test("a long zoom within one frame still redraws the board @desktop", async ({
+  page,
+}) => {
+  await openLargeBoard(page)
+  // `will-change` stretches the drawn pixels; a redraw needs a frame without.
+  const hints = await page.evaluate(async () => {
+    const board = document.querySelector('[aria-label="Board"]')!
+    const layer = document.querySelector("[data-board-item]")!.parentElement!
+    const frame = () => new Promise((r) => requestAnimationFrame(r))
+    const seen: string[] = []
+    for (const steps of [1, 10, 1]) {
+      for (let i = 0; i < steps; i += 1) {
+        board.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: 15,
+            ctrlKey: true,
+            clientX: 300,
+            clientY: 300,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      }
+      await frame()
+      seen.push(layer.style.willChange)
+    }
+    return seen
+  })
+  expect(hints).toEqual(["transform", "", "transform"])
 })

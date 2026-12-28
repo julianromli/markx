@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest"
 
 import {
   GRID_SIZE,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  cameraFitContentAtMost,
+  farOutlineLevel,
   cameraBetween,
   gridPlacement,
   SLOT_STEP_RATIO,
@@ -17,6 +21,7 @@ import {
   overlapRatio,
   pointerCentroid,
   pointerDistance,
+  wheelZoomScale,
   withLiveResize,
 } from "./geometry"
 import type { BoardItemModel } from "./geometry"
@@ -262,19 +267,19 @@ describe("cameraFromTouchPinchPan", () => {
       viewport,
       centroid,
       centroid,
-      100,
-      10
+      1000,
+      1
     )
-    expect(zoomedOut.zoom).toBe(0.25)
+    expect(zoomedOut.zoom).toBe(MIN_ZOOM)
     const zoomedIn = cameraFromTouchPinchPan(
       camera,
       viewport,
       centroid,
       centroid,
-      100,
+      1,
       1000
     )
-    expect(zoomedIn.zoom).toBe(2)
+    expect(zoomedIn.zoom).toBe(MAX_ZOOM)
   })
 })
 
@@ -369,8 +374,7 @@ describe("findNearestInDirection", () => {
 })
 
 describe("audit fixes: camera helpers", () => {
-  it("MX-31 first paint on a phone fits all items without zooming past the cap", async () => {
-    const { cameraFitContentAtMost } = await import("./geometry")
+  it("MX-31 first paint on a phone fits all items without zooming past the cap", () => {
     const folders = [
       {
         id: "a",
@@ -445,7 +449,9 @@ describe("cameraBetween", () => {
 
 describe("gridPlacement", () => {
   it("keeps dots on fixed board points at every zoom", () => {
-    for (const zoom of [0.25, 0.4, 0.69, 0.71, 0.85, 1, 1.4, 2]) {
+    for (const zoom of [
+      0.02, 0.07, 0.25, 0.4, 0.69, 0.71, 0.85, 1, 1.4, 2, 9, 64,
+    ]) {
       const camera = { x: -1234.5, y: 987.6, zoom }
       const { x, y, scale } = gridPlacement(camera)
       const spacing = GRID_SIZE * scale
@@ -462,5 +468,65 @@ describe("gridPlacement", () => {
       expect(y).toBeLessThanOrEqual(0)
       expect(y).toBeGreaterThanOrEqual(-spacing)
     }
+  })
+})
+
+describe("wheelZoomScale", () => {
+  const wheel = (deltaY: number, keys = {}) =>
+    wheelZoomScale({ deltaY, ctrlKey: false, metaKey: false, ...keys })
+
+  it("follows the fingers one to one during a trackpad pinch", () => {
+    // Spreading the fingers to 1.5x, reported in 20 steps.
+    const step = (-100 * Math.log(1.5)) / 20
+    let zoom = 1
+    for (let i = 0; i < 20; i += 1) zoom *= wheel(step, { ctrlKey: true })!
+    expect(zoom).toBeCloseTo(1.5)
+  })
+
+  it("undoes a pinch exactly when it is reversed", () => {
+    const back = wheel(8, { ctrlKey: true })! * wheel(-8, { ctrlKey: true })!
+    expect(back).toBeCloseTo(1)
+  })
+
+  it("zooms about 16% per notch of a mouse wheel, whatever its size", () => {
+    expect(wheel(-100, { ctrlKey: true })).toBeCloseTo(1.16, 2)
+    expect(wheel(-240, { ctrlKey: true })).toBeCloseTo(1.16, 2)
+    expect(wheel(-100, { metaKey: true })).toBeCloseTo(1.16, 2)
+  })
+
+  it("leaves a plain scroll to panning", () => {
+    expect(wheel(-100)).toBeNull()
+  })
+})
+
+describe("zoom limits for framing content", () => {
+  const viewport = { width: 1000, height: 800 }
+  const at = (x: number): BoardItemModel => ({
+    id: String(x),
+    kind: "folder",
+    data: { id: String(x), name: "", x, y: 0, z: 1 },
+  })
+
+  it("fits a very wide board completely", () => {
+    const { zoom } = cameraFitContent([at(0), at(20_000)], viewport)
+    expect(20_200 * zoom).toBeLessThanOrEqual(1000)
+    expect(zoom).toBeGreaterThan(MIN_ZOOM)
+  })
+
+  it("does not blow up a single small item", () => {
+    expect(cameraFitContent([at(0)], viewport).zoom).toBe(2)
+  })
+
+  it("opens a huge board on a phone at a readable zoom", () => {
+    const wide = [at(0), at(20_000)]
+    expect(cameraFitContentAtMost(wide, viewport, 0.5).zoom).toBe(0.25)
+  })
+})
+
+describe("farOutlineLevel", () => {
+  it("doubles the outline each time the zoom halves", () => {
+    expect([1, 0.3, 0.29, 0.14, 0.07, 0.03, 0.02].map(farOutlineLevel)).toEqual(
+      [0, 0, 1, 2, 3, 4, 4]
+    )
   })
 })

@@ -8,7 +8,7 @@ import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple"
 import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { PlugsConnectedIcon } from "@phosphor-icons/react/dist/csr/PlugsConnected"
 
-import pixelFolder from "@/assets/markx/pixel-folder.svg"
+import pixelFolder from "@/assets/markx/folders/pixel-folder-blue.svg"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {

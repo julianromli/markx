@@ -177,7 +177,7 @@ function ShortcutsSection({ mod }: { mod: string }) {
       text: "Nudge selected items (add Shift for bigger steps)",
     },
     { keys: ["Enter"], text: "Open the selected item" },
-    { keys: ["F2"], text: "Rename selected folder or bookmark" },
+    { keys: ["F2"], text: "Edit selected folder or rename bookmark" },
     { keys: ["Delete"], text: "Delete selected items" },
     { keys: ["Esc"], text: "Clear selection or leave note editing" },
   ]

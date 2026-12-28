@@ -774,6 +774,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
     const newFolder = {
       id: newFolderId,
       name: sourceFolder?.name ?? loaded.board.title,
+      ...(sourceFolder?.color && { color: sourceFolder.color }),
       x: 0,
       y: 0,
       z: nextZ,

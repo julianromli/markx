@@ -111,7 +111,7 @@ describe("store persistence with a sync engine", () => {
     onStateChange.mockClear()
 
     // User renames the folder 50ms before the enrich result lands.
-    store.actions.renameFolder(folder.id, "Reading list")
+    store.actions.updateFolder(folder.id, { name: "Reading list" })
     await vi.advanceTimersByTimeAsync(1000)
 
     expect(onStateChange).toHaveBeenCalled()
@@ -323,7 +323,7 @@ describe("store persistence with a sync engine", () => {
     const folder = store.actions.createFolder(0, 0, "Reading")
     store.actions.createBookmark(folder.id, "example.com", 0, 0)
     await vi.advanceTimersByTimeAsync(250)
-    store.actions.renameFolder(folder.id, "Reading list")
+    store.actions.updateFolder(folder.id, { name: "Reading list" })
     await vi.advanceTimersByTimeAsync(3000)
     const saved = vi.mocked(deps.workspace.save).mock.calls.at(-1)?.[0]
     expect(saved?.state.folders[0]?.name).toBe("Reading list")

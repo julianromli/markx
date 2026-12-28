@@ -17,6 +17,7 @@ export function MobileSelectionBar({
   count,
   selectMode,
   canRename,
+  renameLabel,
   canMove,
   onToggleSelectMode,
   onRename,
@@ -27,6 +28,7 @@ export function MobileSelectionBar({
   count: number
   selectMode: boolean
   canRename: boolean
+  renameLabel: string
   canMove: boolean
   onToggleSelectMode: () => void
   onRename: () => void
@@ -67,7 +69,7 @@ export function MobileSelectionBar({
       />
       {canRename ? (
         <BarButton
-          label="Rename"
+          label={renameLabel}
           onClick={onRename}
           icon={<PencilSimpleIcon className="size-5" />}
         />

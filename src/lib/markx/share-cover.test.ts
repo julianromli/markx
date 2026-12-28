@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { resolveCoverStyle, shareCover } from "./share-cover"
-import type { BoardImage, Bookmark, MarkxState } from "./types"
+import type { BoardImage, Bookmark, FolderColor, MarkxState } from "./types"
 
 const image = (id: string, more: Partial<BoardImage> = {}): BoardImage => ({
   id,
@@ -95,6 +95,19 @@ describe("shareCover", () => {
       { previewPath: poster },
     ])
     expect(cover.summary).toBe("3 videos")
+  })
+
+  it("carries the folder's color, but not blue, which older covers have", () => {
+    const colorOf = (color?: FolderColor) =>
+      shareCover(
+        slice({
+          folders: [{ id: "f", name: "Refs", color, x: 0, y: 0, z: 1 }],
+        }),
+        "Refs"
+      )
+    expect(colorOf("pink").folderColor).toBe("pink")
+    expect(colorOf("blue")).toEqual(colorOf())
+    expect(colorOf()).not.toHaveProperty("folderColor")
   })
 
   it("never carries a note's text", () => {

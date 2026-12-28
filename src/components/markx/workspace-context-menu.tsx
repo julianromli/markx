@@ -160,7 +160,7 @@ export function WorkspaceContextMenu({
         }}
       >
         <PencilSimpleIcon weight="regular" />
-        Rename
+        {mode === "home" ? "Edit folder" : "Rename"}
       </ContextMenuItem>
       {mode === "home" ? (
         <ContextMenuItem

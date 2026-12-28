@@ -1,6 +1,11 @@
+export type FolderColor =
+  "blue" | "green" | "yellow" | "orange" | "red" | "pink" | "purple"
+
 export type Folder = {
   id: string
   name: string
+  /** Absent on folders made before colors existed; those are blue. */
+  color?: FolderColor
   x: number
   y: number
   z: number

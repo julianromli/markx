@@ -1,0 +1,25 @@
+import blue from "@/assets/markx/folders/pixel-folder-blue.svg"
+import green from "@/assets/markx/folders/pixel-folder-green.svg"
+import yellow from "@/assets/markx/folders/pixel-folder-yellow.svg"
+import orange from "@/assets/markx/folders/pixel-folder-orange.svg"
+import red from "@/assets/markx/folders/pixel-folder-red.svg"
+import pink from "@/assets/markx/folders/pixel-folder-pink.svg"
+import purple from "@/assets/markx/folders/pixel-folder-purple.svg"
+import type { FolderColor } from "@/lib/markx/types"
+
+/** The folder picture in each color, in the order the picker shows them. */
+export const FOLDER_IMAGES: Record<FolderColor, string> = {
+  blue,
+  green,
+  yellow,
+  orange,
+  red,
+  pink,
+  purple,
+}
+
+export const DEFAULT_FOLDER_COLOR: FolderColor = "blue"
+
+export function folderImage(color: FolderColor = DEFAULT_FOLDER_COLOR): string {
+  return FOLDER_IMAGES[color]
+}

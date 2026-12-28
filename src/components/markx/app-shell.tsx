@@ -20,7 +20,7 @@ import { VideoCameraIcon } from "@phosphor-icons/react/dist/csr/VideoCamera"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 
 import homeIcon from "@/assets/markx/header/home.svg"
-import pixelFolder from "@/assets/markx/pixel-folder.svg"
+import pixelFolder from "@/assets/markx/folders/pixel-folder-blue.svg"
 import { HeaderAuth } from "@/components/markx/header-auth"
 import { HelpDialog } from "@/components/markx/help-dialog"
 import { SearchDialog } from "@/components/markx/search-dialog"

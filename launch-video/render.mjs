@@ -99,6 +99,9 @@ server.close()
 // Without these, ffmpeg rounds colours and greys turn slightly green.
 const EXACT = "flags=accurate_rnd+full_chroma_int+full_chroma_inp+lanczos"
 
+// Version 3's song is mastered much louder than the first one.
+const GAIN = film === "v3.html" ? 4 : 6
+
 // Louder for social feeds, with a limiter so the hits never clip.
 execFileSync(
   "ffmpeg",
@@ -118,7 +121,10 @@ execFileSync(
       "-colorspace",
       "bt709",
     ],
-    ["-af", "volume=6dB,alimiter=limit=0.8:attack=2:release=60:level=false"],
+    [
+      "-af",
+      `volume=${GAIN}dB,alimiter=limit=0.7:attack=2:release=60:level=false`,
+    ],
     ["-c:a", "aac", "-b:a", "256k", "-ar", 48000],
     ["-movflags", "+faststart", "-shortest", output],
   ]

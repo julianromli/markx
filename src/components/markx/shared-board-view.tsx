@@ -9,6 +9,7 @@ import { VideoViewer } from "@/components/markx/video-viewer-loader"
 import { ImageSourceContext } from "@/components/markx/image-source-context"
 import { ShareCta } from "@/components/markx/share-cta"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
+import { ZoomDock } from "@/components/markx/zoom-dock"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
@@ -22,6 +23,9 @@ import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
 import { sharedBoardEditsStore } from "@/lib/markx/storage"
 import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import { useAuthSession } from "@/lib/markx/hooks"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { createBoardViewStore } from "@/lib/markx/board-view-store"
+import { createZoomStore } from "@/lib/markx/zoom-store"
 import { cn } from "@/lib/utils"
 import type { MarkxState, Note } from "@/lib/markx/types"
 import type { BoardItemModel } from "@/lib/markx/geometry"
@@ -109,6 +113,9 @@ function SharedBoard({
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const boardApiRef = useRef<BoardApi | null>(null)
   const trashRef = useRef<HTMLButtonElement>(null)
+  const isMobile = useIsMobile()
+  const [zoomStore] = useState(() => createZoomStore(85))
+  const [viewStore] = useState(createBoardViewStore)
   const editable = mode === "edit"
   const session = useAuthSession()
   const isGuest = !editable && !session.user
@@ -436,7 +443,17 @@ function SharedBoard({
         editingId={editingNoteId ?? undefined}
         boardApiRef={boardApiRef}
         readOnly={!editable}
+        onZoomChange={zoomStore.set}
+        viewStore={viewStore}
       />
+      {isMobile ? null : (
+        <ZoomDock
+          items={items}
+          boardApiRef={boardApiRef}
+          viewStore={viewStore}
+          zoomStore={zoomStore}
+        />
+      )}
       <ImageViewer
         image={viewed && !isVideo(viewed) ? viewed : null}
         onClose={() => setViewedImageId(null)}

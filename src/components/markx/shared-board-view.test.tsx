@@ -26,6 +26,15 @@ vi.mock("@/components/markx/board", () => ({
     return null
   },
 }))
+// The dock itself is tested in e2e/t21; here, that it gets this board's items.
+vi.mock("@/components/markx/zoom-dock", () => ({
+  ZoomDock: ({ items }: { items: Array<{ id: string }> }) => (
+    <div data-testid="dock">{items.map((item) => item.id).join(" ")}</div>
+  ),
+}))
+// jsdom has no matchMedia.
+const mobile = vi.hoisted(() => ({ current: false }))
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mobile.current }))
 const saveSharedBoard = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/server/shared-board", () => ({ saveSharedBoard }))
 vi.mock("@/components/markx/image-viewer-loader", () => ({
@@ -59,6 +68,36 @@ const duplicate = () =>
 describe("SharedBoardView share CTA", () => {
   beforeEach(() => {
     session.current = { user: null, isPending: false }
+    mobile.current = false
+  })
+
+  it("shows the zoom dock for the board's items, except on phones", () => {
+    const snapshot = makeSnapshot()
+    snapshot.state = {
+      ...snapshot.state,
+      folders: [{ id: "f", name: "F", x: 0, y: 0, z: 1 }],
+      notes: [
+        {
+          id: "n1",
+          folderId: "f",
+          content: "",
+          color: "yellow",
+          font: "sans",
+          fontSize: "m",
+          x: 0,
+          y: 0,
+          z: 2,
+        },
+      ],
+    }
+    const view = <SharedBoardView snapshot={snapshot} token="t" mode="view" />
+    const { unmount } = render(view)
+    expect(screen.getByTestId("dock").textContent).toBe("n1")
+    unmount()
+
+    mobile.current = true
+    render(view)
+    expect(screen.queryByTestId("dock")).toBeNull()
   })
 
   it("shows the CTA to anonymous viewers and opens the sign-up dialog", () => {

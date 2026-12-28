@@ -36,6 +36,7 @@ import { ImageViewer } from "@/components/markx/image-viewer-loader"
 import { VideoViewer } from "@/components/markx/video-viewer-loader"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
 import { WorkspaceContextMenu } from "@/components/markx/workspace-context-menu"
+import { ZoomDock } from "@/components/markx/zoom-dock"
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { Button } from "@/components/ui/button"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -84,6 +85,7 @@ import {
   selectWorkspaceItems,
 } from "@/lib/markx/workspace-items"
 import { createZoomStore } from "@/lib/markx/zoom-store"
+import { createBoardViewStore } from "@/lib/markx/board-view-store"
 import { cn } from "@/lib/utils"
 
 const UNDO_TOAST_ID = "markx-undo"
@@ -192,6 +194,7 @@ export function Workspace(props: WorkspaceProps) {
       typeof window !== "undefined" && window.innerWidth < 768 ? 50 : 85
     )
   )
+  const [viewStore] = useState(createBoardViewStore)
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const [viewedImageId, setViewedImageId] = useState<string | null>(null)
   const viewed = state.images.find((i) => i.id === viewedImageId) ?? null
@@ -915,6 +918,7 @@ export function Workspace(props: WorkspaceProps) {
               onTrashArmedChange={setTrashArmed}
               onItemMoveDragChange={setItemMoveDragging}
               onZoomChange={zoomStore.set}
+              viewStore={viewStore}
               onContextPoint={setContextPoint}
               onBlankPress={handleBlankPress}
               touchSelectMode={touchSelectMode}
@@ -974,6 +978,15 @@ export function Workspace(props: WorkspaceProps) {
           }}
         />
       </ContextMenu>
+
+      {isMobile ? null : (
+        <ZoomDock
+          items={items}
+          boardApiRef={boardApiRef}
+          viewStore={viewStore}
+          zoomStore={zoomStore}
+        />
+      )}
 
       {isMobile &&
       !initialSyncBlocked &&

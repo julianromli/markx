@@ -7,6 +7,9 @@ export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
  */
 export const MAX_VIDEO_BYTES = 95 * 1000 * 1000
 
+/** Most temporary links one request may ask for. */
+export const MAX_MEDIA_LINKS = 50
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**

@@ -2,10 +2,11 @@ import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { authMiddleware, requireUser } from "@/lib/auth/middleware"
 import { assetFileName } from "@/lib/markx/asset-file-name"
-import { MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
+import { MAX_IMAGE_BYTES, MAX_MEDIA_LINKS } from "@/lib/markx/image-limits"
 import {
   fetchImageAssetForUser,
   findAssetForUser,
+  findAssetsForUser,
   uploadImageAssetForUser,
 } from "@/lib/server/assets.server"
 import { VIEW_LINK_TTL_S, createMediaPath } from "@/lib/server/media.server"
@@ -67,6 +68,28 @@ export const getMediaLink = createServerFn({ method: "GET" })
       asset,
       VIEW_LINK_TTL_S,
       data.downloadFor ? assetFileName(data.downloadFor, asset.mime) : undefined
+    )
+  })
+
+/**
+ * {@link getMediaLink} for many of the caller's own files in one query. A
+ * board asks for all videos in view, so that each plays at once when hovered.
+ */
+export const getMediaLinks = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      assetIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_MEDIA_LINKS),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const user = requireUser(context)
+    const found = await findAssetsForUser(user.id, data.assetIds)
+    return Promise.all(
+      data.assetIds.map(async (assetId) => {
+        const asset = found.get(assetId)
+        return asset ? createMediaPath(asset, VIEW_LINK_TTL_S) : null
+      })
     )
   })
 

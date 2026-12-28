@@ -162,6 +162,8 @@ export function useMarkxImageIngest(): (
       // The card renders from memory instead of reading the blob back.
       const shown = preview ?? original
       if (shown) cacheImageUrl(thumbId ?? imageId, shown)
+      // A hover plays the file right away, before its clip is ready.
+      if (original && isVideo(meta)) cacheImageUrl(imageId, original)
 
       return storeApi.actions.createImage({
         ...meta,

@@ -1,4 +1,5 @@
-import { Suspense, lazy, useContext, useEffect, useRef, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
+import type BoardPlayer from "@/components/markx/board-player"
 import { PlayIcon } from "@phosphor-icons/react/dist/csr/Play"
 import type { PointerEvent as ReactPointerEvent } from "react"
 
@@ -25,10 +26,54 @@ import type { PlaySource } from "@/lib/markx/videos"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
 
-const BoardPlayer = lazy(() => import("@/components/markx/board-player"))
+type Player = typeof BoardPlayer
+
+let loadedPlayer: Player | null = null
+
+async function loadPlayer(): Promise<Player> {
+  loadedPlayer ??= (await import("@/components/markx/board-player")).default
+  return loadedPlayer
+}
+
+/**
+ * The player, once it is there. Not `lazy`: React shows what was suspended
+ * only after 300 ms, even when the code has already arrived.
+ */
+function usePlayer(enabled: boolean): Player | null {
+  const [Player, setPlayer] = useState(() => loadedPlayer)
+  if (!Player && loadedPlayer) setPlayer(() => loadedPlayer)
+  const missing = enabled && !Player
+  useEffect(() => {
+    if (!missing) return
+    let cancelled = false
+    loadPlayer().then(
+      (loaded) => {
+        if (!cancelled) setPlayer(() => loaded)
+      },
+      // The next hover tries again.
+      () => undefined
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [missing])
+  return Player
+}
+
+/** After the board has painted; a hover before then loads it at once. */
+const PLAYER_PRELOAD_MS = 300
+let playerPreload: ReturnType<typeof setTimeout> | undefined
+
+/** The first video on a board gets the player ready for the first hover. */
+function preloadPlayer() {
+  playerPreload ??= setTimeout(
+    () => void loadPlayer().catch(() => undefined),
+    PLAYER_PRELOAD_MS
+  )
+}
 
 /** Long enough to ignore cards that slide under the pointer during a pan. */
-const HOVER_IN_MS = 120
+const HOVER_IN_MS = 80
 /** A click captures the pointer for a moment, which looks like leaving. */
 const HOVER_OUT_MS = 150
 
@@ -101,6 +146,9 @@ export function VideoCard({
   const [playSource, setPlaySource] = useState<PlaySource | null>(null)
   const [live, setLive] = useState(false)
   const [failed, setFailed] = useState(false)
+  /** The address that is playing, or that the browser refuses to play. */
+  const [settledSrc, setSettledSrc] = useState<string | null>(null)
+  const [noStill, setNoStill] = useState(false)
   const onScreen = useOnScreen(cardRef, live)
 
   const wanted =
@@ -109,6 +157,7 @@ export function VideoCard({
     !prefersReducedMotion() &&
     !failed
   const playing = wanted && onScreen
+  const Player = usePlayer(wanted)
 
   const { id, clipId, imageId } = media
   const mediaRef = useRef(media)
@@ -148,35 +197,47 @@ export function VideoCard({
     }
   }, [clipId, hasSource, live, playsClip, source, wanted])
 
+  const needsOriginal = !clipId || (hasSource && !playsClip)
+
   // Only once it is in view: a large board mounts many cards at once.
   const needsStill =
     source.kind === "own" && isVideo(media) && !media.thumbId && !!imageId
+  useEffect(preloadPlayer, [])
+  const isOwnFile = source.kind === "own" && !!imageId
   useEffect(() => {
     const card = cardRef.current
-    if (!needsStill || !card || typeof IntersectionObserver === "undefined") {
+    if (!isOwnFile || !card || typeof IntersectionObserver === "undefined") {
       return
     }
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        void ensureStill(mediaRef.current)
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      if (needsStill) {
+        void ensureStill(mediaRef.current).then((made) => setNoStill(!made))
       }
+      // Has the address at hand, so that a hover starts playing at once.
+      void resolveClip(mediaRef.current, source)
     })
     observer.observe(card)
     return () => observer.disconnect()
-  }, [needsStill])
+  }, [clipId, isOwnFile, needsStill, source])
 
   useEffect(() => {
-    const releases = [clipId, imageId]
+    // The original can be large: hold on to it only while it is what plays.
+    const releases = [clipId, needsOriginal ? imageId : undefined]
       .filter((assetId) => !!assetId)
       .map((assetId) => retainImageUrl(assetId as string))
     return () => {
       for (const release of releases) release()
     }
-  }, [clipId, imageId])
+  }, [clipId, imageId, needsOriginal])
 
   const fitSize = fitImageToWidth(media.naturalWidth, media.naturalHeight)
   const gif = isGif(media)
   const provider = media.videoUrl ? videoProvider(media.videoUrl) : null
+  const movingGif = playing && gif && !clipId
+  // Shown late (see `.media-shimmer`): most videos start before it does.
+  const waiting =
+    playing && !movingGif && settledSrc !== (playSource?.src ?? "")
   const label = gif ? "GIF" : provider ? PROVIDER_NAMES[provider] : null
 
   return (
@@ -195,17 +256,27 @@ export function VideoCard({
       }}
       {...hoverHandlers}
     >
-      <Still media={media} moving={playing && gif && !clipId} />
-      {live && playSource ? (
-        <Suspense fallback={null}>
-          <BoardPlayer
-            key={playSource.src}
-            id={id}
-            source={playSource}
-            playing={playing}
-            onError={() => setFailed(true)}
-          />
-        </Suspense>
+      {needsStill && !noStill ? (
+        <div aria-hidden className="media-placeholder absolute inset-0" />
+      ) : null}
+      <Still media={media} moving={movingGif} noStill={noStill} />
+      {live && playSource && Player ? (
+        <Player
+          key={playSource.src}
+          id={id}
+          source={playSource}
+          playing={playing}
+          onStarted={() => setSettledSrc(playSource.src)}
+          onBlocked={() => setSettledSrc(playSource.src)}
+          onError={() => setFailed(true)}
+        />
+      ) : null}
+      {waiting ? (
+        <div
+          aria-hidden
+          data-video-waiting
+          className="media-shimmer pointer-events-none absolute inset-0"
+        />
       ) : null}
       {simple ? null : (
         <>
@@ -221,7 +292,16 @@ export function VideoCard({
 }
 
 /** The image shown while nothing plays. */
-function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
+function Still({
+  media,
+  moving,
+  noStill,
+}: {
+  media: BoardImage
+  moving: boolean
+  /** Making one failed. */
+  noStill: boolean
+}) {
   const stored = usePreviewUrl(media)
   const [failedPoster, setFailedPoster] = useState<string | null>(null)
   const original = usePreviewUrl({
@@ -230,17 +310,23 @@ function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
   })
 
   const { posterUrl } = media
+  // Only a still that arrives later fades in, not every card on opening.
+  const [arrivesLate] = useState(!media.thumbId && !posterUrl)
   // A GIF without a clip plays as itself; that cannot be paused, only hidden.
   const url =
     (moving && original.url) ||
     stored.url ||
     (posterUrl !== failedPoster ? posterUrl : undefined)
-  if (!url) return null
+  if (!url) return <FirstFrame media={media} noStill={noStill} />
   return (
     <img
       src={url}
       alt=""
-      className={cn("size-full object-cover", cardMediaOutline)}
+      className={cn(
+        "relative size-full object-cover",
+        arrivesLate && "media-reveal-in",
+        cardMediaOutline
+      )}
       draggable={false}
       loading="lazy"
       decoding="async"
@@ -250,6 +336,59 @@ function Still({ media, moving }: { media: BoardImage; moving: boolean }) {
         else if (url === original.url) original.onError()
         else stored.onError()
       }}
+    />
+  )
+}
+
+/**
+ * First frame of a video that has no still and gets none here: one linked by
+ * its file address, one on a board that belongs to someone else, or one whose
+ * still could not be made.
+ */
+function FirstFrame({
+  media,
+  noStill,
+}: {
+  media: BoardImage
+  noStill: boolean
+}) {
+  const source = useContext(ImageSourceContext)
+  const [src, setSrc] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
+  const { clipId, imageId, videoUrl } = media
+  const isFile = videoUrl ? videoProvider(videoUrl) === "file" : isVideo(media)
+  const wanted =
+    isFile && (videoUrl !== undefined || source.kind !== "own" || noStill)
+  const mediaRef = useRef(media)
+  useEffect(() => {
+    mediaRef.current = media
+  })
+
+  useEffect(() => {
+    if (!wanted) return
+    let cancelled = false
+    void resolveClip(mediaRef.current, source).then((found) => {
+      if (!cancelled) setSrc(found?.src ?? null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [clipId, imageId, source, videoUrl, wanted])
+
+  if (!wanted || !src) return null
+  return (
+    <video
+      src={src}
+      muted
+      playsInline
+      preload="metadata"
+      tabIndex={-1}
+      aria-hidden
+      className={cn(
+        "media-reveal pointer-events-none relative size-full object-cover",
+        !ready && "media-reveal-hidden"
+      )}
+      onLoadedData={() => setReady(true)}
     />
   )
 }

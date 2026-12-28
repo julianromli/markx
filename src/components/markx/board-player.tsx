@@ -24,17 +24,27 @@ export default function BoardPlayer({
   id,
   source,
   playing,
+  onStarted,
+  onBlocked,
   onError,
 }: {
   id: string
   source: PlaySource
   playing: boolean
+  /** It shows moving frames. */
+  onStarted: () => void
+  /** The browser refuses to play it for now. */
+  onBlocked: () => void
   onError: () => void
 }) {
   const mediaRef = useRef<Playable | null>(null)
   const [media, setMedia] = useState<Playable | null>(null)
   const [started, setStarted] = useState(false)
   const resumed = useRef(false)
+  const onBlockedRef = useRef(onBlocked)
+  useEffect(() => {
+    onBlockedRef.current = onBlocked
+  })
 
   useEffect(() => {
     if (!media) return
@@ -44,7 +54,10 @@ export default function BoardPlayer({
     }
     // Rejects when the browser blocks it (iOS in low power mode) or when
     // `pause` comes first. The still stays up in both cases.
-    Promise.resolve(media.play()).catch(() => undefined)
+    Promise.resolve(media.play()).catch((error: unknown) => {
+      if ((error as { name?: string } | null)?.name === "AbortError") return
+      onBlockedRef.current()
+    })
   }, [media, playing])
 
   useEffect(() => {
@@ -83,12 +96,15 @@ export default function BoardPlayer({
         tabIndex={-1}
         aria-hidden
         onLoadedMetadata={resume}
-        onPlaying={() => setStarted(true)}
+        onPlaying={() => {
+          setStarted(true)
+          onStarted()
+        }}
         onError={onError}
         // The board handles every press. An embed would swallow them.
         className={cn(
-          "pointer-events-none absolute inset-0 size-full border-0 object-cover transition-opacity duration-150",
-          !started && "opacity-0"
+          "media-reveal pointer-events-none absolute inset-0 size-full border-0 object-cover",
+          !started && "media-reveal-hidden"
         )}
       />
     </Player>

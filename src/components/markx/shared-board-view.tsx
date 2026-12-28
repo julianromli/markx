@@ -33,9 +33,8 @@ type SharedBoardViewProps = {
   /** Show the "Duplicate to my workspace" button. Default true. */
   showDuplicate?: boolean
   /**
-   * When set, shows a "Log in to edit" button (top-right) that calls
-   * this. Used for an anonymous visitor holding an edit-enabled link
-   * who dismissed the login modal.
+   * When set, shows a "Log in to edit this board" button (top-right) that
+   * calls this. Used for an anonymous visitor viewing an edit-enabled link.
    */
   onRequestEdit?: () => void
   /** When set, shows a back button (top-left) that calls this. */
@@ -277,9 +276,9 @@ function SharedBoard({
       <div
         className={cn(
           "absolute top-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl bg-white/85 px-3 py-2 text-sm shadow-sm outline outline-1 outline-black/5 backdrop-blur",
-          // Leave room for the CTA pill (its width + an 8px gap) so a long
+          // Leave room for the top-right CTA (its width + an 8px gap) so a long
           // title truncates instead of sliding under it.
-          showCta &&
+          (showCta || onRequestEdit) &&
             "max-w-[calc(100%-1.5rem-var(--share-cta-w)-0.5rem)] [--share-cta-w:10rem] sm:[--share-cta-w:15.5rem]"
         )}
       >
@@ -321,7 +320,9 @@ function SharedBoard({
           onClick={onRequestEdit}
         >
           <SignInIcon className="size-4" weight="regular" />
-          Log in to edit
+          <span>
+            Log in to edit<span className="max-sm:sr-only"> this board</span>
+          </span>
         </Button>
       ) : null}
       {showCta ? <ShareCta onClick={() => setCtaAuthOpen(true)} /> : null}

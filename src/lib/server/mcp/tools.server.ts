@@ -529,7 +529,7 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
     {
       title: "View a shared link",
       description:
-        "Read the board behind a markx share link without joining it. Pass the same link to get_image and get_item to see its images and full notes.",
+        "Read the board behind a markx share link, view or edit, without joining it. Pass the same link to get_image and get_item to see its images and full notes.",
       inputSchema: linkSchema,
       annotations: READ,
     },

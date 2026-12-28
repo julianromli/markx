@@ -77,8 +77,8 @@ the tab closes before that, the next visit to the board merges and sends them.
 ## Videos
 
 A video is an item in `images` whose `mime` starts with `video/`, so sync, undo,
-sharing, and deletes need nothing extra. A GIF is an ordinary image that also
-gets a clip. The fields stay flat because merges
+sharing, and deletes need nothing extra. An animated GIF is an
+ordinary image that also gets a clip, where the browser can make one. The fields stay flat because merges
 compare them one by one.
 
 | | On the board | In the viewer |

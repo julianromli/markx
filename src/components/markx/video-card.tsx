@@ -131,7 +131,8 @@ export function VideoCard({
   useEffect(() => {
     const starting = wanted && !wasWanted.current
     wasWanted.current = wanted
-    if (!wanted || playsClip || (hasSource && !(starting && clipId))) return
+    if (!wanted || !live || playsClip) return
+    if (hasSource && !(starting && clipId)) return
     let cancelled = false
     void resolveClip(mediaRef.current, source).then((next) => {
       if (!cancelled) setPlaySource(next)
@@ -140,7 +141,7 @@ export function VideoCard({
     return () => {
       cancelled = true
     }
-  }, [clipId, hasSource, playsClip, source, wanted])
+  }, [clipId, hasSource, live, playsClip, source, wanted])
 
   useEffect(() => {
     const releases = [clipId, imageId]

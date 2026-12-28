@@ -121,7 +121,9 @@ test("a GIF without a clip moves on the hover that makes it @desktop", async ({
   const { x, y } = await centerOf(card)
   await page.mouse.move(x, y)
   await page.waitForTimeout(500)
+  // Nothing to play yet. The same hover starts the clip once it exists.
   expect(await clipAssets(page)).toBe(false)
+  await expect(card.locator("video")).toHaveCount(0)
   await card.locator("video").waitFor({ timeout: 15_000 })
   await expect.poll(async () => (await video(card)).time).toBeGreaterThan(0.1)
 })

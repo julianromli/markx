@@ -10,11 +10,12 @@ import { nanoid } from "nanoid"
  * returns without reading the keys.
  */
 const VIEW_PREFIX = "markx:board-view:"
-/** The last day (UTC) whose views are in Postgres. */
-const FLUSHED_KEY = "markx:board-views-flushed"
+/** One key for each day (UTC) whose views are in Postgres. */
+const FLUSHED_PREFIX = "markx:board-views-flushed:"
 const DAY_MS = 24 * 60 * 60 * 1000
-/** Days a missed cron run can catch up on. */
-const KEPT_DAYS = 3
+/** Days that a failed cron run can be caught up on. */
+const KEPT_DAYS = 14
+const KEPT_TTL_S = ((KEPT_DAYS + 1) * DAY_MS) / 1000
 const MAX_SEED_LENGTH = 128
 
 export type BoardViews = {
@@ -40,7 +41,7 @@ export async function noteBoardView(
 ): Promise<void> {
   const kv = await getKv()
   await kv.put(`${VIEW_PREFIX}${dayOf(now)}:${boardId}:${nanoid()}`, "", {
-    expirationTtl: ((KEPT_DAYS + 1) * DAY_MS) / 1000,
+    expirationTtl: KEPT_TTL_S,
     metadata: {
       seed: seed.slice(0, MAX_SEED_LENGTH),
       at: now,
@@ -74,10 +75,14 @@ async function listViews(
 
 /** Days not in Postgres yet, newest first, today included. */
 async function pendingDays(kv: KVNamespace, now: number): Promise<string[]> {
-  const flushed = (await kv.get(FLUSHED_KEY)) ?? ""
+  const flushed = new Set(
+    (await kv.list({ prefix: FLUSHED_PREFIX })).keys.map(({ name }) =>
+      name.slice(FLUSHED_PREFIX.length)
+    )
+  )
   return Array.from({ length: KEPT_DAYS + 1 }, (_, i) =>
     dayOf(now - i * DAY_MS)
-  ).filter((day) => day > flushed)
+  ).filter((day) => !flushed.has(day))
 }
 
 /** Views of a board that Postgres does not count yet. */
@@ -105,7 +110,11 @@ export async function readPendingBoardViews(
 
 /**
  * Daily cron entry. Adds the views of every finished day with `save`, one day
- * at a time, and skips the database when there were none.
+ * at a time, and skips the database when there were none. It runs hours after
+ * midnight UTC, long after the last view of a day is visible everywhere.
+ *
+ * KV and Postgres cannot commit together. If a day is saved and then cannot be
+ * marked, it is counted again. That is rare, and fine for a view counter.
  */
 export async function flushBoardViews(
   save: (views: BoardViews[]) => Promise<void>,
@@ -113,12 +122,21 @@ export async function flushBoardViews(
 ): Promise<void> {
   const kv = await getKv()
   const today = dayOf(now)
-  const finished = (await pendingDays(kv, now)).filter((day) => day < today)
-  for (const day of finished.reverse()) {
-    const views = await listViews(kv, `${VIEW_PREFIX}${day}:`)
-    if (views.length > 0) await save(views)
-    // Counted again tomorrow if this fails, so try twice.
-    const markFlushed = () => kv.put(FLUSHED_KEY, day)
-    await markFlushed().catch(markFlushed)
+  const errors: unknown[] = []
+  for (const day of (await pendingDays(kv, now)).reverse()) {
+    if (day >= today) continue
+    try {
+      const views = await listViews(kv, `${VIEW_PREFIX}${day}:`)
+      if (views.length > 0) await save(views)
+      const markFlushed = () =>
+        kv.put(FLUSHED_PREFIX + day, "", { expirationTtl: KEPT_TTL_S })
+      await markFlushed().catch(markFlushed)
+    } catch (error) {
+      // The other days do not depend on this one, which is tried again.
+      errors.push(error)
+    }
+  }
+  if (errors.length > 0) {
+    throw new AggregateError(errors, "Some board views were not saved")
   }
 }

@@ -47,10 +47,13 @@ vi.mock("cloudflare:workers", () => ({
         if (fake.kvDown) throw new Error("KV is down")
         return fake.kv.get(key) ?? null
       },
-      getWithMetadata: async (key: string) => ({
-        value: fake.kv.get(key) ?? null,
-        metadata: fake.kvMetadata.get(key) ?? null,
-      }),
+      getWithMetadata: async (key: string) => {
+        if (fake.kvDown) throw new Error("KV is down")
+        return {
+          value: fake.kv.get(key) ?? null,
+          metadata: fake.kvMetadata.get(key) ?? null,
+        }
+      },
       put: async (
         key: string,
         value: string,

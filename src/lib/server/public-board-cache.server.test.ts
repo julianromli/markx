@@ -116,6 +116,20 @@ describe("cachedPublicBoard", () => {
     }
   )
 
+  it("stores nothing until the link change must have been committed", async () => {
+    vi.useFakeTimers()
+    await forgetPublicBoards(["tok"])
+    // Reads the old state, because the change is not committed yet.
+    await cachedPublicBoard("tok", async () => board())
+    expect(await cachedPublicBoard("tok", async () => null)).toBeNull()
+
+    vi.advanceTimersByTime(60_000)
+    const load = vi.fn(async () => board())
+    await cachedPublicBoard("tok", load)
+    await cachedPublicBoard("tok", load)
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
   it("stores nothing for a link that grants nothing", async () => {
     await cachedPublicBoard("made-up", async () => null)
     expect(objects.size).toBe(0)

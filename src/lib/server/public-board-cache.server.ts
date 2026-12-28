@@ -19,14 +19,25 @@ export type PublicBoard = {
   files: Record<string, { objectKey: string; mime: string }>
 }
 
-/** Without `board`, the object only marks that nothing usable is stored. */
-type StoredBoard = { id: string; loadedAt: number; board?: PublicBoard }
+/** Without `board`, the object only marks that the last copy was dropped. */
+type StoredBoard = {
+  id: string
+  loadedAt: number
+  board?: PublicBoard
+  /** Store no copy before this time (ms). */
+  heldUntil?: number
+}
 
 /**
  * Also the longest a board can stay outdated if a version marker got lost. The
  * markers must outlive it, see `VERSION_EXPIRATION_TTL_S`.
  */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000
+/**
+ * A copy is dropped just before the change commits. Visits that start in this
+ * time may still read the old state, so they must not store what they read.
+ */
+const HOLD_MS = 60 * 1000
 /** Generated tokens and custom names are far shorter. */
 const MAX_TOKEN_LENGTH = 200
 
@@ -77,6 +88,7 @@ export async function cachedPublicBoard(
   if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) return null
 
   let etag: string | undefined
+  let held = false
   try {
     const object = await (await getBucket()).get(boardKey(token))
     if (object) {
@@ -85,6 +97,7 @@ export async function cachedPublicBoard(
       if (!fresh && stored.board && (await isCurrent(stored))) {
         return stored.board
       }
+      held = (stored.heldUntil ?? 0) > Date.now()
     }
   } catch (error) {
     console.warn("[markx public board] could not read the copy", error)
@@ -94,7 +107,7 @@ export async function cachedPublicBoard(
   const loadedAt = Date.now()
   const board = await load()
   // Made-up links must not fill the bucket.
-  if (!board) return null
+  if (!board || held) return board
   try {
     await putBoard(
       await getBucket(),
@@ -110,8 +123,8 @@ export async function cachedPublicBoard(
 
 /**
  * Drop the copies under `tokens`. Call it when a link shows or grants something
- * else (see `changeLink`). Throws when it fails, because an old copy could then
- * still answer.
+ * else, in the transaction that changes it (see `changeLink`), and let it undo
+ * the change when it throws: an old copy could then still answer.
  *
  * Edits of the board's content need no call. They raise the workspace version.
  */
@@ -121,7 +134,11 @@ export async function forgetPublicBoards(
   const bucket = await getBucket()
   await Promise.all(
     tokens.map(async (token) => {
-      const forget = () => putBoard(bucket, token, { loadedAt: 0 })
+      const forget = () =>
+        putBoard(bucket, token, {
+          loadedAt: 0,
+          heldUntil: Date.now() + HOLD_MS,
+        })
       await forget().catch(forget)
     })
   )

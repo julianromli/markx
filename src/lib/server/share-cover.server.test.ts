@@ -2,20 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { getShareMeta, serveShareCover } from "@/lib/server/share-cover.server"
 import { shareCoverHtml } from "@/lib/server/share-cover-html"
-import type { ShareCoverSource } from "@/lib/server/shared-board.server"
+import type { PublicBoard } from "@/lib/server/public-board-cache.server"
 
-const { loadPublicBoard, findOwnerImageKeys } = vi.hoisted(() => ({
-  loadPublicBoard: vi.fn(),
-  findOwnerImageKeys: vi.fn(),
-}))
-vi.mock("@/lib/server/shared-board.server", () => ({ findOwnerImageKeys }))
+const { loadPublicBoard } = vi.hoisted(() => ({ loadPublicBoard: vi.fn() }))
 vi.mock("@/lib/server/public-board.server", () => ({ loadPublicBoard }))
 
-const source = (pictures: number, coverStyle = "board"): ShareCoverSource => ({
+const source = (pictures: number, coverStyle = "board"): PublicBoard => ({
   boardId: "b1",
   ownerUserId: "u1",
   title: "Refs",
   coverStyle,
+  version: 1,
+  updatedAt: "",
+  allowEdit: false,
+  workspaceVersion: 1,
+  files: Object.fromEntries(
+    Array.from({ length: pictures }, (_, i) => [
+      `a${i}`,
+      { objectKey: `key${i}`, mime: "image/png" },
+    ])
+  ),
   slice: {
     folders: [{ id: "f", name: "Refs", x: 0, y: 0, z: 1 }],
     bookmarks: [],
@@ -86,9 +92,6 @@ beforeEach(() => {
   for (let i = 0; i < 8; i++) {
     objects.set(`key${i}`, { body: new Uint8Array([i]), type: "image/png" })
   }
-  findOwnerImageKeys.mockImplementation((_owner, ids: string[]) =>
-    Promise.resolve(new Map(ids.map((id) => [id, id.replace("a", "key")])))
-  )
   quickAction.mockImplementation(() =>
     Promise.resolve(new Response("jpeg", { status: 200 }))
   )
@@ -113,6 +116,14 @@ describe("serveShareCover", () => {
     loadPublicBoard.mockResolvedValue({ ...source(6), title: "Renamed" })
     await request()
     expect(quickAction).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads the board again when a picture finished uploading later", async () => {
+    loadPublicBoard.mockResolvedValueOnce({ ...source(6), files: {} })
+    loadPublicBoard.mockResolvedValueOnce(source(6))
+    expect((await request())?.status).toBe(200)
+    expect(loadPublicBoard).toHaveBeenLastCalledWith("tok", { fresh: true })
+    expect(quickAction).toHaveBeenCalledTimes(1)
   })
 
   it("sends crawlers to the default image when there is no cover", async () => {

@@ -6,14 +6,13 @@ import {
   readPendingBoardViews,
 } from "@/lib/server/board-views.server"
 
-/** KV in memory, with pages of two keys. */
+/** KV in memory, with pages of two views. */
 const { keys } = vi.hoisted(() => ({
   keys: new Map<string, { value: string; metadata: unknown }>(),
 }))
 vi.mock("cloudflare:workers", () => ({
   env: {
     OAUTH_KV: {
-      get: async (key: string) => keys.get(key)?.value ?? null,
       put: async (
         key: string,
         value: string,
@@ -26,13 +25,14 @@ vi.mock("cloudflare:workers", () => ({
           .filter((name) => name.startsWith(options.prefix))
           .sort()
         const start = Number(options.cursor ?? 0)
+        const end = start + (options.prefix.includes("-view:") ? 2 : 1000)
         return {
-          keys: names.slice(start, start + 2).map((name) => ({
+          keys: names.slice(start, end).map((name) => ({
             name,
             metadata: keys.get(name)?.metadata,
           })),
-          list_complete: start + 2 >= names.length,
-          cursor: String(start + 2),
+          list_complete: end >= names.length,
+          cursor: String(end),
         }
       },
     },
@@ -78,11 +78,19 @@ describe("board views", () => {
     ])
   })
 
-  it("tries a day again when saving it failed", async () => {
-    await noteBoardView("a", "seed", today - DAY)
+  it("tries a failed day again without holding up the others", async () => {
+    await noteBoardView("a", "first", today - 2 * DAY)
+    await noteBoardView("a", "second", today - DAY)
     const save = vi.fn().mockRejectedValueOnce(new Error("database"))
-    await expect(flushBoardViews(save, today)).rejects.toThrow("database")
+    await expect(flushBoardViews(save, today)).rejects.toThrow("not saved")
+    expect(await readPendingBoardViews("a", today)).toEqual({
+      count: 1,
+      seeds: ["first"],
+    })
     await flushBoardViews(save, today + DAY)
-    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledTimes(3)
+    expect(save).toHaveBeenLastCalledWith([
+      { boardId: "a", count: 1, seeds: ["first"] },
+    ])
   })
 })

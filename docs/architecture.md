@@ -150,11 +150,15 @@ counts too: its endpoints, the JWKS one included, read from the same database.
   version, and when the next deleted image is due for cleanup. They are hints;
   Postgres stays the source of truth. Call `publishWorkspaceVersion` after every
   committed write to `workspaces`.
-- Visitors of a share link who are not signed in get a copy of the board from R2
-  (`public-boards/`), which also answers its images and link preview. It is
-  compared with the workspace version above, so edits show up within about a
-  minute. Anything that changes what a link shows or grants must go through
-  `changeLink`, which drops the copy at once.
+- Visitors of a share link who are not signed in usually get a copy of the board
+  from R2 (`public-boards/`). It also answers the link preview, and images for
+  everyone who opens the link. Postgres is read when there is no current copy,
+  when R2 fails, and for an image that the copy does not have.
+- The copy is compared with the workspace version above, so edits of the board
+  normally show up within about a minute. If a version marker got lost, it takes
+  until the next save, or a day at most.
+- Changes to the link itself (access, address, preview style, unsharing) must go
+  through `changeLink`, which drops the copy at once.
 - Board views collect in KV. The daily cron adds them to Postgres.
 - `startActivePoll` polls only while someone uses the tab.
 

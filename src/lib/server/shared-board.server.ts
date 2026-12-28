@@ -259,27 +259,6 @@ export async function loadShareCoverSource(
   }
 }
 
-/** Object keys of a board owner's images, by asset id. */
-export async function findOwnerImageKeys(
-  ownerUserId: string,
-  imageIds: string[]
-): Promise<Map<string, string>> {
-  if (imageIds.length === 0) return new Map()
-  const rows = await withDb(({ db }) =>
-    db
-      .select({ id: assets.id, objectKey: assets.objectKey })
-      .from(assets)
-      .where(
-        and(
-          eq(assets.userId, ownerUserId),
-          inArray(assets.id, imageIds),
-          isNull(assets.deletedAt)
-        )
-      )
-  )
-  return new Map(rows.map((row) => [row.id, row.objectKey]))
-}
-
 export type CreateSharedBoardResult =
   | { ok: true; boardId: string; token: string }
   | { ok: false; reason: "folder_not_found" }
@@ -943,26 +922,24 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0]
 
 /**
  * Change what a board's link shows or grants, and drop the public copies under
- * its old and new address.
+ * its old and new address. The caller checks that the user owns the board.
  *
- * Dropping them inside the transaction undoes the change when it fails, so
- * nobody is told that a link is off while a copy still answers. Dropping them
- * again afterwards catches a visitor who read the old state before the commit.
+ * The copies go first and the commit comes last, so the change is undone when
+ * they cannot be dropped. Nobody is told that a link is off while a copy still
+ * answers.
  */
-async function changeLink<T>(
+function changeLink<T>(
   db: Database,
   boardId: string,
   change: (tx: Transaction) => Promise<T>
 ): Promise<T> {
-  const { result, tokens } = await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const before = await linkTokens(tx, boardId)
-    const changed = await change(tx)
-    const all = [...new Set([...before, ...(await linkTokens(tx, boardId))])]
-    await forgetPublicBoards(all)
-    return { result: changed, tokens: all }
+    const result = await change(tx)
+    const after = await linkTokens(tx, boardId)
+    await forgetPublicBoards([...new Set([...before, ...after])])
+    return result
   })
-  await forgetPublicBoards(tokens)
-  return result
 }
 
 export async function getSharedBoardAccessForUser(
@@ -1143,18 +1120,14 @@ export async function updateCoverStyleForUser(
   coverStyle: ShareCoverStyle
 ): Promise<boolean> {
   return withDb(async ({ db }) => {
-    const result = await changeLink(db, boardId, (tx) =>
+    if (!(await requireBoardOwner(db, userId, boardId))) return false
+    await changeLink(db, boardId, (tx) =>
       tx
         .update(sharedBoards)
         .set({ coverStyle })
-        .where(
-          and(
-            eq(sharedBoards.id, boardId),
-            eq(sharedBoards.ownerUserId, userId)
-          )
-        )
+        .where(eq(sharedBoards.id, boardId))
     )
-    return result.count > 0
+    return true
   })
 }
 

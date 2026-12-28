@@ -489,12 +489,12 @@ export function sharedBoardEditsStore(
   const closed = new Promise<void>((resolve) => {
     releaseLocks = resolve
   })
-  /** False when another view has the lock. */
+  /** False when another view has the lock, or when that cannot be known. */
   const lock = (key: string) =>
     new Promise<boolean>((resolve) => {
-      // Missing in old browsers, where every record counts as left behind.
+      // Missing in old browsers, which then never restore anything.
       const locks = navigator.locks as LockManager | undefined
-      if (!locks) return resolve(true)
+      if (!locks) return resolve(false)
       locks
         .request(key, { ifAvailable: true }, (granted) => {
           resolve(granted !== null)

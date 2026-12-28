@@ -102,21 +102,27 @@ describe("SharedBoardSyncEngine", () => {
     ])
   })
 
-  /** Stored records, and which of them belong to an open view. */
-  type Device = { records: Map<string, SharedBoardEdits>; open: Set<string> }
-  const createDevice = (): Device => ({ records: new Map(), open: new Set() })
+  /** Stored records, and which of them an open view has locked. */
+  type Device = { records: Map<string, SharedBoardEdits>; locked: Set<string> }
+  const createDevice = (): Device => ({
+    records: new Map(),
+    locked: new Set(),
+  })
 
   let nextView = 0
   /** Slow like IndexedDB, so edits can arrive while it is busy. */
   function fakeEditsStore(device: Device): SharedBoardEditsStore {
     const own = `view-${(nextView += 1)}`
-    device.open.add(own)
+    const locks = [own]
+    device.locked.add(own)
     let loaded: string[] = []
     const slow = () => new Promise((resolve) => setTimeout(resolve, 10))
     return {
       load: async () => {
         await slow()
-        loaded = [...device.records.keys()].filter((k) => !device.open.has(k))
+        loaded = [...device.records.keys()].filter((k) => !device.locked.has(k))
+        for (const key of loaded) device.locked.add(key)
+        locks.push(...loaded)
         return loaded.map((key) => device.records.get(key)!)
       },
       set: async (edits) => {
@@ -126,7 +132,7 @@ describe("SharedBoardSyncEngine", () => {
         for (const key of [...replaced, own]) device.records.delete(key)
         if (copy) device.records.set(own, copy)
       },
-      close: () => void device.open.delete(own),
+      close: () => locks.forEach((key) => device.locked.delete(key)),
     }
   }
 
@@ -339,6 +345,26 @@ describe("SharedBoardSyncEngine", () => {
     expect(positions([...device.records.values()][0].state)).toEqual(expected)
     expect(device.records.size).toBe(1)
     expect(positions(server.state)).toEqual({ a: 0, b: 0 })
+  })
+
+  it("restores edits in only one of two tabs opened together", async () => {
+    const device = createDevice()
+    const { server, save, engine, settle, open } = createServer(
+      twoNotes(),
+      device
+    )
+    save.mockRejectedValueOnce(new Error("network"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    await settle()
+    engine.destroy()
+    save.mockClear()
+
+    open()
+    open()
+    await settle()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(positions(server.state)).toEqual({ a: 500, b: 0 })
+    expect(device.records.size).toBe(0)
   })
 
   it("leaves the edits of another open tab to that tab", async () => {

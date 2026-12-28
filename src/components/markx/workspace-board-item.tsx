@@ -69,7 +69,7 @@ export const WorkspaceBoardItem = memo(
           note={item.data}
           selected={selected}
           editing={editing}
-          scrollable={readOnly}
+          readOnly={readOnly}
           onCommit={(content, session) =>
             onCommitNote(item.id, content, session)
           }

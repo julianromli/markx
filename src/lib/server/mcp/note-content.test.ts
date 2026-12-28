@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import { markdownToNoteHtml, noteHtmlToText } from "./note-content"
+import { noteHtmlToText } from "@/lib/markx/note-text"
+import { markdownToNoteHtml } from "./note-content"
 
 describe("markdownToNoteHtml", () => {
   it("renders the formatting the note editor supports", () => {

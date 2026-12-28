@@ -16,6 +16,7 @@ import {
 } from "@/lib/markx/image-urls"
 import { resolvePreview } from "@/lib/markx/images"
 import type { ResolvedPreview } from "@/lib/markx/images"
+import { isVideo } from "@/lib/markx/video"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
 
@@ -35,7 +36,11 @@ type PreviewUrl = {
 export function usePreviewUrl({
   imageId,
   thumbId,
-}: Pick<BoardImage, "imageId" | "thumbId">): PreviewUrl {
+  mime,
+}: Pick<BoardImage, "imageId" | "thumbId"> &
+  Partial<Pick<BoardImage, "mime">>): PreviewUrl {
+  // The original of a video is large and no image.
+  const fallbackId = mime && isVideo({ mime }) ? "" : imageId
   const source = useContext(ImageSourceContext)
   const [failedIds, setFailedIds] = useState<readonly string[]>([])
   const [resolved, setResolved] = useState<{
@@ -46,10 +51,10 @@ export function usePreviewUrl({
   /** The preview, then the original, without those that failed to render. */
   const candidates = useMemo(
     () =>
-      [...new Set([thumbId ?? imageId, imageId])].filter(
-        (id) => !failedIds.includes(id)
+      [...new Set([thumbId ?? fallbackId, fallbackId])].filter(
+        (id) => id !== "" && !failedIds.includes(id)
       ),
-    [failedIds, imageId, thumbId]
+    [failedIds, fallbackId, thumbId]
   )
   const assetId = candidates.at(0)
 
@@ -64,11 +69,13 @@ export function usePreviewUrl({
   const pending = assetId !== undefined && readyUrl === undefined
 
   useEffect(() => {
-    const releases = [thumbId ?? imageId, imageId].map(retainImageUrl)
+    const releases = [thumbId ?? fallbackId, fallbackId]
+      .filter((id) => id !== "")
+      .map(retainImageUrl)
     return () => {
       for (const release of releases) release()
     }
-  }, [imageId, thumbId])
+  }, [fallbackId, thumbId])
 
   useEffect(() => {
     if (!pending) return

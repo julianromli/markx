@@ -32,7 +32,7 @@ async function addImage(page: Page): Promise<{ card: Locator; png: Buffer }> {
   await openBoard(page)
   const png = await makePng(page)
   await page
-    .locator('input[type="file"]')
+    .locator('input[accept="image/*"]')
     .setInputFiles({ name: "ref.png", mimeType: "image/png", buffer: png })
   const card = page.locator('[data-board-item][aria-label="Image"]')
   await card.locator("img").waitFor()

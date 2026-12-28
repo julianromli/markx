@@ -16,6 +16,7 @@ import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGl
 import { NoteBlankIcon } from "@phosphor-icons/react/dist/csr/NoteBlank"
 import { QuestionIcon } from "@phosphor-icons/react/dist/csr/Question"
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork"
+import { VideoCameraIcon } from "@phosphor-icons/react/dist/csr/VideoCamera"
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 
 import homeIcon from "@/assets/markx/header/home.svg"
@@ -63,7 +64,7 @@ type BreadcrumbItem = {
   imageSrc?: string
 }
 
-export type CreateAction = "note" | "link" | "board" | "image"
+export type CreateAction = "note" | "link" | "board" | "image" | "video"
 
 type AppShellProps = {
   title: string
@@ -98,6 +99,7 @@ const TOOLS: Array<{
   { action: "link", label: "Link", icon: LinkIcon },
   { action: "board", label: "Folder", icon: FolderSimpleIcon },
   { action: "image", label: "Image", icon: ImageIcon },
+  { action: "video", label: "Video", icon: VideoCameraIcon },
 ]
 
 /**

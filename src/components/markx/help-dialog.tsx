@@ -10,6 +10,7 @@ import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple"
 import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { NoteBlankIcon } from "@phosphor-icons/react/dist/csr/NoteBlank"
 import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image"
+import { VideoCameraIcon } from "@phosphor-icons/react/dist/csr/VideoCamera"
 import { HandIcon } from "@phosphor-icons/react/dist/csr/Hand"
 import { KeyboardIcon } from "@phosphor-icons/react/dist/csr/Keyboard"
 import { CloudIcon } from "@phosphor-icons/react/dist/csr/Cloud"
@@ -128,6 +129,10 @@ function BasicsSection() {
     {
       icon: <ImageIcon className="size-4" weight="regular" />,
       text: "Choose Image or paste an image onto the board. Double-click or double-tap it to view, copy, or download the original.",
+    },
+    {
+      icon: <VideoCameraIcon className="size-4" weight="regular" />,
+      text: "Choose Video to upload one or to add a YouTube, Vimeo, Twitch, or Wistia link. Videos and GIFs play while you point at them, or select them on touch. Double-click or double-tap to watch in full.",
     },
     {
       icon: <HandIcon className="size-4" weight="regular" />,

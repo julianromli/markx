@@ -102,6 +102,7 @@ describe("workspace item helpers", () => {
       bookmarks: 1,
       notes: 1,
       images: 1,
+      videos: 0,
     })
   })
 })

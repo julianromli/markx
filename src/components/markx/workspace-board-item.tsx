@@ -5,9 +5,11 @@ import { FolderIcon } from "./folder-icon"
 import { ImageCard } from "./image-card"
 import { NoteCard } from "./note-card"
 import { SimpleCard } from "./simple-card"
+import { VideoCard } from "./video-card"
 
 import type { BoardItemModel } from "@/lib/markx/geometry"
 import type { Note } from "@/lib/markx/types"
+import { isPlayable } from "@/lib/markx/video"
 
 type WorkspaceBoardItemProps = {
   item: BoardItemModel
@@ -62,6 +64,17 @@ export const WorkspaceBoardItem = memo(
           contents={folderContentsLabel}
           selected={selected}
           shared={shared}
+        />
+      )
+    }
+    // Before the simple cards: a video plays on hover at every zoom.
+    if (item.kind === "image" && isPlayable(item.data)) {
+      return (
+        <VideoCard
+          media={item.data}
+          selected={selected}
+          interacting={interacting}
+          simple={simple}
         />
       )
     }

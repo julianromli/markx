@@ -1,8 +1,8 @@
+import { assetFileName } from "./asset-file-name"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   OWN_IMAGES,
-  imageFileName,
   prepareImage,
   previewSize,
   resolveImageBlob,
@@ -88,11 +88,11 @@ describe("resolvePreview", () => {
   })
 })
 
-describe("imageFileName", () => {
+describe("assetFileName", () => {
   it("uses the original's own format", () => {
-    expect(imageFileName("a", "image/png")).toBe("markx-a.png")
-    expect(imageFileName("a", "image/jpeg")).toBe("markx-a.jpg")
-    expect(imageFileName("a", "image/svg+xml")).toBe("markx-a.svg")
+    expect(assetFileName("a", "image/png")).toBe("markx-a.png")
+    expect(assetFileName("a", "image/jpeg")).toBe("markx-a.jpg")
+    expect(assetFileName("a", "image/svg+xml")).toBe("markx-a.svg")
   })
 })
 

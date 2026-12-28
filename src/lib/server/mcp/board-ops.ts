@@ -33,6 +33,7 @@ import type {
   MarkxState,
   Note,
 } from "@/lib/markx/types"
+import { isVideo, videoProvider } from "@/lib/markx/video"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import type { WorkspaceLocation } from "@/lib/markx/workspace-items"
 import { ToolError } from "@/lib/server/mcp/tool-error"
@@ -304,7 +305,7 @@ export function renameItem(
     }
   }
   throw new ToolError(
-    `Only folders and bookmarks have a name; "${id}" is ${item.kind === "note" ? "a note (use update_note)" : "an image"}.`
+    `Only folders and bookmarks have a name; "${id}" is ${item.kind === "note" ? "a note (use update_note)" : "an image or a video"}.`
   )
 }
 
@@ -441,6 +442,23 @@ export function describeItem(
       }
     }
     case "image":
+      if (isVideo(item.data)) {
+        const { videoUrl } = item.data
+        const provider = videoUrl ? videoProvider(videoUrl) : null
+        return {
+          id: item.id,
+          kind: "video",
+          folder_id: item.data.folderId,
+          title: item.data.title,
+          // An uploaded file comes from get_video, which makes its link.
+          ...(videoUrl
+            ? { source_url: videoUrl, provider }
+            : { mime: item.data.mime }),
+          natural_width: item.data.naturalWidth,
+          natural_height: item.data.naturalHeight,
+          ...rect,
+        }
+      }
       return {
         id: item.id,
         kind: "image",
@@ -486,7 +504,9 @@ export function searchItems(
           ? [item.data.title, item.data.url, item.data.description].join(" ")
           : item.kind === "note"
             ? noteHtmlToText(item.data.content)
-            : null
+            : item.data.videoUrl
+              ? [item.data.title, item.data.videoUrl].join(" ")
+              : null
     if (text == null) return false
     const haystack = text.toLowerCase()
     return words.every((word) => haystack.includes(word))

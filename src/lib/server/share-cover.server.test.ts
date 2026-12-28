@@ -124,6 +124,13 @@ describe("serveShareCover", () => {
     expect((await request())?.status).toBe(200)
     expect(loadPublicBoard).toHaveBeenLastCalledWith("tok", { fresh: true })
     expect(quickAction).toHaveBeenCalledTimes(1)
+
+    // The link was turned off in the meantime.
+    objects.delete("share-covers/b1/board.jpg")
+    loadPublicBoard.mockResolvedValueOnce({ ...source(6), files: {} })
+    loadPublicBoard.mockResolvedValueOnce(null)
+    expect((await request())?.status).toBe(302)
+    expect(quickAction).toHaveBeenCalledTimes(1)
   })
 
   it("sends crawlers to the default image when there is no cover", async () => {

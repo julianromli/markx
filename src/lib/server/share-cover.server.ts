@@ -214,8 +214,8 @@ export async function serveShareCover(
   )
   const board = isComplete
     ? source
-    : ((await loadPublicBoard(token, { fresh: true }).catch(() => null)) ??
-      source)
+    : await loadPublicBoard(token, { fresh: true }).catch(() => source)
+  if (!board) return missing(404)
   const drawing = drawCover(env, board, cover, style, version)
   // Crawlers give up early. Finish anyway, so their next try finds the cover.
   ctx.waitUntil(drawing)

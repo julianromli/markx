@@ -1121,13 +1121,13 @@ export async function updateCoverStyleForUser(
 ): Promise<boolean> {
   return withDb(async ({ db }) => {
     if (!(await requireBoardOwner(db, userId, boardId))) return false
-    await changeLink(db, boardId, (tx) =>
+    const result = await changeLink(db, boardId, (tx) =>
       tx
         .update(sharedBoards)
         .set({ coverStyle })
         .where(eq(sharedBoards.id, boardId))
     )
-    return true
+    return result.count > 0
   })
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  cameraShowsAny,
   cullItems,
   cullRegion,
   isFarZoom,
@@ -155,5 +156,32 @@ describe("isFarZoom", () => {
     expect(isFarZoom(0.39, false)).toBe(true)
     expect(isFarZoom(0.42, true)).toBe(true)
     expect(isFarZoom(0.45, true)).toBe(false)
+  })
+})
+
+describe("cameraShowsAny", () => {
+  const viewport = { width: 1000, height: 800 }
+  const folders: BoardItemModel[] = [
+    {
+      id: "f",
+      kind: "folder",
+      data: { id: "f", name: "", x: 500, y: 400, z: 1 },
+    },
+  ]
+
+  it("tells whether an item is in view at the camera's zoom", () => {
+    expect(cameraShowsAny({ x: 0, y: 0, zoom: 1 }, folders, viewport)).toBe(
+      true
+    )
+    expect(cameraShowsAny({ x: 0, y: 0, zoom: 3 }, folders, viewport)).toBe(
+      false
+    )
+    expect(cameraShowsAny({ x: -1200, y: 0, zoom: 3 }, folders, viewport)).toBe(
+      false
+    )
+    expect(
+      cameraShowsAny({ x: -1200, y: -1000, zoom: 3 }, folders, viewport)
+    ).toBe(true)
+    expect(cameraShowsAny({ x: 0, y: 0, zoom: 1 }, [], viewport)).toBe(false)
   })
 })

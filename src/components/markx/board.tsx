@@ -20,6 +20,8 @@ import { useCoarsePointer } from "@/hooks/use-coarse-pointer"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { vibrateDeleteFeedback } from "@/lib/markx/delete-dock"
 import { cn } from "@/lib/utils"
+import { readBoardCamera, saveBoardCamera } from "@/lib/markx/board-camera"
+import { cameraShowsAny } from "@/lib/markx/culling"
 import { BoardGesture } from "@/lib/markx/board-gesture"
 import type {
   GestureContext,
@@ -118,6 +120,11 @@ type BoardProps = {
   getItemLabel?: (item: BoardItemModel) => string
   editingId?: string
   boardApiRef?: React.RefObject<BoardApi | null>
+  /**
+   * Remember the pan and zoom under this name and reopen there. Read once, on
+   * mount: give each board its own React key.
+   */
+  cameraKey?: string
   className?: string
 }
 
@@ -195,6 +202,7 @@ export function Board({
   getItemLabel,
   editingId,
   boardApiRef,
+  cameraKey,
   className,
 }: BoardProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -216,13 +224,19 @@ export function Board({
   // notes, folders) are visible without an immediate pinch-out. The lazy
   // initializer reads window once on the client; the wrapper div carries
   // `suppressHydrationWarning` to absorb the resulting style delta from SSR.
+  const [savedCamera] = useState(() =>
+    cameraKey === undefined ? null : readBoardCamera(cameraKey)
+  )
   const [initialCamera] = useState<Camera>(() => {
+    if (savedCamera) return savedCamera
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       return { x: 16, y: 24, zoom: 0.5 }
     }
     return { x: 80, y: 40, zoom: 0.85 }
   })
   const cameraRef = useRef(initialCamera)
+  /** The camera as opened or last saved; anything else is worth saving. */
+  const settledCameraRef = useRef(initialCamera)
   const lastNotifiedZoomRef = useRef(Math.round(initialCamera.zoom * 100))
   const sizeRef = useRef({ width: 0, height: 0 })
   const layerRef = useRef<HTMLDivElement>(null)
@@ -308,6 +322,22 @@ export function Board({
     }
   }, [])
 
+  const saveCamera = useCallback(() => {
+    const { current: camera } = cameraRef
+    if (cameraKey === undefined || camera === settledCameraRef.current) return
+    if (saveBoardCamera(cameraKey, camera)) settledCameraRef.current = camera
+  }, [cameraKey])
+
+  // Jumps (centering an item) never "come to rest", and a tab can close
+  // mid-pan, so save on the way out too.
+  useEffect(() => {
+    window.addEventListener("pagehide", saveCamera)
+    return () => {
+      window.removeEventListener("pagehide", saveCamera)
+      saveCamera()
+    }
+  }, [saveCamera])
+
   const markCameraMoving = useCallback(() => {
     if (cameraIdleTimerRef.current != null) {
       clearTimeout(cameraIdleTimerRef.current)
@@ -316,8 +346,9 @@ export function Board({
       cameraIdleTimerRef.current = null
       drawnZoomRef.current = null
       setLayerHint(false)
+      saveCamera()
     }, CAMERA_IDLE_MS)
-  }, [setLayerHint])
+  }, [saveCamera, setLayerHint])
 
   /**
    * While the camera moves, `will-change` lets the compositor scale the
@@ -602,19 +633,47 @@ export function Board({
     return () => observer.disconnect()
   }, [updateCulling])
 
-  // Phones open on a fixed camera that cut items off; fit them on first
-  // paint instead, without zooming past the old 50% default.
-  const firstFitDoneRef = useRef(false)
+  // The host shows the zoom, and does not know where this board opened.
   useLayoutEffect(() => {
-    if (firstFitDoneRef.current) return
+    onZoomChangeRef.current?.(Math.round(initialCamera.zoom * 100))
+  }, [initialCamera])
+
+  // Phones open on a fixed camera that cut items off; fit them on first
+  // paint instead, without zooming past the old 50% default. A remembered
+  // camera is kept, unless the items have since moved out of its view. Items
+  // can come from the local cache first, so check again when they change, for
+  // as long as nobody has moved the camera.
+  const autoCameraRef = useRef<Camera | null>(null)
+  useLayoutEffect(() => {
     const viewport = viewportRef.current
     if (!viewport || typeof window === "undefined") return
-    if (window.innerWidth >= 768 || items.length === 0) return
-    firstFitDoneRef.current = true
-    commitCamera(
-      cameraFitContentAtMost(items, viewport.getBoundingClientRect(), 0.5)
-    )
-  }, [commitCamera, items])
+    const phone = window.innerWidth < 768
+    if ((!phone && !savedCamera) || items.length === 0) return
+    const { current: auto } = autoCameraRef
+    if (auto && cameraRef.current !== auto) return
+    const rect = viewport.getBoundingClientRect()
+    if (
+      (auto || savedCamera) &&
+      cameraShowsAny(cameraRef.current, items, rect)
+    ) {
+      autoCameraRef.current = cameraRef.current
+      return
+    }
+    let next = savedCamera
+    if (!next || !cameraShowsAny(next, items, rect)) {
+      next = phone
+        ? cameraFitContentAtMost(items, rect, 0.5)
+        : cameraFitContent(items, rect)
+      // Fit stops at a minimum zoom, so the middle of a very spread out board
+      // can be empty.
+      if (!cameraShowsAny(next, items, rect)) {
+        next = cameraCenterOn(next, getBoardItemRect(items[0]), rect)
+      }
+    }
+    commitCamera(next)
+    autoCameraRef.current = next
+    settledCameraRef.current = next
+  }, [commitCamera, items, savedCamera])
 
   useLayoutEffect(() => {
     updateCulling(true)

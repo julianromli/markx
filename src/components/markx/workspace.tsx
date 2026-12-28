@@ -207,6 +207,7 @@ export function Workspace(props: WorkspaceProps) {
 
   const { mode } = props
   const openFolderId = props.mode === "folder" ? props.folderId : null
+  const boardKey = openFolderId == null ? "home" : `folder:${openFolderId}`
   const items: BoardItemModel[] = useMemo(
     () =>
       selectWorkspaceItems(
@@ -900,6 +901,8 @@ export function Workspace(props: WorkspaceProps) {
         <ContextMenuTrigger className="block h-full">
           <TooltipProvider delay={500} closeDelay={150}>
             <Board
+              key={boardKey}
+              cameraKey={boardKey}
               items={items}
               selectedIds={selectedIds}
               onSelectedIdsChange={setSelectedIds}

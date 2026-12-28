@@ -24,6 +24,7 @@ import {
   minimapFrame,
   minimapGrab,
   minimapOpens,
+  minimapShownView,
   minimapViewRect,
   toMinimapRect,
 } from "@/lib/markx/minimap"
@@ -123,7 +124,7 @@ export function ZoomDock({
         />
       </div>
       <div className="relative flex h-10 items-center justify-between px-1.5 text-ink/80 pointer-coarse:h-12">
-        <ZoomStepButtons boardApiRef={boardApiRef} zoomStore={zoomStore}>
+        <ZoomStepButtons boardApiRef={boardApiRef} viewStore={viewStore}>
           <ZoomMenu
             zoomStore={zoomStore}
             onZoomPreset={(percent) =>
@@ -188,20 +189,18 @@ function DockButton({
 /** Subscribes to the zoom on its own, only to know when a limit is reached. */
 function ZoomStepButtons({
   boardApiRef,
-  zoomStore,
+  viewStore,
   children,
-}: Pick<ZoomDockProps, "boardApiRef" | "zoomStore"> & {
+}: Pick<ZoomDockProps, "boardApiRef" | "viewStore"> & {
   children: ReactNode
 }) {
   const limit = () => {
-    const percent = zoomStore.get()
-    return percent <= MIN_ZOOM * 100
-      ? "min"
-      : percent >= MAX_ZOOM * 100
-        ? "max"
-        : null
+    // Not the zoom percent: it is rounded, so it shows 2% before the limit.
+    const zoom = viewStore.get()?.camera.zoom
+    if (zoom === undefined) return null
+    return zoom <= MIN_ZOOM ? "min" : zoom >= MAX_ZOOM ? "max" : null
   }
-  const reached = useSyncExternalStore(zoomStore.subscribe, limit, limit)
+  const reached = useSyncExternalStore(viewStore.subscribe, limit, limit)
   return (
     <>
       <DockButton
@@ -272,10 +271,9 @@ function Minimap({
   const closedAtRef = useRef(-Infinity)
   const frameRef = useRef<MinimapFrame | null>(null)
   const dragRef = useRef<{
+    pointerId: number
     start: { x: number; y: number }
     grab: { x: number; y: number }
-    /** The map must not rescale under the pointer. */
-    frame: MinimapFrame
     moved: boolean
   } | null>(null)
 
@@ -372,13 +370,13 @@ function Minimap({
     const point = boardPoint(e, frame)
     const { inside, grab } = minimapGrab(
       point,
-      viewRect(current.camera, current.size)
+      minimapShownView(viewRect(current.camera, current.size), frame)
     )
     e.currentTarget.setPointerCapture(e.pointerId)
     dragRef.current = {
+      pointerId: e.pointerId,
       start: { x: e.clientX, y: e.clientY },
       grab,
-      frame,
       moved: false,
     }
     if (!inside) boardApiRef.current?.panTo(point, { glide: true })
@@ -386,7 +384,8 @@ function Minimap({
 
   const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
     const { current: drag } = dragRef
-    if (!drag) return
+    const { current: frame } = frameRef
+    if (!frame || drag?.pointerId !== e.pointerId) return
     if (!drag.moved) {
       const distance = Math.hypot(
         e.clientX - drag.start.x,
@@ -395,15 +394,15 @@ function Minimap({
       if (distance < DRAG_THRESHOLD) return
       drag.moved = true
     }
-    const point = boardPoint(e, drag.frame)
+    const point = boardPoint(e, frame)
     boardApiRef.current?.panTo({
       x: point.x + drag.grab.x,
       y: point.y + drag.grab.y,
     })
   }
 
-  const endDrag = () => {
-    if (!dragRef.current) return
+  const endDrag = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (dragRef.current?.pointerId !== e.pointerId) return
     dragRef.current = null
     // The view may have ended where the map is not needed.
     const current = viewStore.get()

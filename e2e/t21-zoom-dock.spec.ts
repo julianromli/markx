@@ -115,3 +115,45 @@ test("phones keep the zoom pill instead of the dock @phone", async ({
   await expect(dock(page)).toHaveCount(0)
   await expect(zoomButton(page)).toBeVisible()
 })
+
+test("zoom out works until the real limit @desktop", async ({ page }) => {
+  await open(page)
+  const zoomOut = dock(page).getByRole("button", { name: "Zoom out" })
+  // 85% to about 2.4%, which is shown as 2%.
+  for (let i = 0; i < 16; i += 1) await zoomOut.click()
+  await expect(zoomButton(page)).toHaveAccessibleName("Zoom 2%")
+  await page.waitForTimeout(400)
+  await expect(zoomOut).not.toHaveAttribute("aria-disabled")
+  await zoomOut.click()
+  await expect(zoomOut).toHaveAttribute("aria-disabled", "true")
+})
+
+test("a second pointer does not take over a map drag @desktop", async ({
+  page,
+}) => {
+  await open(page)
+  await page.waitForTimeout(400)
+  const box = (await map(page).boundingBox())!
+  await page.mouse.move(box.x + 60, box.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 80, box.y + 50, { steps: 4 })
+  const held = (await card(page, "f1").boundingBox())!
+  await map(page).evaluate((el) => {
+    const { left, top } = el.getBoundingClientRect()
+    for (const type of ["pointermove", "pointerup"]) {
+      el.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 99,
+          clientX: left + 180,
+          clientY: top + 110,
+          bubbles: true,
+        })
+      )
+    }
+  })
+  expect((await card(page, "f1").boundingBox())!.x).toBeCloseTo(held.x, 0)
+  // The first pointer still has the map.
+  await page.mouse.move(box.x + 110, box.y + 60, { steps: 4 })
+  expect((await card(page, "f1").boundingBox())!.x).toBeLessThan(held.x - 50)
+  await page.mouse.up()
+})

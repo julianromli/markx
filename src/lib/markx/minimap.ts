@@ -73,6 +73,16 @@ export function minimapViewRect(view: Rect, frame: MinimapFrame): Rect {
   }
 }
 
+/** The outline as shown on the map, back in board coordinates. */
+export function minimapShownView(view: Rect, frame: MinimapFrame): Rect {
+  const shown = minimapViewRect(view, frame)
+  return {
+    ...view,
+    x: (shown.x - frame.x) / frame.scale,
+    y: (shown.y - frame.y) / frame.scale,
+  }
+}
+
 /**
  * A press on the map. Inside the view it picks the view up where it was
  * pressed; anywhere else it brings the view's center there. `grab` is added to

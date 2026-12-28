@@ -5,6 +5,7 @@ import {
   minimapFrame,
   minimapGrab,
   minimapOpens,
+  minimapShownView,
   minimapViewRect,
   toMinimapRect,
 } from "./minimap"
@@ -72,4 +73,16 @@ it("picks the view up where pressed, or centers it on the press", () => {
     inside: false,
     grab: { x: 0, y: 0 },
   })
+})
+
+it("picks up the outline where it is shown when the view is off the map", () => {
+  const board = { x: 0, y: 0, width: 2000, height: 1000 }
+  const view = { x: 3000, y: 0, width: 400, height: 300 }
+  const frame = minimapFrame(board, view)
+  const press = {
+    x: (196 - frame.x) / frame.scale,
+    y: (30.5 - frame.y) / frame.scale,
+  }
+  expect(minimapGrab(press, view).inside).toBe(false)
+  expect(minimapGrab(press, minimapShownView(view, frame)).inside).toBe(true)
 })

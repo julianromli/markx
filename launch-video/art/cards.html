@@ -233,6 +233,29 @@
     margin-top: 24px;
     font-size: 30px;
   }
+
+  /* Repository */
+  #repo { width: 1200px; height: 630px; padding: 64px 72px; background: #17181c; color: #f3f4f6; }
+  #repo h1 { font-size: 76px; letter-spacing: -0.04em; font-weight: 600; }
+  #repo p { margin-top: 18px; color: #a4a8b3; font-size: 36px; }
+  #repo pre { margin-top: 50px; padding: 34px 40px; border-radius: 24px; background: #24262d; color: #c9f26b; font: 500 36px/1.5 Geist; }
+  #repo .meta { display: flex; gap: 44px; margin-top: 44px; font-size: 32px; }
+  #repo .meta i { display: inline-block; width: 26px; height: 26px; margin-right: 14px; border-radius: 50%; }
+
+  /* Type specimen */
+  #type { width: 1000px; height: 750px; background: #f3efe4; color: #d4351c; }
+  #type b { position: absolute; left: 40px; top: -70px; font-size: 760px; line-height: 1; letter-spacing: -0.07em; font-weight: 700; }
+  #type span { position: absolute; left: 60px; bottom: 44px; font-size: 38px; }
+  #type span + span { left: auto; right: 60px; }
+
+  /* Poster */
+  #poster { width: 1000px; height: 750px; background: #2b2fd6; }
+  #poster i { position: absolute; border-radius: 50%; }
+  #poster h1 { position: absolute; left: 56px; bottom: 48px; color: #fff; font-size: 108px; line-height: 0.9; letter-spacing: -0.05em; font-weight: 600; }
+
+  /* Palette */
+  #palette { width: 1000px; height: 750px; display: grid; grid-template: 1.5fr 1fr / repeat(4, 1fr); font-size: 30px; }
+  #palette i { display: flex; align-items: end; padding: 26px; font-style: normal; }
 </style>
 
 <section id="kit">
@@ -274,4 +297,34 @@
     <h2>Walk<br />more</h2>
     <div class="block" style="height: 306px; border-radius: 50%; border: 40px solid #14452f; border-right-color: #f6f3e7"></div>
   </div>
+</section>
+
+<section id="repo">
+  <h1>open-ui-kit</h1>
+  <p>Accessible components you can copy, paste, and own</p>
+  <pre>npm create open-ui-kit</pre>
+  <div class="meta">
+    <span><i style="background: #61dbfd"></i>TypeScript</span>
+    <span>MIT licence</span>
+    <span>48 components</span>
+  </div>
+</section>
+
+<section id="type"><b>Rag</b><span>Display, 700</span><span>Free to try</span></section>
+
+<section id="poster">
+  <i style="left: 430px; top: -160px; width: 720px; height: 720px; background: #ff8ad1"></i>
+  <i style="left: 250px; top: 60px; width: 420px; height: 420px; background: #ffd34d"></i>
+  <i style="left: 560px; top: 250px; width: 300px; height: 300px; background: #ff5a36"></i>
+  <h1>Soft<br />shapes</h1>
+</section>
+
+<section id="palette">
+  <i style="background: #ff6b3d; grid-column: span 2">Ember</i>
+  <i style="background: #ffd34d">Corn</i>
+  <i style="background: #c9f26b">Lime</i>
+  <i style="background: #14452f; color: #fff">Pine</i>
+  <i style="background: #61dbfd">Sky</i>
+  <i style="background: #ff8ad1">Gum</i>
+  <i style="background: #202020; color: #fff">Ink</i>
 </section>

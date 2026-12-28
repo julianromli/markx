@@ -14,11 +14,19 @@ Open it with any static server, for example `npx serve launch-video`.
 | `player.js` | Slider, playback, beat. `window.seek(t)` shows any moment |
 | `render.mjs` | Records an MP4: `node launch-video/render.mjs out.mp4 b` |
 | `icons.js` | Phosphor icon paths (MIT) |
-| `assets/` | Geist, the app's pixel folder, three made-up previews |
+| `assets/` | Geist, the app's pixel folder, made-up previews |
 | `assets/sound/` | Tonette sounds (MIT) and music (CC BY 4.0): see `CREDITS.md` |
 | `art/` | Source of those previews; `node art/render.mjs` redraws them |
 
 Not part of the app build.
+
+## Version 2
+
+`v2.html` is a second film with the same story in a freer motion language:
+living colour, macro close-ups, a 3D stack, dot and pixel transitions. It has
+its own `film2.js`, `film2.css`, `shots2.js` (scene list) and `sound2.js`, and
+shares the player, sounds and art with version 1. Record it with
+`node launch-video/render.mjs out.mp4 b v2.html`.
 
 ## Sound option B (the chosen one)
 

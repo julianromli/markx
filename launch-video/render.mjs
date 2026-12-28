@@ -1,4 +1,4 @@
-// Records the video: node render.mjs [output.mp4] [a|b]
+// Records the video: node render.mjs [output.mp4] [a|b] [index.html|v2.html]
 // Needs Playwright and ffmpeg. Every frame is drawn on its own with
 // window.seek, so nothing can stutter, and several pages share the work.
 import { createRequire } from "node:module"
@@ -10,7 +10,8 @@ import { extname, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const { chromium } = createRequire(import.meta.url)("playwright")
-const [output = "markx-launch.mp4", set = "b"] = process.argv.slice(2)
+const [output = "markx-launch.mp4", set = "b", film = "index.html"] =
+  process.argv.slice(2)
 const FPS = 60
 const root = fileURLToPath(new URL(".", import.meta.url))
 const work = await mkdtemp(join(tmpdir(), "markx-video-"))
@@ -39,7 +40,7 @@ async function open() {
   const page = await browser.newPage({
     viewport: { width: 1920, height: 1080 },
   })
-  await page.goto(url, { waitUntil: "networkidle" })
+  await page.goto(url + film, { waitUntil: "networkidle" })
   await page.addStyleTag({
     content: `body { padding: 0 !important; overflow: hidden }
       #stage { position: fixed !important; inset: 0; z-index: 9; width: 1920px; border-radius: 0 !important }`,
@@ -47,6 +48,7 @@ async function open() {
   await page.evaluate(async () => {
     await document.fonts.ready
     await Promise.all([...document.images].map((i) => i.decode()))
+    await FILM.ready?.()
     FILM.fit()
   })
   return page

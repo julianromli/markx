@@ -109,13 +109,19 @@ beforeEach(() => {
 })
 
 describe("saveWorkspaceForUser", () => {
-  it("saves with a single update that never reads the old state", async () => {
+  it("saves in a single statement that never reads the old state", async () => {
     fake.results.push([[5, now]])
     expect(await save()).toMatchObject({ ok: true, version: 5 })
     expect(fake.queries).toHaveLength(1)
     expect(fake.queries[0]).toMatch(
-      /^tx: update "workspaces".*"version" = \$\d+\)/
+      /^with "saved" as \(update "workspaces".*"version" = \$\d+\)/
     )
+    // Images only change along with the workspace.
+    expect(
+      fake.queries[0].match(
+        /update "assets" set .*? where \(exists \(select 1 from "saved"\)/g
+      )
+    ).toHaveLength(2)
     await vi.waitFor(() => expect(fake.kv.get(VERSION_KEY)).toBe("5"))
   })
 

@@ -262,7 +262,7 @@ export async function loadShareCoverSource(
 export type CreateSharedBoardResult =
   | { ok: true; boardId: string; token: string }
   | { ok: false; reason: "folder_not_found" }
-  | { ok: false; reason: "already_shared" }
+  | { ok: false; reason: "already_shared"; boardId: string }
   | { ok: false; reason: "error"; message: string }
 
 export async function createSharedBoardForUser(
@@ -297,7 +297,7 @@ export async function createSharedBoardForUser(
       )
       .limit(1)
     if (existing.length > 0) {
-      return { ok: false, reason: "already_shared" }
+      return { ok: false, reason: "already_shared", boardId: existing[0].id }
     }
 
     await db.insert(sharedBoards).values({
@@ -1127,7 +1127,7 @@ export async function updateCoverStyleForUser(
         .set({ coverStyle })
         .where(eq(sharedBoards.id, boardId))
     )
-    return result.count > 0
+    return (result.rowCount ?? 0) > 0
   })
 }
 
@@ -1146,7 +1146,7 @@ export async function removeMemberForUser(
           eq(sharedBoardMembers.userId, memberUserId)
         )
       )
-    return result.count > 0
+    return (result.rowCount ?? 0) > 0
   })
 }
 

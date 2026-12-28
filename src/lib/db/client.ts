@@ -1,5 +1,5 @@
-import { drizzle } from "drizzle-orm/postgres-js"
-import postgres from "postgres"
+import { drizzle } from "drizzle-orm/node-postgres"
+import { Client } from "pg"
 import * as schema from "./schema"
 
 type DatabaseEnv = {
@@ -16,9 +16,12 @@ type DatabaseEnv = {
  * In local development (Cloudflare Vite plugin without Hyperdrive
  * configured), falls back to `env.DATABASE_URL` from `.dev.vars`.
  *
- * A new client is created per request. `postgres` manages its own
- * connection pool internally, and Hyperdrive pools at the edge, so this
- * is the recommended pattern for Workers.
+ * A new client is created per request. Hyperdrive holds the real connections,
+ * so opening one is fast, and this is the recommended pattern for Workers.
+ *
+ * `pg` sends a query and its values together. A driver that first asks for the
+ * parameter types would need two round trips, and Hyperdrive would keep the
+ * database connection reserved in between.
  *
  * `cloudflare:workers` is imported dynamically so that client bundles
  * never include the Cloudflare-specific module.
@@ -38,27 +41,22 @@ export async function getDb() {
     )
   }
 
-  const sql = postgres(connectionString, {
-    // Hyperdrive already pools; a small local max keeps Workers memory lean.
-    max: 5,
-    // drizzle runs `sql.unsafe`, which never prepares. Note that Hyperdrive may
-    // still answer a plain SELECT from its cache, up to 75 seconds old, unless
-    // caching is off in its config. Read inside a transaction to be sure.
-    prepare: false,
-    // No array columns, so skip the pg_type query on every new connection.
-    fetch_types: false,
-    // Close an idle socket if `sql.end()` is skipped (seconds).
-    idle_timeout: 20,
+  const client = new Client({ connectionString })
+  // Without a listener, a connection lost between queries would be an uncaught
+  // error. The next query rejects anyway.
+  client.on("error", (error) => {
+    console.warn("[markx db] connection lost", error)
   })
+  await client.connect()
 
-  return { db: drizzle(sql, { schema }), sql }
+  return { db: drizzle(client, { schema }), client }
 }
 
 export type DbConnection = Awaited<ReturnType<typeof getDb>>
 export type Database = Awaited<ReturnType<typeof getDb>>["db"]
 
 /**
- * Run a database operation and always release its postgres client.
+ * Run a database operation and always release its database client.
  *
  * Keeping lifecycle management here prevents server services from leaking
  * connections when an operation throws or returns early.
@@ -70,6 +68,6 @@ export async function withDb<T>(
   try {
     return await operation(connection)
   } finally {
-    await connection.sql.end()
+    await connection.client.end()
   }
 }

@@ -159,8 +159,30 @@ counts too: its endpoints, the JWKS one included, read from the same database.
   until the next save, or a day at most.
 - Changes to the link itself (access, address, preview style, unsharing) must go
   through `changeLink`, which drops the copy at once.
+- Images of a public board, and for 30 seconds the board's list of files, are
+  also kept in the Cloudflare location that served them (`edge-cache.server.ts`).
+  So a location can serve an image for up to 30 seconds after the link was turned
+  off. The board itself stops at once. This cache does nothing on `workers.dev`,
+  and so in previews.
+- The list of folders a user shares is loaded once and kept while they move
+  between boards (`my-shared-boards.ts`), not on every board they open.
 - Board views collect in KV. The daily cron adds them to Postgres.
 - `startActivePoll` polls only while someone uses the tab.
+
+## Database connections
+
+The Worker opens one `pg` client per request, to Hyperdrive, which shares a small
+pool of real connections. A query costs a round trip to the database region, and
+a transaction holds a real connection until it ends. So keep transactions short,
+and let the autosave stay a single statement (`writeWorkspaceAt`).
+
+Some settings are not in the code. Production and preview must have the same:
+
+- Hyperdrive connects to Neon's direct address, without `-pooler`, because it is
+  a pooler itself. Its query cache is off.
+- Migration `0010_connection_limits` sets the time limits on the role that runs
+  it. Set them again when the app gets another role.
+- Neon Auth has email and password turned off. People sign in with email codes.
 
 ## Branch previews
 

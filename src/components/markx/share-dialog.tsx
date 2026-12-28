@@ -58,7 +58,7 @@ type ShareDialogProps = {
   /** The shared board id when the folder is already shared, or null to show the create view. */
   initialBoardId: string | null
   /** Called after a successful share; the dialog switches to manage mode. */
-  onShared: (result: { boardId: string; token: string }) => void
+  onShared: (result: { boardId: string }) => void
   /** Called after a successful unshare. */
   onUnshared: () => void
 }
@@ -265,7 +265,7 @@ export function ShareDialog({
       })
       if (result.ok) {
         setBoardId(result.boardId)
-        onShared({ boardId: result.boardId, token: result.token })
+        onShared({ boardId: result.boardId })
         const view = await getSharedBoardAccess({
           data: { boardId: result.boardId },
         })
@@ -279,6 +279,9 @@ export function ShareDialog({
         toast.error("That folder no longer exists.")
         onOpenChange(false)
       } else if (result.reason === "already_shared") {
+        // Shared from another device since the list was loaded.
+        setBoardId(result.boardId)
+        onShared({ boardId: result.boardId })
         toast.message("This board is already shared.")
       } else {
         toast.error(result.message)

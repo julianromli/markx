@@ -20,7 +20,7 @@ const NODE_ONLY_PACKAGES = [
   "open-graph-scraper",
   "undici",
   "drizzle-orm",
-  "postgres",
+  "pg",
   "sharp",
 ]
 

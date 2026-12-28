@@ -46,13 +46,15 @@ vi.mock("cloudflare:workers", () => ({
 
 let state: MarkxState
 let hasAccess: boolean
-const live = new Set<string>()
+/** Ids with a row in `assets`, whether or not a board uses them yet. */
+const reserved = new Set<string>()
 const store = vi.fn(
   async (
     userId: string,
     input: { assetId: string; mime: string; body: ReadableStream }
   ) => {
-    if (live.has(input.assetId)) return { ok: false }
+    if (reserved.has(input.assetId)) return { ok: false }
+    reserved.add(input.assetId)
     bucket.set(
       `users/${userId}/images/${input.assetId}`,
       new Uint8Array(await new Response(input.body).arrayBuffer())
@@ -78,7 +80,6 @@ vi.mock("./board-store.server", () => ({
   ) => {
     const mutation = mutate(state)
     state = mutation.state
-    for (const image of state.images) live.add(image.imageId)
     return Promise.resolve(mutation.result)
   },
 }))
@@ -98,7 +99,7 @@ const put = (path: string, body: Uint8Array | string = VIDEO) =>
 beforeEach(() => {
   state = createEmptyState()
   hasAccess = true
-  live.clear()
+  reserved.clear()
   bucket.clear()
   store.mockClear()
   // The Workers runtime has this one; it only adds a length check.
@@ -142,10 +143,21 @@ describe("video upload links", () => {
     await put(path)
     const again = await put(path)
     expect(again.status).toBe(400)
-    expect(await again.json()).toEqual({
-      error: "This video was already added.",
+    expect(await again.json()).toMatchObject({
+      error: expect.stringContaining("already used"),
     })
     expect(state.images).toHaveLength(1)
+  })
+
+  it("take one of two uploads at the same moment, and keep its file", async () => {
+    const path = await createUploadPath(claims, 60)
+    // Still a WebM file, but not the same bytes.
+    const other = new Uint8Array([...VIDEO, ...new Uint8Array(500)])
+    const answers = await Promise.all([put(path, VIDEO), put(path, other)])
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 400])
+    expect(state.images).toHaveLength(1)
+    const kept = answers[0].status === 201 ? VIDEO : other
+    expect(bucket.get("users/owner/images/asset-id-1")).toEqual(kept)
   })
 
   it("can be tried again after a file that is no video", async () => {

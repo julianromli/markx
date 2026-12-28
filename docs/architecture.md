@@ -108,7 +108,7 @@ compare them one by one.
 
 - **The clip** is at most 960 px, 30 fps, 60 seconds, and silent. `clip.worker.ts`
   makes it in the browser with [Mediabunny](https://mediabunny.dev) after a
-  file is added. Where the browser cannot encode video, the board plays the
+  file is added there. Where the browser cannot encode video, the board plays the
   original instead.
 - **At rest, a card is one `<img>`.** Hovering it (or selecting it, on touch)
   loads Video.js and mounts a player. `board-playback.ts` keeps three players
@@ -123,17 +123,17 @@ compare them one by one.
   minutes. Share
   links redirect here for videos, so one can play for up to an hour after its
   link is turned off.
-- **MCP** offers `get_video`, with a download link that works for an hour, and
-  two ways to add one. `add_video` links to a video service, or copies a public
-  file to R2; a file it cannot copy plays from its own address.
+- **MCP** offers `get_video`, which gives a stored file a download link for an
+  hour, and two ways to add a video. `add_video` links to a video service, or
+  copies a public file to R2; a file it cannot copy plays from its own address.
   `create_video_upload` returns a `PUT /media/upload/<token>` link for a file on
   the user's computer, because an MCP request is too small for one. The token
-  holds the user, place, and asset id, so it adds one video at most and keeps
-  working for an hour even if the user disconnects the app. Access to the board
-  is checked again on upload.
-- **Videos from MCP** arrive as a bare file. The server reads their size with
-  Mediabunny; the owner's browser makes the still when a card first appears,
-  and the clip when it first plays.
+  holds the user, place, and asset id. The first upload takes that id for good,
+  so a link adds one video at most. It works for an hour even if the user
+  disconnects the app, but access to the board is checked again on upload.
+- **Videos from MCP** arrive as a bare file. The server reads their dimensions
+  with Mediabunny; the owner's browser makes the still when a card first comes
+  into view, and the clip when it first plays.
 
 ## Keeping the database asleep
 

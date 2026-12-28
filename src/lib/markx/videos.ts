@@ -271,7 +271,9 @@ export async function ensureClip(
   store.actions.completeMedia(item.id, patch)
 }
 
-const attemptedStills = new Set<string>()
+/** Loading can fail in passing, but some videos no browser here can decode. */
+const MAX_STILL_ATTEMPTS = 3
+const stillAttempts = new Map<string, number>()
 let stillQueue: Promise<unknown> = Promise.resolve()
 
 /**
@@ -281,8 +283,10 @@ let stillQueue: Promise<unknown> = Promise.resolve()
 export async function ensureStill(item: BoardImage): Promise<void> {
   const { imageId } = item
   if (item.thumbId || item.videoUrl || !imageId || !isVideo(item)) return
-  if (attemptedStills.has(imageId)) return
-  attemptedStills.add(imageId)
+  const attempts = stillAttempts.get(imageId) ?? 0
+  if (attempts >= MAX_STILL_ATTEMPTS) return
+  // Until this one is over, the card must not start another.
+  stillAttempts.set(imageId, MAX_STILL_ATTEMPTS)
 
   // One at a time, as each loads the start of a video.
   const reading = stillQueue.then(async () => {
@@ -291,7 +295,10 @@ export async function ensureStill(item: BoardImage): Promise<void> {
   })
   stillQueue = reading.catch(() => undefined)
   const preview = (await reading.catch(() => null))?.preview
-  if (!preview) return
+  if (!preview) {
+    stillAttempts.set(imageId, attempts + 1)
+    return
+  }
 
   const thumbId = nanoid()
   await saveMadeAssets([

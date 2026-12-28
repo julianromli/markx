@@ -9,7 +9,7 @@ import {
 } from "@/lib/server/mcp/board-ops"
 import { loadBoard, mutateBoard } from "@/lib/server/mcp/board-store.server"
 import { ToolError } from "@/lib/server/mcp/tool-error"
-import { storeVideo } from "@/lib/server/mcp/video-source.server"
+import { LINK_USED, storeVideo } from "@/lib/server/mcp/video-source.server"
 import type { StoredVideo } from "@/lib/server/mcp/video-source.server"
 
 /** Put a stored video on the board the claims name, and describe it. */
@@ -21,7 +21,7 @@ export async function addStoredVideo(
   const { userId, boardId, assetId, folderId, title, x, y } = claims
   return mutateBoard({ userId, boardId }, (state) => {
     if (state.images.some((image) => image.imageId === assetId)) {
-      throw new ToolError("This video was already added.")
+      throw new ToolError(LINK_USED)
     }
     const added = addImage(state, {
       folderId,
@@ -74,6 +74,8 @@ export async function receiveVideoUpload(request: Request): Promise<Response> {
   } catch (error) {
     if (error instanceof ToolError) return answer(400, { error: error.message })
     console.error("[markx mcp] video upload failed", error)
-    return answer(500, { error: "The upload failed. Try the same link again." })
+    return answer(500, {
+      error: "The upload failed. Call create_video_upload for a new link.",
+    })
   }
 }

@@ -227,7 +227,7 @@ export async function streamVideoAssetForUser(
     assetId: string
     mime: string
     body: ReadableStream
-    /** Refuse an id that is already in use, instead of storing over it. */
+    /** Refuse an id that was used before, even by an upload that broke off. */
     onlyNew?: boolean
   }
 ): Promise<{ ok: boolean }> {
@@ -242,20 +242,24 @@ export async function streamVideoAssetForUser(
   await noteAssetPurgeDue(deletedAt.getTime() + ASSET_RETENTION_MS)
 
   const reserved = await withDb(async ({ db }) => {
+    const row = { id: assetId, userId, objectKey, mime, deletedAt }
+    if (onlyNew) {
+      return db
+        .insert(assets)
+        .values(row)
+        .onConflictDoNothing()
+        .returning({ id: assets.id })
+    }
     await db
       .insert(assets)
-      .values({ id: assetId, userId, objectKey, mime, deletedAt })
+      .values(row)
       .onConflictDoUpdate({
         target: assets.id,
         // Keep the cleanup away from a row that is about to expire.
         set: { deletedAt },
         setWhere: and(isOwn, isNotNull(assets.deletedAt)),
       })
-    return db
-      .select({ id: assets.id })
-      .from(assets)
-      .where(onlyNew ? and(isOwn, isNotNull(assets.deletedAt)) : isOwn)
-      .limit(1)
+    return db.select({ id: assets.id }).from(assets).where(isOwn).limit(1)
   })
   // The id is someone else's, or taken.
   if (reserved.length === 0) return { ok: false }

@@ -14,7 +14,12 @@ import { useCoarsePointer } from "@/hooks/use-coarse-pointer"
 import { claimPlayer, dropPlayer } from "@/lib/markx/board-playback"
 import { fitImageToWidth } from "@/lib/markx/geometry"
 import { retainImageUrl } from "@/lib/markx/image-urls"
-import { PROVIDER_NAMES, isGif, videoProvider } from "@/lib/markx/video"
+import {
+  PROVIDER_NAMES,
+  isGif,
+  isVideo,
+  videoProvider,
+} from "@/lib/markx/video"
 import { ensureClip, ensureStill, resolveClip } from "@/lib/markx/videos"
 import type { PlaySource } from "@/lib/markx/videos"
 import { cn } from "@/lib/utils"
@@ -143,10 +148,22 @@ export function VideoCard({
     }
   }, [clipId, hasSource, live, playsClip, source, wanted])
 
-  const ownsVideo = source.kind === "own"
+  // Only once it is in view: a large board mounts many cards at once.
+  const needsStill =
+    source.kind === "own" && isVideo(media) && !media.thumbId && !!imageId
   useEffect(() => {
-    if (ownsVideo) void ensureStill(mediaRef.current)
-  }, [id, ownsVideo])
+    const card = cardRef.current
+    if (!needsStill || !card || typeof IntersectionObserver === "undefined") {
+      return
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        void ensureStill(mediaRef.current)
+      }
+    })
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [needsStill])
 
   useEffect(() => {
     const releases = [clipId, imageId]

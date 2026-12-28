@@ -17,6 +17,9 @@ const WEB_PAGE =
   "That URL is a web page, not a video file. Use add_bookmarks to save the page."
 const UNSUPPORTED = "Only MP4, MOV, and WebM videos work."
 
+export const LINK_USED =
+  "This upload link was already used. Call create_video_upload for a new one."
+
 /** `ftyp` brands of files that share the MP4 container but are no videos. */
 const OTHER_BRANDS = /^(avif|avis|hei[cfsx]|hev[cx]|mif1|msf1|M4[AB] )$/
 /** Boxes that open a QuickTime file from before `ftyp` existed. */
@@ -111,15 +114,20 @@ export async function storeVideo(
   // A failure reaches the upload below, which reads the other end.
   pump().catch(() => undefined)
 
-  const { ok } = await streamVideoAssetForUser(ownerUserId, {
+  // Two uploads through one link must not write to the same place, so the
+  // first to get here takes the id for good.
+  const stored = await streamVideoAssetForUser(ownerUserId, {
     assetId,
     mime,
     body: readable,
     onlyNew: true,
-  })
-  if (!ok) {
+  }).catch((error: unknown) => {
     void readable.cancel().catch(() => undefined)
-    throw new ToolError("This video was already added.")
+    throw error
+  })
+  if (!stored.ok) {
+    void readable.cancel().catch(() => undefined)
+    throw new ToolError(LINK_USED)
   }
 
   const dimensions = await readVideoSize(assetKey(ownerUserId, assetId), size)

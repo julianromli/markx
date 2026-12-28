@@ -1,5 +1,5 @@
 import { createMediaPath, serveStoredObject } from "@/lib/server/media.server"
-import { findSharedBoardImageByToken } from "@/lib/server/shared-board.server"
+import { findPublicBoardImage } from "@/lib/server/public-board.server"
 
 /** As long as browsers may keep an image after its link is turned off. */
 const VIDEO_LINK_TTL_S = 60 * 60
@@ -47,7 +47,7 @@ export async function serveSharedBoardAsset(
     return new Response("Method Not Allowed", { status: 405 })
   }
 
-  const image = await findSharedBoardImageByToken(parsed.token, parsed.imageId)
+  const image = await findPublicBoardImage(parsed.token, parsed.imageId)
   // A player asks for a video in many small ranges. Sending it to a temporary
   // link means only the first of them reaches the database.
   if (image?.mime.startsWith("video/")) {

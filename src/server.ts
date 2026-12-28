@@ -1,6 +1,8 @@
 /// <reference types="@cloudflare/vite-plugin" />
 import handler from "@tanstack/react-start/server-entry"
 import { cleanupExpiredAssetsIfDue } from "@/lib/server/assets.server"
+import { flushBoardViews } from "@/lib/server/board-views.server"
+import { addSharedBoardViews } from "@/lib/server/shared-board.server"
 import {
   buildAuthProxyHeaders,
   buildAuthTargetUrl,
@@ -144,5 +146,6 @@ export default {
     ctx: ExecutionContext
   ): Promise<void> {
     ctx.waitUntil(cleanupExpiredAssetsIfDue(new Date()))
+    ctx.waitUntil(flushBoardViews(addSharedBoardViews))
   },
 }

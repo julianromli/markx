@@ -14,6 +14,7 @@ type Fake = {
   queries: string[]
   results: unknown[][][]
   kv: Map<string, string>
+  kvMetadata: Map<string, unknown>
   kvDown: boolean
   failedPuts: number
   inTransaction: boolean
@@ -25,6 +26,7 @@ const fake = vi.hoisted((): Fake => ({
   queries: [],
   results: [],
   kv: new Map(),
+  kvMetadata: new Map(),
   kvDown: false,
   failedPuts: 0,
   inTransaction: false,
@@ -45,9 +47,21 @@ vi.mock("cloudflare:workers", () => ({
         if (fake.kvDown) throw new Error("KV is down")
         return fake.kv.get(key) ?? null
       },
-      put: async (key: string, value: string) => {
+      getWithMetadata: async (key: string) => {
+        if (fake.kvDown) throw new Error("KV is down")
+        return {
+          value: fake.kv.get(key) ?? null,
+          metadata: fake.kvMetadata.get(key) ?? null,
+        }
+      },
+      put: async (
+        key: string,
+        value: string,
+        options?: { metadata?: unknown }
+      ) => {
         if (fake.failedPuts-- > 0) throw new Error("429 Too Many Requests")
         fake.kv.set(key, value)
+        fake.kvMetadata.set(key, options?.metadata)
       },
     },
   },
@@ -72,6 +86,7 @@ beforeEach(() => {
   fake.queries.length = 0
   fake.results.length = 0
   fake.kv.clear()
+  fake.kvMetadata.clear()
   fake.kvDown = false
   fake.failedPuts = 0
   fake.deletedObjects.length = 0
@@ -145,6 +160,13 @@ describe("getWorkspaceVersionForUser", () => {
     await vi.waitFor(() => expect(fake.kv.get(VERSION_KEY)).toBe("7"))
     expect(await getWorkspaceVersionForUser("user")).toBe(7)
     expect(fake.queries).toHaveLength(1)
+  })
+
+  it("asks again when the marker is more than an hour old", async () => {
+    fake.kv.set(VERSION_KEY, "7")
+    fake.kvMetadata.set(VERSION_KEY, { at: Date.now() - 61 * 60 * 1000 })
+    fake.results.push([[8]])
+    expect(await getWorkspaceVersionForUser("user")).toBe(8)
   })
 })
 

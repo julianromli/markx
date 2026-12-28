@@ -23,11 +23,9 @@ import {
   sha256Hex,
 } from "@/lib/server/og-preview-helpers"
 import type { LoadedPicture } from "@/lib/server/share-cover-html"
-import {
-  findOwnerImageKeys,
-  loadShareCoverSource,
-} from "@/lib/server/shared-board.server"
-import type { ShareCoverSource } from "@/lib/server/shared-board.server"
+import { loadShareCoverSource } from "@/lib/server/shared-board.server"
+import type { PublicBoard } from "@/lib/server/public-board-cache.server"
+import { loadPublicBoard } from "@/lib/server/public-board.server"
 import { OG_IMAGE_URL } from "@/lib/site-meta"
 
 /**
@@ -64,22 +62,18 @@ export function parseShareCoverPath(pathname: string): string | null {
 
 async function loadPictures(
   env: Env,
-  ownerUserId: string,
+  files: PublicBoard["files"],
   pictures: ShareCoverPicture[]
 ): Promise<LoadedPicture[]> {
-  const keys = await findOwnerImageKeys(
-    ownerUserId,
-    pictures.flatMap(({ source }) =>
-      "assetId" in source ? source.assetId : []
-    )
-  )
   const loaded: LoadedPicture[] = []
   let total = 0
   // One at a time, so the total is known before the next one is read.
   for (const { source, ratio } of pictures) {
     let key: string | undefined
     if ("assetId" in source) {
-      key = keys.get(source.assetId)
+      key = Object.hasOwn(files, source.assetId)
+        ? files[source.assetId].objectKey
+        : undefined
     } else {
       const hash = parseOgPreviewHash(source.previewPath)
       key = hash ? ogPreviewObjectKey(hash) : undefined
@@ -109,13 +103,13 @@ async function loadPictures(
 /** Draw a cover and store it. Returns null when it could not be drawn. */
 async function drawCover(
   env: Env,
-  source: ShareCoverSource,
+  source: PublicBoard,
   cover: ShareCover,
   style: ShareCoverStyle,
   version: string
 ): Promise<ArrayBuffer | null> {
   try {
-    const pictures = await loadPictures(env, source.ownerUserId, cover.pictures)
+    const pictures = await loadPictures(env, source.files, cover.pictures)
     if (pictures.length === 0) return null
     // Loaded on demand: it carries a font that other requests never need.
     const { shareCoverHtml } = await import("@/lib/server/share-cover-html")
@@ -185,7 +179,12 @@ export async function serveShareCover(
           },
         })
 
-  const source = await loadShareCoverSource({ token }).catch(() => null)
+  // The dialog asks right after an edit, before the owner posts the link, and
+  // social sites keep the first image they see. So it gets the latest board,
+  // which also refreshes the copy that crawlers are answered from.
+  const source = await loadPublicBoard(token, {
+    fresh: asked !== null,
+  }).catch(() => null)
   if (!source) return missing(404)
   const cover = shareCover(source.slice, source.title)
   const style = resolveCoverStyle(
@@ -208,7 +207,16 @@ export async function serveShareCover(
   }
   void stored?.body.cancel()
 
-  const drawing = drawCover(env, source, cover, style, version)
+  // A picture may have finished uploading after the copy was made.
+  const isComplete = cover.pictures.every(
+    ({ source: picture }) =>
+      !("assetId" in picture) || Object.hasOwn(source.files, picture.assetId)
+  )
+  const board = isComplete
+    ? source
+    : await loadPublicBoard(token, { fresh: true }).catch(() => source)
+  if (!board) return missing(404)
+  const drawing = drawCover(env, board, cover, style, version)
   // Crawlers give up early. Finish anyway, so their next try finds the cover.
   ctx.waitUntil(drawing)
   const image = await drawing
@@ -220,7 +228,7 @@ export async function serveShareCover(
 export async function getShareCoverInfo(
   boardId: string
 ): Promise<SharedBoardCoverInfo | null> {
-  const source = await loadShareCoverSource({ boardId })
+  const source = await loadShareCoverSource(boardId)
   if (!source) return null
   const cover = shareCover(source.slice, source.title)
   const count = cover.pictures.length
@@ -236,7 +244,7 @@ export async function getShareMeta(
   token: string,
   origin: string
 ): Promise<SharedBoardMeta | null> {
-  const source = await loadShareCoverSource({ token })
+  const source = await loadPublicBoard(token)
   if (!source) return null
   const cover = shareCover(source.slice, source.title)
   const style = resolveCoverStyle(source.coverStyle, cover.pictures.length)

@@ -71,6 +71,9 @@ their saves can still overwrite other people's changes.
 The result is sent back, so an editor sees other people's changes after each
 save or on reopening the board. There is no polling.
 
+Edits are also kept in IndexedDB, per user, until the server confirms them. If
+the tab closes before that, the next visit to the board merges and sends them.
+
 ## Keeping the database asleep
 
 Neon bills compute for as long as it is awake, and on the Launch plan it only

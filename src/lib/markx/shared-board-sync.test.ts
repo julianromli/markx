@@ -5,6 +5,10 @@ import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
 import type { SharedBoardSaveResult } from "@/lib/markx/shared-board"
 import { SYNC_STATE_DEBOUNCE_MS } from "@/lib/markx/sync-timings"
 import { createEmptyState } from "@/lib/markx/seed"
+import type {
+  SharedBoardEdits,
+  SharedBoardEditsStore,
+} from "@/lib/markx/storage"
 import type { MarkxState } from "@/lib/markx/types"
 
 const DEBOUNCE = SYNC_STATE_DEBOUNCE_MS
@@ -98,8 +102,42 @@ describe("SharedBoardSyncEngine", () => {
     ])
   })
 
+  /** Stored records, and which of them an open view has locked. */
+  type Device = { records: Map<string, SharedBoardEdits>; locked: Set<string> }
+  const createDevice = (): Device => ({
+    records: new Map(),
+    locked: new Set(),
+  })
+
+  let nextView = 0
+  /** Slow like IndexedDB, so edits can arrive while it is busy. */
+  function fakeEditsStore(device: Device): SharedBoardEditsStore {
+    const own = `view-${(nextView += 1)}`
+    const locks = [own]
+    device.locked.add(own)
+    let loaded: string[] = []
+    const slow = () => new Promise((resolve) => setTimeout(resolve, 10))
+    return {
+      load: async () => {
+        await slow()
+        loaded = [...device.records.keys()].filter((k) => !device.locked.has(k))
+        for (const key of loaded) device.locked.add(key)
+        locks.push(...loaded)
+        return loaded.map((key) => device.records.get(key)!)
+      },
+      set: async (edits) => {
+        const replaced = loaded
+        const copy = structuredClone(edits)
+        await slow()
+        for (const key of [...replaced, own]) device.records.delete(key)
+        if (copy) device.records.set(own, copy)
+      },
+      close: () => locks.forEach((key) => device.locked.delete(key)),
+    }
+  }
+
   /** A server that merges like the real one, with one save held open. */
-  function createServer(state: MarkxState) {
+  function createServer(state: MarkxState, device?: Device) {
     const server = { state, version: 1, during: null as null | (() => void) }
     const save = makeSave(async (input) => {
       await Promise.resolve()
@@ -118,9 +156,17 @@ describe("SharedBoardSyncEngine", () => {
         state: structuredClone(server.state),
       }
     })
-    const engine = new SharedBoardSyncEngine("board-1", state, 1, { save })
+    /** Open the board, like another tab or a later visit. */
+    const open = () =>
+      new SharedBoardSyncEngine(
+        "board-1",
+        structuredClone(server.state),
+        server.version,
+        { save, editsStore: device && fakeEditsStore(device) }
+      )
+    const engine = open()
     const settle = () => vi.advanceTimersByTimeAsync(DEBOUNCE * 5)
-    return { server, save, engine, settle }
+    return { server, save, engine, settle, open }
   }
 
   const twoNotes = (): MarkxState => ({
@@ -230,6 +276,125 @@ describe("SharedBoardSyncEngine", () => {
     window.dispatchEvent(new Event("online"))
     await settle()
     expect(positions(server.state)).toEqual({ a: 500, b: 900 })
+  })
+
+  it("sends edits of a closed tab on the next visit, on the newer board", async () => {
+    const device = createDevice()
+    const { server, engine, settle, open } = createServer(twoNotes(), device)
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500), ["img"])
+    await vi.advanceTimersByTimeAsync(20)
+    // The browser closes the tab: nothing else runs.
+    engine.destroy()
+    expect(device.records.size).toBe(1)
+    server.state = {
+      ...moved(server.state, "b", 70),
+      zCounter: server.state.zCounter,
+    }
+
+    const next = open()
+    let shown: MarkxState | undefined
+    next.subscribe((_status, state) => {
+      if (state) shown = state
+    })
+    await settle()
+    expect(positions(shown!)).toEqual({ a: 500, b: 70 })
+    expect(positions(server.state)).toEqual({ a: 500, b: 70 })
+    expect(device.records.size).toBe(0)
+  })
+
+  it("keeps the stored edits until the server has them", async () => {
+    const device = createDevice()
+    const { server, save, engine, settle, open } = createServer(
+      twoNotes(),
+      device
+    )
+    save.mockRejectedValue(new Error("network"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    await settle()
+    engine.destroy()
+    const second = open()
+    second.onStateChange(moved(second.getLoadedState(), "b", 900))
+    await settle()
+    second.destroy()
+    expect(device.records.size).toBe(1)
+    expect(positions(server.state)).toEqual({ a: 0, b: 0 })
+    expect(positions([...device.records.values()][0].state)).toEqual({
+      a: 500,
+      b: 900,
+    })
+  })
+
+  it("prefers edits made while older ones are still loading", async () => {
+    const device = createDevice()
+    const { server, save, engine, settle, open } = createServer(
+      twoNotes(),
+      device
+    )
+    save.mockRejectedValue(new Error("network"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    engine.onStateChange(moved(engine.getLoadedState(), "b", 600))
+    await settle()
+    engine.destroy()
+
+    const next = open()
+    next.onStateChange(moved(next.getLoadedState(), "b", 900))
+    await settle()
+    const expected = { a: 500, b: 900 }
+    expect(positions(next.getLoadedState())).toEqual(expected)
+    // Also on the device, in case this tab closes too.
+    expect(positions([...device.records.values()][0].state)).toEqual(expected)
+    expect(device.records.size).toBe(1)
+    expect(positions(server.state)).toEqual({ a: 0, b: 0 })
+  })
+
+  it("restores edits in only one of two tabs opened together", async () => {
+    const device = createDevice()
+    const { server, save, engine, settle, open } = createServer(
+      twoNotes(),
+      device
+    )
+    save.mockRejectedValueOnce(new Error("network"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    await settle()
+    engine.destroy()
+    save.mockClear()
+
+    open()
+    open()
+    await settle()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(positions(server.state)).toEqual({ a: 500, b: 0 })
+    expect(device.records.size).toBe(0)
+  })
+
+  it("leaves the edits of another open tab to that tab", async () => {
+    const device = createDevice()
+    const { server, save, engine, settle, open } = createServer(
+      twoNotes(),
+      device
+    )
+    save.mockRejectedValueOnce(new Error("network"))
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    await settle()
+    const other = open()
+    await settle()
+    expect(positions(other.getLoadedState())).toEqual({ a: 0, b: 0 })
+
+    // The first tab sends it, then changes its mind.
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 700))
+    await settle()
+    other.onStateChange(moved(other.getLoadedState(), "b", 900))
+    await settle()
+    expect(positions(server.state)).toEqual({ a: 700, b: 900 })
+    expect(device.records.size).toBe(0)
+  })
+
+  it("sends right away when the page is hidden", async () => {
+    const { save, engine } = createServer(twoNotes())
+    engine.onStateChange(moved(engine.getLoadedState(), "a", 500))
+    window.dispatchEvent(new Event("pagehide"))
+    expect(save).toHaveBeenCalledTimes(1)
+    engine.destroy()
   })
 
   it("sends the edit again after a failed save", async () => {

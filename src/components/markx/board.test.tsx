@@ -1,7 +1,8 @@
 import { cleanup, render } from "@testing-library/react"
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Board } from "./board"
+import { readBoardCamera, saveBoardCamera } from "@/lib/markx/board-camera"
 import { CULL_MIN_ITEMS } from "@/lib/markx/culling"
 import type { BoardItemModel } from "@/lib/markx/geometry"
 
@@ -15,6 +16,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -77,4 +80,80 @@ it("exposes a read-only note as a group, so its copy button is reachable", () =>
   expect(role()).toBe("button")
   rerender(<Board {...base.props} readOnly />)
   expect(role()).toBe("group")
+})
+
+describe("remembered camera", () => {
+  const saved = { x: 80, y: 40, zoom: 0.85 }
+  const at = (id: string, x: number): BoardItemModel => ({
+    id,
+    kind: "folder",
+    data: { id, name: id, x, y: 0, z: 1 },
+  })
+  const home = (items: BoardItemModel[]) => (
+    <Board {...board(items, () => null).props} cameraKey="home" />
+  )
+  /** Screen x of a board x, read from the painted camera. */
+  function screenX(container: HTMLElement, x: number) {
+    const layer = container.querySelector<HTMLElement>(".origin-top-left")!
+    const [, tx, zoom] = /translate3d\((.+?)px.*scale\((.+)\)/.exec(
+      layer.style.transform
+    )!
+    return Number(tx) + x * Number(zoom)
+  }
+  const inView = (x: number) => x > -200 && x < 1000
+
+  beforeEach(() => {
+    vi.stubGlobal("innerWidth", 1000)
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 1000, 800)
+    )
+    saveBoardCamera("home", saved)
+  })
+
+  it("returns when synced items replace the cached ones", () => {
+    const { container, rerender } = render(home([at("a", 5000)]))
+    expect(inView(screenX(container, 5000))).toBe(true)
+    rerender(home([at("a", 0)]))
+    expect(screenX(container, 0)).toBe(saved.x)
+  })
+
+  it("leaves the camera alone once someone moved it", () => {
+    const { container, rerender } = render(home([at("a", 5000)]))
+    const viewport = container.firstElementChild!
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => {
+      run()
+      return 1
+    })
+    viewport.dispatchEvent(
+      new WheelEvent("wheel", { deltaX: 40, cancelable: true })
+    )
+    const moved = screenX(container, 0)
+    rerender(home([at("a", 0)]))
+    expect(screenX(container, 0)).toBe(moved)
+  })
+
+  it("shows an item when the board is too wide to fit", () => {
+    saveBoardCamera("home", { x: 80, y: 90_000, zoom: 1 })
+    const { container } = render(home([at("a", 0), at("b", 100_000)]))
+    expect(inView(screenX(container, 0))).toBe(true)
+  })
+
+  it("saves again on the way out when storage refused it", () => {
+    const { container, unmount } = render(home([at("a", 0)]))
+    vi.useFakeTimers()
+    container.firstElementChild!.dispatchEvent(
+      new WheelEvent("wheel", { deltaX: 40, cancelable: true })
+    )
+    const refuse = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("quota")
+      })
+    vi.advanceTimersByTime(1000)
+    vi.useRealTimers()
+    expect(refuse).toHaveBeenCalled()
+    refuse.mockRestore()
+    unmount()
+    expect(readBoardCamera("home")?.x).toBe(saved.x - 40)
+  })
 })

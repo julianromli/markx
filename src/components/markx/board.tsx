@@ -21,6 +21,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { vibrateDeleteFeedback } from "@/lib/markx/delete-dock"
 import { cn } from "@/lib/utils"
 import { readBoardCamera, saveBoardCamera } from "@/lib/markx/board-camera"
+import { cameraShowsAny } from "@/lib/markx/culling"
 import { BoardGesture } from "@/lib/markx/board-gesture"
 import type {
   GestureContext,
@@ -36,7 +37,6 @@ import {
   cameraCenterOn,
   cameraFitContent,
   cameraFitContentAtMost,
-  cameraShowsAny,
   cameraToReveal,
   cameraZoomAround,
   cameraZoomAroundViewportCenter,
@@ -325,8 +325,7 @@ export function Board({
   const saveCamera = useCallback(() => {
     const { current: camera } = cameraRef
     if (cameraKey === undefined || camera === settledCameraRef.current) return
-    settledCameraRef.current = camera
-    saveBoardCamera(cameraKey, camera)
+    if (saveBoardCamera(cameraKey, camera)) settledCameraRef.current = camera
   }, [cameraKey])
 
   // Jumps (centering an item) never "come to rest", and a tab can close
@@ -641,23 +640,39 @@ export function Board({
 
   // Phones open on a fixed camera that cut items off; fit them on first
   // paint instead, without zooming past the old 50% default. A remembered
-  // camera is kept, unless the items have since moved out of its view.
-  const firstFitDoneRef = useRef(false)
+  // camera is kept, unless the items have since moved out of its view. Items
+  // can come from the local cache first, so check again when they change, for
+  // as long as nobody has moved the camera.
+  const autoCameraRef = useRef<Camera | null>(null)
   useLayoutEffect(() => {
-    if (firstFitDoneRef.current) return
     const viewport = viewportRef.current
     if (!viewport || typeof window === "undefined") return
     const phone = window.innerWidth < 768
     if ((!phone && !savedCamera) || items.length === 0) return
-    firstFitDoneRef.current = true
+    const { current: auto } = autoCameraRef
+    if (auto && cameraRef.current !== auto) return
     const rect = viewport.getBoundingClientRect()
-    if (savedCamera && cameraShowsAny(cameraRef.current, items, rect)) return
-    commitCamera(
-      phone
+    if (
+      (auto || savedCamera) &&
+      cameraShowsAny(cameraRef.current, items, rect)
+    ) {
+      autoCameraRef.current = cameraRef.current
+      return
+    }
+    let next = savedCamera
+    if (!next || !cameraShowsAny(next, items, rect)) {
+      next = phone
         ? cameraFitContentAtMost(items, rect, 0.5)
         : cameraFitContent(items, rect)
-    )
-    settledCameraRef.current = cameraRef.current
+      // Fit stops at a minimum zoom, so the middle of a very spread out board
+      // can be empty.
+      if (!cameraShowsAny(next, items, rect)) {
+        next = cameraCenterOn(next, getBoardItemRect(items[0]), rect)
+      }
+    }
+    commitCamera(next)
+    autoCameraRef.current = next
+    settledCameraRef.current = next
   }, [commitCamera, items, savedCamera])
 
   useLayoutEffect(() => {

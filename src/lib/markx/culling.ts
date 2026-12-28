@@ -59,6 +59,16 @@ export function viewRect(
   }
 }
 
+/** Whether any part of any item is in the view. */
+export function cameraShowsAny(
+  camera: Camera,
+  items: readonly BoardItemModel[],
+  size: { width: number; height: number }
+): boolean {
+  const view = viewRect(camera, size)
+  return items.some((item) => intersects(getBoardItemRect(item), view))
+}
+
 export function cullRegion(view: Rect): Rect {
   const dx = view.width * REGION_MARGIN
   const dy = view.height * REGION_MARGIN

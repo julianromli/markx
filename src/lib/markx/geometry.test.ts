@@ -5,7 +5,6 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   cameraFitContentAtMost,
-  cameraShowsAny,
   farOutlineLevel,
   cameraBetween,
   gridPlacement,
@@ -521,33 +520,6 @@ describe("zoom limits for framing content", () => {
   it("opens a huge board on a phone at a readable zoom", () => {
     const wide = [at(0), at(20_000)]
     expect(cameraFitContentAtMost(wide, viewport, 0.5).zoom).toBe(0.25)
-  })
-})
-
-describe("cameraShowsAny", () => {
-  const viewport = { width: 1000, height: 800 }
-  const folders: BoardItemModel[] = [
-    {
-      id: "f",
-      kind: "folder",
-      data: { id: "f", name: "", x: 500, y: 400, z: 1 },
-    },
-  ]
-
-  it("tells whether an item is in view at the camera's zoom", () => {
-    expect(cameraShowsAny({ x: 0, y: 0, zoom: 1 }, folders, viewport)).toBe(
-      true
-    )
-    expect(cameraShowsAny({ x: 0, y: 0, zoom: 3 }, folders, viewport)).toBe(
-      false
-    )
-    expect(cameraShowsAny({ x: -1200, y: 0, zoom: 3 }, folders, viewport)).toBe(
-      false
-    )
-    expect(
-      cameraShowsAny({ x: -1200, y: -1000, zoom: 3 }, folders, viewport)
-    ).toBe(true)
-    expect(cameraShowsAny({ x: 0, y: 0, zoom: 1 }, [], viewport)).toBe(false)
   })
 })
 

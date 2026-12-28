@@ -175,7 +175,16 @@ describe("ShareDialog link preview", () => {
     expect((await option("Board")).ariaChecked).toBe("true")
   })
 
-  it("hides the choice while the board has too few pictures for both", async () => {
+  it("draws an only style without showing a choice", async () => {
+    const requested: string[] = []
+    vi.stubGlobal(
+      "Image",
+      class {
+        set src(url: string) {
+          requested.push(url)
+        }
+      }
+    )
     server.getSharedBoardAccess.mockResolvedValue({
       ...accessView("tok"),
       cover: { style: "folder", available: ["folder"], version: "v1" },
@@ -184,5 +193,7 @@ describe("ShareDialog link preview", () => {
     await screen.findByLabelText("Share link")
     expect(screen.queryByText("Link preview")).toBeNull()
     expect(screen.queryByRole("radio")).toBeNull()
+    expect(requested).toEqual(["/s/tok/og?v=v1&style=folder"])
+    vi.unstubAllGlobals()
   })
 })

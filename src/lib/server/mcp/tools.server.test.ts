@@ -35,6 +35,7 @@ const pngBytes = () =>
 
 /** The board behind the only working link, `design`. */
 let linked: MarkxState | null
+let linkAccess: "view" | "edit" = "view"
 const fetchSharedBoardImageByToken = vi.fn(
   async (_token: string, imageId: string) =>
     imageId === "thumb"
@@ -55,7 +56,7 @@ vi.mock("@/lib/server/shared-board.server", () => ({
       ? {
           title: "Inspiration",
           state: linked,
-          access: "view",
+          access: linkAccess,
           role: null,
           updatedAt: "2026-01-01T00:00:00.000Z",
         }
@@ -88,6 +89,7 @@ beforeEach(() => {
   state = createEmptyState()
   loadBoard.mockClear()
   linked = null
+  linkAccess = "view"
 })
 
 afterEach(() => {
@@ -267,6 +269,17 @@ describe("markx MCP server", () => {
       const note = await call("get_item", { link, id: "note" })
       expect(JSON.parse(text(note))).toMatchObject({ text: longNote })
       expect(loadBoard).not.toHaveBeenCalled()
+    })
+
+    it("reads an edit link as a viewer, with images to download", async () => {
+      linkAccess = "edit"
+      const board = JSON.parse(text(await call("view_shared_link", { link })))
+      expect(board).toMatchObject({ your_role: "viewer", link_allows: "edit" })
+      expect(board.items).toContainEqual(
+        expect.objectContaining({
+          image_url: "https://markx.app/s/design/asset/original",
+        })
+      )
     })
 
     it("shows an image through the link's own access check", async () => {

@@ -1311,6 +1311,7 @@ export function Board({
             dragging={dragging}
             armed={dragging && trashArmed}
             leaving={leaving}
+            passive={readOnly && item.kind === "note"}
             animateIn={
               !leaving &&
               seenIdsRef.current != null &&
@@ -1346,6 +1347,7 @@ export function Board({
       onBlurItem,
       onFocusItem,
       registerItem,
+      readOnly,
       renderItem,
       renderedItems,
       selectedIds,

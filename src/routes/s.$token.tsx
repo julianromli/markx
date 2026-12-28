@@ -63,7 +63,7 @@ function SharedBoardRoute() {
     }
   }, [snapshot, token])
 
-  // After login (via the auth dialog), accept the edit link and reload.
+  // Once logged in, accept the edit link and reload.
   async function acceptAndReload() {
     try {
       const accepted = await acceptEditorLink({ data: { token } })
@@ -86,6 +86,7 @@ function SharedBoardRoute() {
     snapshot != null && snapshot.access === "edit" && role === null
 
   // When the edit link is held by a logged-in non-member, accept automatically.
+  // This also runs right after a login through the dialog below.
   useEffect(() => {
     if (!snapshot || !needsAccept) return
     if (session.user) {
@@ -100,47 +101,28 @@ function SharedBoardRoute() {
     return <NotFoundShell />
   }
 
-  // Edit link, not yet a member: show the board (read-only) behind a blurred
-  // login modal. Logging in accepts the edit link and switches to edit mode.
-  if (needsAccept && !session.user) {
-    return (
-      <>
-        <SharedBoardView
-          snapshot={snapshot}
-          token={token}
-          mode="view"
-          onRequestEdit={() => setAuthOpen(true)}
-        />
-        <AuthDialog
-          open
-          onOpenChange={(open) => {
-            // Keep the modal open until the user logs in or backs out.
-            setAuthOpen(open)
-          }}
-          title="Log in to edit this board"
-          description="Enter your email and we'll send you a one-time code."
-          onLoggedIn={() => {
-            void acceptAndReload()
-          }}
-        />
-      </>
-    )
-  }
-
+  // An edit link opens read-only for anyone; only editing asks for a login.
+  // Logging in accepts the link and switches this same view to edit mode.
   return (
     <>
       <SharedBoardView
         snapshot={snapshot}
         token={token}
         mode={canEdit ? "edit" : "view"}
-        showCreateCta={!canEdit}
+        // A signed-in visitor of an edit link is about to join the board.
+        showDuplicate={!needsAccept}
+        onRequestEdit={
+          needsAccept && !session.isPending && !session.user
+            ? () => setAuthOpen(true)
+            : undefined
+        }
+        showCreateCta={!canEdit && !needsAccept}
       />
       <AuthDialog
         open={authOpen}
         onOpenChange={setAuthOpen}
-        onLoggedIn={() => {
-          void acceptAndReload()
-        }}
+        title="Log in to edit this board"
+        description="Enter your email and we'll send you a one-time code."
       />
     </>
   )

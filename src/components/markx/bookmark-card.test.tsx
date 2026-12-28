@@ -276,6 +276,28 @@ describe("BookmarkCard", () => {
     }
   })
 
+  it("stays up on a tap's own mouseleave, and closes when a mouse leaves", async () => {
+    vi.useFakeTimers()
+    try {
+      renderCard(makeBookmark({ url: "https://example.com/touch" }))
+      const trigger = document.querySelector('[data-slot="tooltip-trigger"]')!
+      const leave = async (pointerType: string) => {
+        fireEvent.pointerLeave(trigger, { pointerType })
+        fireEvent.mouseLeave(trigger)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(600)
+        })
+      }
+      await tapCard()
+      await leave("touch")
+      expect(urlTooltip()).not.toBeNull()
+      await leave("mouse")
+      expect(urlTooltip()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("copies the Bookmark URL from the tooltip button", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal("navigator", {

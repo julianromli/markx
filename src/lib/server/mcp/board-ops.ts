@@ -23,6 +23,7 @@ import {
 } from "@/lib/markx/geometry"
 import type { BoardItemModel } from "@/lib/markx/geometry"
 import { sharedAssetUrl } from "@/lib/markx/image-urls"
+import { noteHtmlToText } from "@/lib/markx/note-text"
 import { nextZ } from "@/lib/markx/state"
 import type {
   BoardImage,
@@ -34,7 +35,6 @@ import type {
 } from "@/lib/markx/types"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import type { WorkspaceLocation } from "@/lib/markx/workspace-items"
-import { noteHtmlToText } from "@/lib/server/mcp/note-content"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 
 /**

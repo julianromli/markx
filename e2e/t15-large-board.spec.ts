@@ -340,12 +340,14 @@ test("a Safari trackpad pinch zooms around the pointer @desktop", async ({
   expect(after.y).toBeCloseTo(300 - (300 - before.y) * scale, 0)
 })
 
-test("gesture events do not zoom twice on a touch screen @phone", async ({
+test("gesture events do not zoom twice on a touch screen @phone @tablet", async ({
   page,
 }) => {
-  // Phones open on the middle of the board.
-  await openLargeBoard(page, 150)
-  const before = (await card(page, "n150").boundingBox())!
+  // Phones open on the middle of the board, tablets on its corner.
+  const inView = page.viewportSize()!.width < 768 ? 150 : 0
+  await openLargeBoard(page, inView)
+  const item = card(page, `n${inView}`)
+  const before = (await item.boundingBox())!
   expect(await safariPinches(page)).toEqual({ canceled: true })
-  expect((await card(page, "n150").boundingBox())!.width).toBe(before.width)
+  expect((await item.boundingBox())!.width).toBe(before.width)
 })

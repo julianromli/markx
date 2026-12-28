@@ -100,11 +100,12 @@
 .macro-in {
   position: absolute;
   inset: 0;
+  transform-origin: 0 0;
 }
 .film .macro {
   mask: linear-gradient(90deg, transparent, #000 13%, #000 87%, transparent);
 }
-.bar {
+.urlbar {
   overflow: hidden;
   border-radius: 50px;
   background: #fff;

@@ -285,7 +285,7 @@ const FILM = (() => {
       `<div class="a line2" data-a="lose2">${["Then", "it’s", "gone"].map((w) => `<span>${w}</span>`).join(" ")}</div>` +
       // 2
       `<div class="macro" data-a="macro"><div class="macro-in" data-a="macroIn">
-        ${a("bar", "bar", `<i class="sheen" data-a="barSheen"></i>`)}
+        ${a("bar", "urlbar", `<i class="sheen" data-a="barSheen"></i>`)}
         ${a("site", "site")}
         <b class="big" data-a="address"></b><i class="caret2" data-a="addressCaret"></i>
         ${a("ext", "ext", logoMark(64))}
@@ -500,20 +500,31 @@ const FILM = (() => {
   function save(t) {
     const on = t > 3.95 && t < 7.2
     css(el.macro, { display: on ? "block" : "none" })
+    // The view slides along the bar, then backs off to fit the whole list.
+    const view = track(t, [
+      [3.95, 640, 0, 1],
+      [4.55, 52, 0, 1],
+      [4.95, 34, 0, 1],
+      [5.42, -560, 0, 1],
+      [5.55, -566, 0, 1],
+      [6.06, -290, -154, 0.68],
+      [6.78, -290, -157, 0.68],
+    ])
+    view[0] += Math.sin(t * 2) * 1.6
+    // Where a point of the page is on screen, so the cursor stays on target.
+    const spot = (px, py) => [view[0] + px * view[2], view[1] + py * view[2]]
+    const onLogo = spot(904, 184)
+    const onRow = spot(968, 566)
+    const aim =
+      t < 5.8
+        ? arc([700, 380], onLogo, span(t, 5.12, 5.42, land), -0.16)
+        : t < 6.6
+          ? arc(onLogo, onRow, span(t, 5.8, 6.24, glide), 0.12)
+          : arc(onRow, [710, 330], span(t, 6.6, 6.9, leave), 0.1)
     if (on) {
-      // The view slides along the bar, then follows the list down.
-      const [x, y] = track(t, [
-        [3.95, 640, 0],
-        [4.55, 52, 0],
-        [4.95, 34, 0],
-        [5.42, -560, 0],
-        [5.6, -572, 0],
-        [6.12, -572, -206],
-        [6.35, -574, -232],
-        [6.78, -574, -262],
-      ])
-      const wander = Math.sin(t * 2) * 1.6
-      css(el.macroIn, { transform: `translate(${x + wander}px,${y}px)` })
+      css(el.macroIn, {
+        transform: `translate(${view[0]}px,${view[1]}px) scale(${view[2]})`,
+      })
       put(el.bar, { x: 490, y: 180, w: 980, h: 100 })
       css(el.barSheen, {
         transform: `translateX(${mix(-160, 760, span(t, 4.05, 4.95, soft))}px) skewX(-14deg)`,
@@ -539,16 +550,17 @@ const FILM = (() => {
         "clip-path": `inset(0 0 ${(1 - open) * 100}% 0 round 30px)`,
         transform: `translateY(${(1 - open) * -30}px)`,
       })
+      // Whichever row the cursor is over lights up, as in the real popup.
+      const over = Math.floor(((aim[1] - view[1]) / view[2] - 352) / 84)
       for (let i = 0; i < 4; i++) {
+        const lit = t > 5.9 && (t < 6.5 ? over === i : i === 2)
         const p = span(t, 5.66 + i * 0.07, 6 + i * 0.07, land)
         const chosen = i === 2
         const gone = chosen ? 0 : span(t, 6.62, 6.78)
         css(el[`pick${i}`], {
           opacity: p * (1 - gone) * (chosen ? 1 - span(t, 6.86, 6.92) : 1),
           transform: `translateY(${(1 - p) * 40}px) scale(${chosen ? 1 + span(t, 6.2, 6.4, land) * 0.03 - press(t, 6.5) * 0.04 : 1})`,
-          background: chosen
-            ? `rgb(235 237 238 / ${span(t, 6.2, 6.35)})`
-            : "none",
+          background: lit ? "#ebedee" : "none",
         })
         css(el[`pickSheen${i}`], {
           opacity: chosen ? 1 : 0,
@@ -560,18 +572,7 @@ const FILM = (() => {
         "clip-path": `inset(0 0 ${span(t, 6.62, 7, glide) * 100}% 0)`,
       })
     }
-    if (t > 5.1 && t < 5.8)
-      place(
-        arc([700, 380], [338, 190], span(t, 5.12, 5.42, land), -0.16),
-        press(t, 5.5)
-      )
-    else if (t >= 5.8 && t < 6.95)
-      place(
-        t < 6.6
-          ? arc([338, 190], [470, 232], span(t, 5.8, 6.28, glide), 0.16)
-          : arc([470, 232], [710, 330], span(t, 6.6, 6.9, leave), 0.1),
-        press(t, 6.5)
-      )
+    if (t > 5.1 && t < 6.95) place(aim, press(t, t < 6 ? 5.5 : 6.5))
 
     // The row lets go of the list and becomes a chip between its neighbours.
     const p = span(t, 6.78, 7.18, glide)
@@ -581,15 +582,18 @@ const FILM = (() => {
     const words = t < 7 ? "Design refs" : "Saved to Design refs"
     const n = t < 7 ? 99 : mix(8, 21, span(t, 7, 7.24))
     type(el.chipText, words, n)
-    const width = mix(200, 372, span(t, 6.98, 7.24, land))
+    const rowAt = spot(892, 562)
+    const width = mix(mix(310, 220, p), 372, span(t, 6.98, 7.24, land))
     put(el.chip, {
-      x: mix(262, 320, p),
-      y: mix(214, 180, p),
+      x: mix(rowAt[0], 320, p),
+      y: mix(rowAt[1], 180, p),
       w: width * (1 - shrink * 0.8),
       h: 60,
-      s: (1.08 + big) * (1 - shrink * 0.55),
+      s: (mix(0.9, 1.08, p) + big) * (1 - shrink * 0.55),
       o: live ? 1 - span(t, 7.78, 7.88) : 0,
     })
+    // It starts lined up with the row's own icon and name.
+    css(el.chip, { "padding-right": `${22 + 80 * (1 - p)}px` })
     css(el.chip.lastElementChild, { transform: `scale(${pop(t, 7.06)})` })
     const side = span(t, 6.95, 7.35, land)
     for (const [id, dir] of [

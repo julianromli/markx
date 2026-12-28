@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { BoardGesture, resizeZoneSize } from "./board-gesture"
+import {
+  BoardGesture,
+  EDGE_PAN_DWELL_MS,
+  EDGE_PAN_SPEED,
+  resizeZoneSize,
+} from "./board-gesture"
 import { MIN_NOTE_SIZE, MIN_ZOOM } from "./geometry"
 import type {
   GestureContext,
@@ -423,5 +428,175 @@ describe("BoardGesture", () => {
       const again = g.pointerDown(input({ x: 150, y: 150, time: 200 }), c)
       expect(types(again)).not.toContain("open")
     }
+  })
+})
+
+describe("panning at the edge of the view", () => {
+  type Camera = GestureContext["camera"]
+  const mouse = (x: number, y: number) => input({ x, y, pointerType: "mouse" })
+
+  /** Hold still for `frames` frames of 20 ms, as `Board` does. */
+  function hold(g: BoardGesture, c: GestureContext, frames: number) {
+    let { camera } = c
+    let last: GestureEffect[] = []
+    let elapsed = 0
+    for (let i = 0; i < frames; i += 1) {
+      const effects = g.edgePan(elapsed, { ...c, camera })
+      if (!effects) return { camera, last, active: false }
+      elapsed = 20
+      last = effects
+      for (const e of effects) if (e.type === "camera") camera = e.camera
+    }
+    return { camera, last, active: true }
+  }
+
+  function offsetOf(effects: GestureEffect[], id: string) {
+    for (const e of effects)
+      if (e.type === "liveOffsets") return e.offsets.get(id)
+    return undefined
+  }
+
+  it.each([0.25, 1, 3])(
+    "keeps the item under the pointer and drops it there at zoom %s",
+    (zoom) => {
+      const g = new BoardGesture()
+      const origin: Camera = { x: 100, y: 100, zoom }
+      const c = ctx({ camera: origin })
+      // 10 board units inside the note, whose corner is at 100,100.
+      const press = 100 + 110 * zoom
+      g.pointerDown(mouse(press, press), c)
+      g.pointerMove(mouse(400, 0), c)
+      const { camera, last, active } = hold(g, c, 60)
+      expect(active).toBe(true)
+      expect(camera.y).toBeGreaterThan(origin.y + 500)
+      expect(camera.x).toBe(origin.x)
+
+      const board = { x: (400 - camera.x) / zoom, y: (0 - camera.y) / zoom }
+      const shown = offsetOf(last, "n1")!
+      expect(shown.x).toBeCloseTo(board.x - 10, 6)
+      expect(shown.y).toBeCloseTo(board.y - 10, 6)
+      const up = g.pointerUp(mouse(400, 0), { ...c, camera })
+      expect(up).toContainEqual({
+        type: "commitMove",
+        updates: [{ id: "n1", ...shown }],
+      })
+    }
+  )
+
+  it.each([
+    ["left", 0, 400, 1, 0],
+    ["right", 1000, 400, -1, 0],
+    ["top", 500, 0, 0, 1],
+    ["bottom", 500, 800, 0, -1],
+    ["corner", 1000, 800, -1, -1],
+  ])("pans towards the %s", (_, x, y, dirX, dirY) => {
+    const g = new BoardGesture()
+    g.pointerDown(mouse(150, 150), ctx())
+    g.pointerMove(mouse(x, y), ctx())
+    const { camera } = hold(g, ctx(), 30)
+    expect(Math.sign(camera.x)).toBe(dirX)
+    expect(Math.sign(camera.y)).toBe(dirY)
+  })
+
+  it("is faster closer to the edge and has a top speed", () => {
+    const after = (y: number) => {
+      const g = new BoardGesture()
+      g.pointerDown(mouse(150, 150), ctx())
+      g.pointerMove(mouse(400, y), ctx())
+      return hold(g, ctx(), 30).camera.y
+    }
+    expect(after(41)).toBe(0)
+    expect(after(30)).toBeGreaterThan(0)
+    expect(after(10)).toBeGreaterThan(after(30))
+    expect(after(-300)).toBe(after(0))
+    expect(after(0)).toBeLessThanOrEqual((EDGE_PAN_SPEED * 600) / 1000)
+  })
+
+  it("waits a moment, so passing through the zone does not pan", () => {
+    const g = new BoardGesture()
+    g.pointerDown(mouse(150, 150), ctx())
+    g.pointerMove(mouse(400, 0), ctx())
+    expect(hold(g, ctx(), EDGE_PAN_DWELL_MS / 20).camera.y).toBe(0)
+    g.pointerMove(mouse(400, 300), ctx())
+    expect(g.edgePan(20, ctx())).toBeNull()
+    g.pointerMove(mouse(400, 0), ctx())
+    expect(g.edgePan(20, ctx())).toEqual([])
+  })
+
+  it("does not pan for an item picked up at the edge until it goes further", () => {
+    const g = new BoardGesture()
+    const c = ctx({ camera: { x: 0, y: -90, zoom: 1 } })
+    g.pointerDown(mouse(150, 20), c)
+    g.pointerMove(mouse(200, 20), c)
+    expect(g.edgePan(200, c)).toBeNull()
+    g.pointerMove(mouse(200, 5), c)
+    expect(g.edgePan(200, c)).not.toBeNull()
+    // Away from the edge and back: the whole zone counts again.
+    g.pointerMove(mouse(200, 200), c)
+    g.pointerMove(mouse(200, 20), c)
+    expect(g.edgePan(200, c)).not.toBeNull()
+  })
+
+  it("does not pan at the trash or the phone dock", () => {
+    const target = { left: 0, top: 740, right: 60, bottom: 800 }
+    for (const c of [
+      ctx({ trashRect: target }),
+      ctx({ mobileDock: true, dockRect: target }),
+    ]) {
+      const g = new BoardGesture()
+      g.pointerDown(mouse(150, 150), c)
+      g.pointerMove(mouse(20, 780), c)
+      expect(g.edgePan(500, c)).toBeNull()
+    }
+  })
+
+  it("extends a selection box to items that come into view", () => {
+    const g = new BoardGesture()
+    const c = ctx({ camera: { x: 0, y: -600, zoom: 1 } })
+    g.pointerDown(mouse(50, 300), c)
+    g.pointerMove(mouse(950, 0), c)
+    const { camera, last } = hold(g, c, 60)
+    expect(camera.y).toBeGreaterThan(-200)
+    expect(selection(last)).toEqual(["f1", "n1"])
+  })
+
+  it("grows a card that is resized at the edge", () => {
+    const g = new BoardGesture()
+    const c = ctx()
+    g.pointerDown(mouse(395, 395), c)
+    g.pointerMove(mouse(700, 800), c)
+    const { camera } = hold(g, c, 30)
+    const up = g.pointerUp(mouse(700, 800), { ...c, camera })
+    const commit = up.find((e) => e.type === "commitResize")!
+    expect(commit.rect.height).toBeCloseTo(300 + 405 - camera.y, 6)
+  })
+
+  it("Escape puts the item and the view back", () => {
+    const g = new BoardGesture()
+    g.pointerDown(mouse(150, 150), ctx())
+    expect(g.cancelDrag()).toBeNull()
+    g.pointerMove(mouse(400, 0), ctx())
+    const { camera } = hold(g, ctx(), 30)
+    const effects = g.cancelDrag()!
+    expect(effects).toContainEqual({
+      type: "camera",
+      camera: { x: 0, y: 0, zoom: 1 },
+    })
+    expect(lastSize(effects, "liveOffsets")).toBe(0)
+    expect(types(g.pointerUp(mouse(400, 0), ctx({ camera })))).toEqual([
+      "release",
+    ])
+  })
+
+  it("keeps the item under the pointer when a scroll or zoom moves the board", () => {
+    const g = new BoardGesture()
+    g.pointerDown(mouse(150, 150), ctx())
+    g.pointerMove(mouse(400, 400), ctx())
+    const camera = { x: -70, y: 30, zoom: 0.5 }
+    // The press was 50,50 inside the note.
+    expect(offsetOf(g.replay(ctx({ camera })), "n1")).toEqual({
+      x: (400 + 70) / 0.5 - 50,
+      y: (400 - 30) / 0.5 - 50,
+    })
   })
 })

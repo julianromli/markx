@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   filterDeletedImageIdsForState,
   mergeWorkspaceStates,
+  prepareThreeWayMerge,
   threeWayMergeWorkspaceStates,
 } from "@/lib/markx/merge-workspace"
 import { createEmptyState } from "@/lib/markx/seed"
@@ -147,5 +148,35 @@ describe("threeWayMergeWorkspaceStates", () => {
     const cloud = stateWithFolder("same")
     const merged = threeWayMergeWorkspaceStates(base, local, cloud)
     expect(merged.folders[0]).toBe(local.folders[0])
+  })
+})
+
+describe("prepareThreeWayMerge", () => {
+  it("gives each local state its own result", () => {
+    const base = stateWithBookmarks(["changed", "same", "gone"])
+    const cloud = stateWithBookmarks(["changed", "same", "new"])
+    cloud.bookmarks[0].title = "cloud"
+    const merge = prepareThreeWayMerge(base, cloud)
+
+    const moved = stateWithBookmarks(["changed", "same", "gone"])
+    moved.bookmarks[0].x = 50
+    const deleted = stateWithBookmarks(["same", "gone", "mine"])
+
+    const first = merge(moved)
+    expect(first.bookmarks.map((item) => item.id)).toEqual([
+      "changed",
+      "same",
+      "new",
+    ])
+    expect(first.bookmarks[0]).toMatchObject({ title: "cloud", x: 50 })
+    // Unchanged cards keep their object, so they do not render again.
+    expect(first.bookmarks[1]).toBe(moved.bookmarks[1])
+
+    expect(merge(deleted).bookmarks.map((item) => item.id)).toEqual([
+      "same",
+      "new",
+      "mine",
+    ])
+    expect(merge(moved)).toEqual(first)
   })
 })

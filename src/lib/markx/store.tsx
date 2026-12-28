@@ -8,7 +8,7 @@ import {
 } from "./board-items"
 import { enrichLink } from "./enrich"
 import { REUPLOAD_AFTER_MS } from "./image-limits"
-import { threeWayMergeWorkspaceStates } from "./merge-workspace"
+import { prepareThreeWayMerge } from "./merge-workspace"
 import { createEmptyState, nextZ } from "./state"
 import { localMarkxStorage, sweepOrphanImageBlobs } from "./storage"
 import type { MarkxStorage } from "./storage"
@@ -465,8 +465,7 @@ export function createMarkxStore(
    */
   function adoptRemoteState(next: MarkxState) {
     const previous = engineState ?? state
-    const rebase = (local: MarkxState) =>
-      threeWayMergeWorkspaceStates(previous, local, next)
+    const rebase = prepareThreeWayMerge(previous, next)
     const rebaseEntry = (entry: HistoryEntry): HistoryEntry => ({
       id: entry.id,
       snapshot: rebase(entry.snapshot),

@@ -13,6 +13,7 @@ import { checkOtpSendRateLimit } from "@/lib/server/otp-send-rate-limit"
 import { serveOgPreview } from "@/lib/server/og-preview"
 import { handleExtensionApi } from "@/lib/server/extension-api"
 import { MCP_AUTHORIZE_PATH, isMcpRequest } from "@/lib/mcp-paths"
+import { serveShareCover } from "@/lib/server/share-cover.server"
 import { serveSharedBoardAsset } from "@/lib/server/shared-board-asset"
 
 /**
@@ -121,6 +122,9 @@ export default {
 
     const sharedAsset = await serveSharedBoardAsset(request, env)
     if (sharedAsset) return sharedAsset
+
+    const shareCover = await serveShareCover(request, env, ctx)
+    if (shareCover) return shareCover
 
     // TanStack Start's handler only needs the Request. Cloudflare bindings
     // (env) are accessed inside server functions via `cloudflare:workers`,

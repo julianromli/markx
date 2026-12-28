@@ -16,6 +16,7 @@ import {
   mergeWorkspaceStates,
   threeWayMergeWorkspaceStates,
 } from "@/lib/markx/merge-workspace"
+import type { ShareCoverStyle } from "@/lib/markx/share-cover"
 import { isValidShareSlug } from "@/lib/markx/share-slug"
 import type { MarkxState } from "@/lib/markx/types"
 import type {
@@ -220,6 +221,81 @@ async function loadBoardSlice(boardId: string): Promise<{
       updatedAt: workspace.updatedAt.toISOString(),
     }
   })
+}
+
+/** What a link preview is made from. */
+export type ShareCoverSource = {
+  boardId: string
+  ownerUserId: string
+  title: string
+  slice: MarkxState
+  coverStyle: string
+}
+
+/**
+ * Read a board for its link preview, by share token (while the link grants
+ * anything) or by board id.
+ *
+ * In a transaction, because Hyperdrive may answer a plain SELECT from a cache.
+ * Owners post a link seconds after picking its preview, and social sites then
+ * keep the first image they see.
+ */
+export async function loadShareCoverSource(
+  by: { token: string } | { boardId: string }
+): Promise<ShareCoverSource | null> {
+  const rows = await withDb(({ db }) =>
+    db.transaction((tx) =>
+      tx
+        .select({ board: sharedBoards, state: workspaces.state })
+        .from(sharedBoards)
+        .innerJoin(
+          sharedBoardLinks,
+          eq(sharedBoardLinks.boardId, sharedBoards.id)
+        )
+        .innerJoin(workspaces, eq(workspaces.userId, sharedBoards.ownerUserId))
+        .where(
+          "token" in by
+            ? and(
+                eq(sharedBoardLinks.token, by.token),
+                or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
+              )
+            : eq(sharedBoards.id, by.boardId)
+        )
+        .limit(1)
+    )
+  )
+  const row = rows.at(0)
+  if (!row) return null
+  const { board } = row
+  const slice = extractSlice(parseWorkspaceState(row.state), board.folderId)
+  return {
+    boardId: board.id,
+    ownerUserId: board.ownerUserId,
+    title: slice.folders.at(0)?.name ?? board.title,
+    slice,
+    coverStyle: board.coverStyle,
+  }
+}
+
+/** Object keys of a board owner's images, by asset id. */
+export async function findOwnerImageKeys(
+  ownerUserId: string,
+  imageIds: string[]
+): Promise<Map<string, string>> {
+  if (imageIds.length === 0) return new Map()
+  const rows = await withDb(({ db }) =>
+    db
+      .select({ id: assets.id, objectKey: assets.objectKey })
+      .from(assets)
+      .where(
+        and(
+          eq(assets.userId, ownerUserId),
+          inArray(assets.id, imageIds),
+          isNull(assets.deletedAt)
+        )
+      )
+  )
+  return new Map(rows.map((row) => [row.id, row.objectKey]))
 }
 
 export type CreateSharedBoardResult =
@@ -847,7 +923,7 @@ async function requireBoardOwner(
 export async function getSharedBoardAccessForUser(
   userId: string,
   boardId: string
-): Promise<SharedBoardAccessView | null> {
+): Promise<Omit<SharedBoardAccessView, "cover"> | null> {
   return withDb(async ({ db }) => {
     if (!(await requireBoardOwner(db, userId, boardId))) return null
     const boardRows = await db
@@ -1002,6 +1078,23 @@ export async function updateLinkTogglesForUser(
       .set({ allowRead, allowEdit })
       .where(eq(sharedBoardLinks.boardId, boardId))
     return true
+  })
+}
+
+/** Pick the link preview's style (owner). */
+export async function updateCoverStyleForUser(
+  userId: string,
+  boardId: string,
+  coverStyle: ShareCoverStyle
+): Promise<boolean> {
+  return withDb(async ({ db }) => {
+    const result = await db
+      .update(sharedBoards)
+      .set({ coverStyle })
+      .where(
+        and(eq(sharedBoards.id, boardId), eq(sharedBoards.ownerUserId, userId))
+      )
+    return result.count > 0
   })
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE "shared_boards" ADD COLUMN "cover_style" text DEFAULT 'board' NOT NULL;

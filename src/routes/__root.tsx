@@ -11,12 +11,21 @@ import { Toaster } from "@/components/ui/sonner"
 import { installVisualViewportVars } from "@/lib/visual-viewport"
 import { MarkxProvider } from "@/lib/markx/store"
 import {
+  DEFAULT_OG_IMAGE_PATH,
   PRIVACY_PATH,
   SITE_DESCRIPTION,
   SITE_NAME,
   SITE_URL,
 } from "@/lib/site-meta"
 import appCss from "../styles.css?url"
+
+/** Preview crawlers follow this, so a share link must not point at the home page. */
+function canonicalUrl(pathname: string): string {
+  const path = pathname.replace(/\/+$/, "")
+  return path === PRIVACY_PATH || path.startsWith("/s/")
+    ? SITE_URL + path
+    : SITE_URL
+}
 
 export const Route = createRootRoute({
   head: ({ matches }) => ({
@@ -61,7 +70,7 @@ export const Route = createRootRoute({
       },
       {
         property: "og:image",
-        content: `${SITE_URL}/og.png?v=2`,
+        content: SITE_URL + DEFAULT_OG_IMAGE_PATH,
       },
       {
         name: "twitter:card",
@@ -77,16 +86,13 @@ export const Route = createRootRoute({
       },
       {
         name: "twitter:image",
-        content: `${SITE_URL}/og.png?v=2`,
+        content: SITE_URL + DEFAULT_OG_IMAGE_PATH,
       },
     ],
     links: [
       {
         rel: "canonical",
-        href:
-          matches.at(-1)?.pathname.replace(/\/+$/, "") === PRIVACY_PATH
-            ? SITE_URL + PRIVACY_PATH
-            : SITE_URL,
+        href: canonicalUrl(matches.at(-1)?.pathname ?? "/"),
       },
       {
         rel: "icon",

@@ -8,19 +8,53 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { WarningCircleIcon } from "@phosphor-icons/react/dist/csr/WarningCircle"
 import { useAuthSession } from "@/lib/markx/hooks"
-import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
+import { SHARE_COVER_HEIGHT, SHARE_COVER_WIDTH } from "@/lib/markx/share-cover"
+import type {
+  SharedBoardMeta,
+  SharedBoardSnapshot,
+} from "@/lib/markx/shared-board"
 import {
   acceptEditorLink,
+  getSharedBoardMeta,
   loadSharedBoardByToken,
   recordSharedBoardViewEvent,
 } from "@/lib/server/shared-board"
+import { SITE_NAME } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/s/$token")({
   component: SharedBoardRoute,
-  head: () => ({
-    meta: [{ name: "robots", content: "noindex" }],
+  // Only link previews need this; the board itself loads in the component.
+  // Without it (guest mode, database down) the page keeps the site's metadata.
+  loader: ({ params }) =>
+    getSharedBoardMeta({ data: { token: params.token } }).catch(() => null),
+  staleTime: Infinity,
+  head: ({ loaderData }) => ({
+    meta: [
+      { name: "robots", content: "noindex" },
+      ...(loaderData ? shareMetaTags(loaderData) : []),
+    ],
   }),
 })
+
+function shareMetaTags({ title, description, url, imageUrl }: SharedBoardMeta) {
+  return [
+    { title: `${title} · ${SITE_NAME}` },
+    { name: "description", content: description },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { property: "og:url", content: url },
+    { name: "twitter:title", content: title },
+    { name: "twitter:description", content: description },
+    ...(imageUrl
+      ? [
+          { property: "og:image", content: imageUrl },
+          { property: "og:image:width", content: String(SHARE_COVER_WIDTH) },
+          { property: "og:image:height", content: String(SHARE_COVER_HEIGHT) },
+          { name: "twitter:image", content: imageUrl },
+        ]
+      : []),
+  ]
+}
 
 function SharedBoardRoute() {
   const { token } = Route.useParams()

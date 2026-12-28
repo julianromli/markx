@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { ShareCoverPicker } from "@/components/markx/share-cover-picker"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -327,6 +328,14 @@ export function ShareDialog({
       await updateSharedBoardLinkToggles({
         data: { boardId, allowRead: nextRead, allowEdit: nextEdit },
       })
+      setAccess((prev) =>
+        prev?.link
+          ? {
+              ...prev,
+              link: { ...prev.link, allowRead: nextRead, allowEdit: nextEdit },
+            }
+          : prev
+      )
     } catch {
       toast.error("Could not update sharing settings.")
       // Revert on failure.
@@ -518,6 +527,22 @@ export function ShareDialog({
                 </div>
               )}
             </div>
+
+            {/* Preview images need a working link, so wait for the saved one. */}
+            {access.cover && link && (link.allowRead || link.allowEdit) ? (
+              <ShareCoverPicker
+                boardId={access.boardId}
+                token={link.token}
+                cover={access.cover}
+                onChange={(style) =>
+                  setAccess((prev) =>
+                    prev?.cover
+                      ? { ...prev, cover: { ...prev.cover, style } }
+                      : prev
+                  )
+                }
+              />
+            ) : null}
 
             {/* Lightweight analytics */}
             <div className="border-line flex items-center justify-between rounded-xl border bg-muted/20 px-4 py-3">

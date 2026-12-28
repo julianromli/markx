@@ -10,6 +10,7 @@ import type {
 const server = vi.hoisted(() => ({
   getSharedBoardAccess: vi.fn(),
   updateSharedBoardLinkSlug: vi.fn(),
+  updateSharedBoardCoverStyle: vi.fn(),
 }))
 
 vi.mock("@/lib/server/shared-board", () => ({
@@ -35,6 +36,7 @@ function accessView(token: string): SharedBoardAccessView {
     members: [],
     viewCount: 0,
     recentViewerSeeds: [],
+    cover: { style: "board", available: ["board", "folder"], version: "v1" },
   }
 }
 
@@ -95,5 +97,47 @@ describe("ShareDialog custom link", () => {
     })
     await screen.findByLabelText("Customize link")
     expect(await linkValue()).toMatch(/\/s\/ui-resources$/)
+  })
+})
+
+describe("ShareDialog link preview", () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  const option = (name: string) => screen.findByRole("radio", { name })
+
+  it("saves the picked style", async () => {
+    server.getSharedBoardAccess.mockResolvedValue(accessView("tok"))
+    server.updateSharedBoardCoverStyle.mockResolvedValue(true)
+    render(dialog(true))
+    expect((await option("Board")).ariaChecked).toBe("true")
+    fireEvent.click(await option("Folder"))
+    await vi.waitFor(() =>
+      expect(server.updateSharedBoardCoverStyle).toHaveBeenCalledWith({
+        data: { boardId: "b1", style: "folder" },
+      })
+    )
+    expect((await option("Folder")).ariaChecked).toBe("true")
+  })
+
+  it("goes back to the old style when saving fails", async () => {
+    server.getSharedBoardAccess.mockResolvedValue(accessView("tok"))
+    server.updateSharedBoardCoverStyle.mockRejectedValue(new Error("offline"))
+    render(dialog(true))
+    fireEvent.click(await option("Folder"))
+    await vi.waitFor(async () =>
+      expect((await option("Board")).ariaChecked).toBe("true")
+    )
+  })
+
+  it("does not offer Board while the board has too few pictures", async () => {
+    server.getSharedBoardAccess.mockResolvedValue({
+      ...accessView("tok"),
+      cover: { style: "folder", available: ["folder"], version: "v1" },
+    })
+    render(dialog(true))
+    expect((await option("Board")).ariaDisabled).toBe("true")
+    expect((await option("Folder")).ariaChecked).toBe("true")
   })
 })

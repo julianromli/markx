@@ -29,8 +29,6 @@ import type {
 } from "@/lib/markx/board-gesture"
 import {
   DIRECTION_VECTORS,
-  MAX_ZOOM,
-  MIN_ZOOM,
   RESIZE_HANDLE_SIZE,
   boardBounds,
   cameraBetween,
@@ -38,6 +36,7 @@ import {
   cameraFitContent,
   cameraFitContentAtMost,
   cameraToReveal,
+  cameraZoomAround,
   cameraZoomAroundViewportCenter,
   farOutlineLevel,
   findNearestInDirection,
@@ -121,6 +120,10 @@ type BoardProps = {
   boardApiRef?: React.RefObject<BoardApi | null>
   className?: string
 }
+
+/** WebKit's non-standard event; `scale` counts from the gesture's start. */
+type SafariGestureEvent = Event &
+  Pick<MouseEvent, "clientX" | "clientY"> & { scale: number }
 
 type Offsets = ReadonlyMap<string, { x: number; y: number }>
 type Resizes = ReadonlyMap<string, LiveResize>
@@ -1144,30 +1147,29 @@ export function Board({
     const el = viewportRef.current
     if (!el) return
 
+    const zoomAt = (
+      e: Pick<MouseEvent, "clientX" | "clientY">,
+      scale: number
+    ) => {
+      const { left, top } = el.getBoundingClientRect()
+      const { current: camera } = cameraRef
+      moveCameraRef.current(
+        cameraZoomAround(camera, camera.zoom * scale, {
+          x: e.clientX - left,
+          y: e.clientY - top,
+        })
+      )
+    }
+
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      const viewport = el.getBoundingClientRect()
-      const prev = cameraRef.current
-
       const scale = wheelZoomScale(e)
       if (scale !== null) {
-        const nextZoom = Math.min(
-          MAX_ZOOM,
-          Math.max(MIN_ZOOM, prev.zoom * scale)
-        )
-        const cursorX = e.clientX - viewport.left
-        const cursorY = e.clientY - viewport.top
-        const boardX = (cursorX - prev.x) / prev.zoom
-        const boardY = (cursorY - prev.y) / prev.zoom
-        const next: Camera = {
-          zoom: nextZoom,
-          x: cursorX - boardX * nextZoom,
-          y: cursorY - boardY * nextZoom,
-        }
-        moveCameraRef.current(next)
+        zoomAt(e, scale)
         return
       }
 
+      const prev = cameraRef.current
       // Trackpad pan (two-finger scroll).
       const next: Camera = {
         ...prev,
@@ -1175,6 +1177,23 @@ export function Board({
         y: prev.y - e.deltaY,
       }
       moveCameraRef.current(next)
+    }
+
+    // Safari on a Mac sends a trackpad pinch as gesture events, not as wheel
+    // events with ctrlKey, and zooms the whole page unless they are canceled.
+    // On touch screens they come on top of the pointer events that already
+    // zoom the board, so there they are only canceled.
+    let gestureScale = 1
+    const onGestureStart = (e: Event) => {
+      e.preventDefault()
+      gestureScale = 1
+    }
+    const onGestureChange = (event: Event) => {
+      const e = event as SafariGestureEvent
+      e.preventDefault()
+      if (navigator.maxTouchPoints > 0 || !(e.scale > 0)) return
+      zoomAt(e, e.scale / gestureScale)
+      gestureScale = e.scale
     }
 
     // After a long press opens the context menu, Chromium can still treat
@@ -1197,9 +1216,13 @@ export function Board({
 
     el.addEventListener("wheel", onWheel, { passive: false })
     el.addEventListener("touchend", onTouchEnd, { passive: false })
+    el.addEventListener("gesturestart", onGestureStart)
+    el.addEventListener("gesturechange", onGestureChange)
     return () => {
       el.removeEventListener("wheel", onWheel)
       el.removeEventListener("touchend", onTouchEnd)
+      el.removeEventListener("gesturestart", onGestureStart)
+      el.removeEventListener("gesturechange", onGestureChange)
     }
   }, [])
 

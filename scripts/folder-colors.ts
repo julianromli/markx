@@ -4,9 +4,10 @@
  *   bun scripts/folder-colors.ts
  *
  * Only fills change: the paths are copied as they are. Each layer keeps its
- * OKLCH lightness from the blue icon and takes the variant's hue. Chroma is
- * the blue layer's, lowered only as far as sRGB needs, because a color outside
- * the screen's gamut gets clipped and its lightness shifts.
+ * OKLCH lightness from the blue icon and takes the variant's hue. Yellow is the
+ * exception: it is lifted, because at blue's lightness it reads as mustard.
+ * Chroma is the blue layer's, lowered only as far as sRGB needs, because a color
+ * outside the screen's gamut gets clipped and its lightness shifts.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -23,16 +24,18 @@ const BLUE_HUE = 215.7
 /**
  * `hue` is that same layer's hue in the variant. `drift` scales how far the
  * darker layers turn from it: negative turns them the other way, so yellow
- * deepens toward orange instead of green.
+ * deepens toward orange instead of green. `lift` is added to the lightness of
+ * every layer but the near-white highlights.
  */
-const VARIANTS: Record<string, { hue: number; drift: number }> = {
-  red: { hue: 22, drift: 1 },
-  orange: { hue: 58, drift: -1 },
-  yellow: { hue: 92, drift: -1 },
-  green: { hue: 148, drift: 1 },
-  purple: { hue: 300, drift: -1 },
-  pink: { hue: 352, drift: 1 },
-}
+const VARIANTS: Record<string, { hue: number; drift: number; lift?: number }> =
+  {
+    red: { hue: 22, drift: 1 },
+    orange: { hue: 58, drift: -1 },
+    yellow: { hue: 100, drift: -1, lift: 0.08 },
+    green: { hue: 148, drift: 1 },
+    purple: { hue: 300, drift: -1 },
+    pink: { hue: 352, drift: 1 },
+  }
 
 const P3_TO_XYZ: Matrix = [
   [0.4865709486, 0.2656676932, 0.1982172852],
@@ -137,9 +140,13 @@ writeFileSync(
   join(OUT, "pixel-folder-blue.svg"),
   recolor((blue) => blue)
 )
-for (const [name, { hue, drift }] of Object.entries(VARIANTS)) {
+for (const [name, { hue, drift, lift = 0 }] of Object.entries(VARIANTS)) {
   const svg = recolor(([l, c, h]) =>
-    fitSrgb([l, c, (hue + (h - BLUE_HUE) * drift + 360) % 360])
+    fitSrgb([
+      l < 0.95 ? l + lift : l,
+      c,
+      (hue + (h - BLUE_HUE) * drift + 360) % 360,
+    ])
   )
   writeFileSync(join(OUT, `pixel-folder-${name}.svg`), svg)
 }

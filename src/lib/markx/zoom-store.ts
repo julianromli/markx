@@ -9,9 +9,6 @@ export type ZoomStore = {
   subscribe: (listener: () => void) => () => void
 }
 
-/** What the server renders. Phones correct it right after hydration. */
-export const DEFAULT_ZOOM_PERCENT = 85
-
 export function createZoomStore(initial: number): ZoomStore {
   let percent = initial
   const listeners = new Set<() => void>()

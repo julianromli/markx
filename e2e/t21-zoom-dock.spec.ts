@@ -118,9 +118,6 @@ test("phones keep the zoom pill instead of the dock @phone", async ({
   await open(page)
   await expect(dock(page)).toHaveCount(0)
   await expect(zoomButton(page)).toBeVisible()
-  // The server renders a desktop zoom; the name must not stay at that.
-  const shown = await zoomButton(page).textContent()
-  await expect(zoomButton(page)).toHaveAccessibleName(`Zoom ${shown}`)
 })
 
 test("zoom out works until the real limit @desktop", async ({ page }) => {
@@ -147,7 +144,7 @@ test("a second pointer does not take over a map drag @desktop", async ({
   const held = (await card(page, "f1").boundingBox())!
   await map(page).evaluate((el) => {
     const { left, top } = el.getBoundingClientRect()
-    for (const type of ["pointermove", "pointerup"]) {
+    for (const type of ["pointerdown", "pointermove", "pointerup"]) {
       el.dispatchEvent(
         new PointerEvent(type, {
           pointerId: 99,

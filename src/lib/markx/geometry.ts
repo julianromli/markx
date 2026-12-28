@@ -568,6 +568,21 @@ export function cameraFitContentAtMost(
     : cameraZoomAroundViewportCenter(fit, zoom, viewport)
 }
 
+/** Whether any part of any item is in the view. */
+export function cameraShowsAny(
+  { x, y, zoom }: Camera,
+  items: readonly BoardItemModel[],
+  viewport: Pick<DOMRect, "width" | "height">
+): boolean {
+  const view = {
+    x: -x / zoom,
+    y: -y / zoom,
+    width: viewport.width / zoom,
+    height: viewport.height / zoom,
+  }
+  return items.some((item) => intersects(getBoardItemRect(item), view))
+}
+
 /** Keep the zoom; put the center of `rect` (board units) at the view center. */
 export function cameraCenterOn(
   camera: Camera,

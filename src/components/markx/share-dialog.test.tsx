@@ -131,13 +131,14 @@ describe("ShareDialog link preview", () => {
     )
   })
 
-  it("does not offer Board while the board has too few pictures", async () => {
+  it("hides the choice while the board has too few pictures for both", async () => {
     server.getSharedBoardAccess.mockResolvedValue({
       ...accessView("tok"),
       cover: { style: "folder", available: ["folder"], version: "v1" },
     })
     render(dialog(true))
-    expect((await option("Board")).ariaDisabled).toBe("true")
-    expect((await option("Folder")).ariaChecked).toBe("true")
+    await screen.findByLabelText("Share link")
+    expect(screen.queryByText("Link preview")).toBeNull()
+    expect(screen.queryByRole("radio")).toBeNull()
   })
 })

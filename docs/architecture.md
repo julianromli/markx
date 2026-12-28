@@ -83,7 +83,8 @@ needs 1. Without pictures, or if drawing fails, the site's default image is used
 - `share-cover.ts` picks the pictures, `share-cover-html.ts` is the design, and
   `share-cover.server.ts` serves `/s/:token/og`.
 - Cloudflare Browser Run takes a screenshot of the page on the first request.
-  The dialog requests both styles, so that is usually before the link is posted.
+  When there is a choice, the dialog requests both styles, so that is usually
+  before the link is posted. Smaller boards show no choice and always use Folder.
 - R2 keeps one image per board and style (`share-covers/`), replaced when the
   title, counts, or pictures change. Raise `SHARE_COVER_DESIGN` after changing
   the design.

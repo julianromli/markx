@@ -151,8 +151,8 @@ async function drawCover(
  * board, it is open to whoever has a link that grants anything.
  *
  * A cover is drawn on first request and stored until the board's title,
- * counts, or pictures change. The share dialog requests both styles, so the
- * cover normally exists before the link is posted anywhere.
+ * counts, or pictures change. The share dialog requests both styles when the
+ * owner has a choice, so the cover then exists before the link is posted.
  *
  * Without a cover, crawlers are sent to the site's default image. A request
  * for one `style` comes from the dialog, which handles the error itself.

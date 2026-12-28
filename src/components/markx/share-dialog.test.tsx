@@ -11,13 +11,13 @@ const server = vi.hoisted(() => ({
   getSharedBoardAccess: vi.fn(),
   updateSharedBoardLinkSlug: vi.fn(),
   updateSharedBoardCoverStyle: vi.fn(),
+  regenerateSharedBoardLink: vi.fn(),
 }))
 
 vi.mock("@/lib/server/shared-board", () => ({
   ...server,
   createSharedBoard: vi.fn(),
   deleteSharedBoard: vi.fn(),
-  regenerateSharedBoardLink: vi.fn(),
   removeSharedBoardMember: vi.fn(),
   updateSharedBoardLinkToggles: vi.fn(),
 }))
@@ -131,6 +131,29 @@ describe("ShareDialog link preview", () => {
     save.reject(new Error("offline"))
     await vi.waitFor(async () =>
       expect((await option("Board")).ariaChecked).toBe("true")
+    )
+  })
+
+  it("goes back to a style that was refreshed after opening", async () => {
+    const view = accessView("tok")
+    server.getSharedBoardAccess.mockResolvedValueOnce(view)
+    server.getSharedBoardAccess.mockResolvedValueOnce({
+      ...view,
+      cover: { ...view.cover, style: "folder" },
+    })
+    server.regenerateSharedBoardLink.mockResolvedValue({ token: "tok" })
+    const save = Promise.withResolvers<boolean>()
+    server.updateSharedBoardCoverStyle.mockReturnValue(save.promise)
+    render(dialog(true))
+    fireEvent.click(await screen.findByLabelText("Regenerate link"))
+    await vi.waitFor(async () =>
+      expect((await option("Folder")).ariaChecked).toBe("true")
+    )
+    fireEvent.click(await option("Board"))
+    expect((await option("Board")).ariaChecked).toBe("true")
+    save.resolve(false)
+    await vi.waitFor(async () =>
+      expect((await option("Folder")).ariaChecked).toBe("true")
     )
   })
 

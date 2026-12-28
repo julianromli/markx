@@ -78,14 +78,19 @@ export function ShareCoverPicker({
   const queue = useRef(Promise.resolve())
   const savedStyle = useRef(cover.style)
   const lastPick = useRef(cover.style)
+  const pending = useRef(0)
 
   function pick(style: ShareCoverStyle) {
+    // With no save under way, `cover` is what the server last reported.
+    if (pending.current === 0) savedStyle.current = cover.style
+    pending.current += 1
     lastPick.current = style
     onChange(style)
     queue.current = queue.current.then(async () => {
       const saved = await updateSharedBoardCoverStyle({
         data: { boardId, style },
       }).catch(() => false)
+      pending.current -= 1
       if (saved) {
         savedStyle.current = style
         return

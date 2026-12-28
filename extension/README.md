@@ -2,7 +2,22 @@
 
 Save the current tab into a folder on your markx board.
 
-## Load unpacked
+## Install
+
+The extension is not on the Chrome Web Store yet.
+
+1. Download the `markx-extension` zip from the
+   [latest release](https://github.com/julianromli/markx/releases/latest) and
+   extract it to a folder you will keep.
+2. Open `chrome://extensions` and turn on Developer mode.
+3. Click "Load unpacked" and select the extracted folder.
+4. Open the extension and agree to the data notice.
+5. Open https://markx.app and sign in.
+
+Manual installs do not update automatically. To update, replace the folder's
+contents with a newer release and click reload in `chrome://extensions`.
+
+## Load a development build
 
 1. From the repo root: `bun run extension:build`
 2. Open `chrome://extensions`, enable Developer mode, and "Load unpacked"

@@ -22,10 +22,10 @@ test("greets a first visit and fits the screen @desktop @phone @webkit", async (
     welcome(page).getByRole("link", { name: "GitHub" })
   ).toHaveAttribute("href", "https://github.com/julianromli/markx")
   await expect(
-    welcome(page).getByRole("link", { name: "Chrome extension" })
+    welcome(page).getByRole("link", { name: "Download Chrome extension" })
   ).toHaveAttribute(
     "href",
-    "https://github.com/julianromli/markx/tree/main/extension#readme"
+    "https://github.com/julianromli/markx/releases/latest"
   )
   // The content area scrolls only when the dialog is taller than the screen.
   const hidden = await welcome(page)

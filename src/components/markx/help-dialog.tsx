@@ -180,7 +180,10 @@ function ShortcutsSection({ mod }: { mod: string }) {
     { keys: ["Enter"], text: "Open the selected item" },
     { keys: ["F2"], text: "Edit selected folder or rename bookmark" },
     { keys: ["Delete"], text: "Delete selected items" },
-    { keys: ["Esc"], text: "Clear selection or leave note editing" },
+    {
+      keys: ["Esc"],
+      text: "Cancel a drag, clear selection, or leave note editing",
+    },
   ]
   return (
     <div className="space-y-2">

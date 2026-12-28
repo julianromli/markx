@@ -116,9 +116,21 @@ type Drag = {
   lastPointer?: Point
   /** Marquee adds to the selection that existed when it started. */
   baseSelection?: Set<string>
+  /** What was selected before a marquee's press, for Escape. */
+  selectionBefore?: ReadonlySet<string>
   /** Select mode: a tap (no drag) on an already selected item deselects it. */
   deselectOnTap?: boolean
+  /** Latest move, replayed when the board moves under a still pointer. */
+  lastInput?: PointerInput
+  /** How close to each edge the pointer must be to pan. See `widenEdgeLimits`. */
+  edgeLimits?: Edges
+  /** How long the pointer has been at an edge. */
+  edgeHeldMs?: number
+  /** The board panned by itself, so a cancel has to put the view back. */
+  edgePanned?: boolean
 }
+
+type Edges = { left: number; top: number; right: number; bottom: number }
 
 export const DOUBLE_CLICK_MS = 350
 /**
@@ -126,6 +138,42 @@ export const DOUBLE_CLICK_MS = 350
  * merely passes near the bottom edge does not delete anything.
  */
 export const DOCK_ARM_DWELL_MS = 180
+
+/** A drag this close to an edge of the view (screen px) pans the board. */
+export const EDGE_PAN_ZONE = 40
+/** Pan speed at the edge itself and beyond it, in screen px per second. */
+export const EDGE_PAN_SPEED = 900
+/** Passing through the zone, on the way to the trash for one, does not pan. */
+export const EDGE_PAN_DWELL_MS = 150
+/** No panning this close to where a drop deletes. */
+const EDGE_PAN_TRASH_MARGIN = 32
+/** A late frame (a busy tab) must not throw the board across the screen. */
+const EDGE_PAN_MAX_STEP_MS = 50
+
+function edgeDistances(e: Point, { viewport: v }: GestureContext): Edges {
+  return {
+    left: e.x - v.left,
+    top: e.y - v.top,
+    right: v.left + v.width - e.x,
+    bottom: v.top + v.height - e.y,
+  }
+}
+
+/**
+ * Where the pan starts at each edge. Something picked up inside the zone must
+ * not pan at once, so there it starts at the pointer, and moves out to the
+ * full zone as the pointer moves away from the edge.
+ */
+function widenEdgeLimits(limits: Edges | undefined, at: Edges): Edges {
+  const widen = (edge: keyof Edges) =>
+    Math.max(limits?.[edge] ?? -Infinity, Math.min(EDGE_PAN_ZONE, at[edge]))
+  return {
+    left: widen("left"),
+    top: widen("top"),
+    right: widen("right"),
+    bottom: widen("bottom"),
+  }
+}
 
 function toViewportRect(ctx: GestureContext): DOMRect {
   const { left, top, width, height } = ctx.viewport
@@ -226,6 +274,7 @@ export class BoardGesture {
         mode: "marquee",
         startBoard: boardPoint,
         baseSelection: selectMode ? new Set(ctx.selectedIds) : undefined,
+        selectionBefore: ctx.selectedIds,
       }
       effects.push({
         type: "marquee",
@@ -370,7 +419,6 @@ export class BoardGesture {
 
     const dx = e.x - drag.startScreen.x
     const dy = e.y - drag.startScreen.y
-    const zoom = ctx.camera.zoom
 
     if (drag.mode === "pan") {
       // A press that turned into a pan is not half of a double press.
@@ -386,6 +434,13 @@ export class BoardGesture {
         },
       ]
     }
+
+    drag.lastInput = e
+    drag.edgeLimits = widenEdgeLimits(
+      drag.edgeLimits ??
+        widenEdgeLimits(undefined, edgeDistances(drag.startScreen, ctx)),
+      edgeDistances(e, ctx)
+    )
 
     if (drag.mode === "marquee") {
       const current = screenToBoard(e.x, e.y, ctx.camera, toViewportRect(ctx))
@@ -407,10 +462,11 @@ export class BoardGesture {
     }
 
     if (drag.mode === "resize" && drag.originRect && drag.itemId) {
+      const delta = this.boardDelta(drag, e, ctx)
       const next = clampBottomRightResize(
         drag.originRect,
-        dx / zoom,
-        dy / zoom,
+        delta.x,
+        delta.y,
         drag.minSize ?? MIN_BOOKMARK_SIZE,
         drag.aspectRatio
       )
@@ -428,13 +484,101 @@ export class BoardGesture {
     }
 
     if (drag.mode === "move" && drag.origins) {
+      const delta = this.boardDelta(drag, e, ctx)
       const offsets = new Map<string, Point>()
       for (const [id, origin] of drag.origins) {
-        offsets.set(id, { x: origin.x + dx / zoom, y: origin.y + dy / zoom })
+        offsets.set(id, { x: origin.x + delta.x, y: origin.y + delta.y })
       }
       effects.push({ type: "liveOffsets", offsets })
       drag.lastPointer = { x: e.x, y: e.y }
       effects.push(...this.updateArmed(e.x, e.y, e.time, ctx))
+    }
+    return effects
+  }
+
+  /**
+   * How far the pointer went on the board since the press. The board can move
+   * too (edge pan, or a scroll during the drag), so this is not the distance
+   * on screen.
+   */
+  private boardDelta(drag: Drag, e: Point, { camera }: GestureContext): Point {
+    const { startScreen: from, originCamera: origin } = drag
+    // Kept apart so an unmoved camera gives exactly the distance on screen,
+    // without rounding errors.
+    if (camera.zoom === origin.zoom) {
+      return {
+        x: (e.x - from.x - (camera.x - origin.x)) / camera.zoom,
+        y: (e.y - from.y - (camera.y - origin.y)) / camera.zoom,
+      }
+    }
+    // The view's own offset on screen, which the press recorded implicitly.
+    const left = from.x - origin.x - drag.startBoard.x * origin.zoom
+    const top = from.y - origin.y - drag.startBoard.y * origin.zoom
+    return {
+      x: (e.x - left - camera.x) / camera.zoom - drag.startBoard.x,
+      y: (e.y - top - camera.y) / camera.zoom - drag.startBoard.y,
+    }
+  }
+
+  /**
+   * Pan while something is held at an edge of the view. Call once per frame
+   * with the time since the last call (0 for the first), for as long as it
+   * returns effects; null means the pointer is not at an edge.
+   */
+  edgePan(elapsedMs: number, ctx: GestureContext): GestureEffect[] | null {
+    const drag = this.drag
+    const input = drag?.lastInput
+    const limits = drag?.edgeLimits
+    if (
+      !input ||
+      !limits ||
+      (drag.mode !== "move" &&
+        drag.mode !== "marquee" &&
+        drag.mode !== "resize")
+    ) {
+      return null
+    }
+    const at = edgeDistances(input, ctx)
+    const pull = (edge: keyof Edges) =>
+      Math.min(1, Math.max(0, (limits[edge] - at[edge]) / EDGE_PAN_ZONE))
+    const x = pull("left") - pull("right")
+    const y = pull("top") - pull("bottom")
+    if ((x === 0 && y === 0) || this.isNearDropTarget(drag, input, ctx)) {
+      drag.edgeHeldMs = 0
+      return null
+    }
+    const held = (drag.edgeHeldMs ?? 0) + elapsedMs
+    drag.edgeHeldMs = held
+    if (held < EDGE_PAN_DWELL_MS) return []
+
+    drag.edgePanned = true
+    const step =
+      (EDGE_PAN_SPEED * Math.min(elapsedMs, EDGE_PAN_MAX_STEP_MS)) / 1000
+    // Squared: slow and easy to aim at the start of the zone.
+    const camera = {
+      ...ctx.camera,
+      x: ctx.camera.x + x * Math.abs(x) * step,
+      y: ctx.camera.y + y * Math.abs(y) * step,
+    }
+    return [{ type: "camera", camera }, ...this.replay({ ...ctx, camera })]
+  }
+
+  /** Bring a drag up to date after the board moved under a still pointer. */
+  replay(ctx: GestureContext): GestureEffect[] {
+    const input = this.drag?.lastInput
+    return input ? this.pointerMove(input, ctx) : []
+  }
+
+  /**
+   * Escape: drop a drag without committing it, also one that has not passed
+   * the threshold yet. Null if there is none.
+   */
+  cancelDrag(): GestureEffect[] | null {
+    const drag = this.drag
+    if (!drag || drag.mode === "pan" || drag.mode === "touchPan") return null
+    const effects = this.abort({ revertCamera: true })
+    if (drag.selectionBefore) {
+      effects.push({ type: "select", ids: new Set(drag.selectionBefore) })
     }
     return effects
   }
@@ -502,15 +646,13 @@ export class BoardGesture {
       if (dropOnTarget) {
         effects.push({ type: "trashDrop", ids: [...drag.origins.keys()] })
       } else {
-        const zoom = ctx.camera.zoom
-        const boardDx = (e.x - drag.startScreen.x) / zoom
-        const boardDy = (e.y - drag.startScreen.y) / zoom
+        const delta = this.boardDelta(drag, e, ctx)
         effects.push({
           type: "commitMove",
           updates: [...drag.origins.entries()].map(([id, origin]) => ({
             id,
-            x: origin.x + boardDx,
-            y: origin.y + boardDy,
+            x: origin.x + delta.x,
+            y: origin.y + delta.y,
           })),
         })
       }
@@ -552,7 +694,7 @@ export class BoardGesture {
     const drag = this.drag
     if (!drag || drag.mode === "touchPan") return []
     const effects: GestureEffect[] = [{ type: "flush" }]
-    if (drag.mode === "pan" && revertCamera) {
+    if ((drag.mode === "pan" || drag.edgePanned) && revertCamera) {
       effects.push({ type: "camera", camera: drag.originCamera })
     }
     if (drag.mode === "marquee") effects.push({ type: "marquee", rect: null })
@@ -628,6 +770,23 @@ export class BoardGesture {
       effects.push({ type: "trashArmed", armed })
     }
     return effects
+  }
+
+  /** Only dragged items can be deleted; other drags may pan there. */
+  private isNearDropTarget(
+    drag: Drag,
+    { x, y }: Point,
+    ctx: GestureContext
+  ): boolean {
+    const target = ctx.mobileDock ? ctx.dockRect : ctx.trashRect
+    if (drag.mode !== "move" || !target) return false
+    const margin = EDGE_PAN_TRASH_MARGIN
+    return inScreenRect(x, y, {
+      left: target.left - margin,
+      top: target.top - margin,
+      right: target.right + margin,
+      bottom: target.bottom + margin,
+    })
   }
 
   private isOverDropTarget(x: number, y: number, ctx: GestureContext): boolean {

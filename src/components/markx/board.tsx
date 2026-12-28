@@ -635,9 +635,10 @@ export function Board({
 
   const schedulePaint = () => {
     if (rafIdRef.current != null) return
-    rafIdRef.current = requestAnimationFrame(() => {
+    rafIdRef.current = requestAnimationFrame((now) => {
       rafIdRef.current = null
       runQueuedMovesRef.current()
+      runEdgePanRef.current(now)
       paint()
     })
   }
@@ -1184,10 +1185,61 @@ export function Board({
     runQueuedMovesRef.current = runQueuedMoves
   })
 
+  /** Time of the last frame at an edge; null when no drag is held there. */
+  const edgePanTimeRef = useRef<number | null>(null)
+  /** A still pointer sends no events, so this keeps asking for frames. */
+  const runEdgePan = (now: number) => {
+    const viewport = viewportRef.current
+    if (!viewport || gestureRef.current.mode === null) {
+      edgePanTimeRef.current = null
+      return
+    }
+    const elapsed = now - (edgePanTimeRef.current ?? now)
+    const effects = gestureRef.current.edgePan(elapsed, gestureContext())
+    edgePanTimeRef.current = effects ? now : null
+    if (!effects) return
+    runEffects(viewport, effects)
+    schedulePaint()
+  }
+  const runEdgePanRef = useRef(runEdgePan)
+
+  /** Keep a dragged item under the pointer when a scroll moves the board. */
+  const replayDrag = () => {
+    if (!viewportRef.current) return
+    runEffects(viewportRef.current, gestureRef.current.replay(gestureContext()))
+  }
+  const replayDragRef = useRef(replayDrag)
+
+  const cancelDrag = () => {
+    runQueuedMoves()
+    const effects = gestureRef.current.cancelDrag()
+    if (!effects || !viewportRef.current) return false
+    runEffects(viewportRef.current, effects)
+    return true
+  }
+  const cancelDragRef = useRef(cancelDrag)
+  useLayoutEffect(() => {
+    runEdgePanRef.current = runEdgePan
+    replayDragRef.current = replayDrag
+    cancelDragRef.current = cancelDrag
+  })
+
+  // Before the workspace's own Escape, which clears the selection.
+  useEffect(() => {
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !cancelDragRef.current()) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener("keydown", onEscape, true)
+    return () => window.removeEventListener("keydown", onEscape, true)
+  }, [])
+
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!viewportRef.current) return
     stopGlide()
     runQueuedMoves()
+    edgePanTimeRef.current = null
     modalityRef.current = "pointer"
     lastPointerTypeRef.current = e.pointerType
     touchOpenIdRef.current = null
@@ -1264,6 +1316,7 @@ export function Board({
           y: e.clientY - top,
         })
       )
+      replayDragRef.current()
     }
 
     const onWheel = (e: WheelEvent) => {
@@ -1282,6 +1335,7 @@ export function Board({
         y: prev.y - e.deltaY,
       }
       moveCameraRef.current(next)
+      replayDragRef.current()
     }
 
     // Safari on a Mac sends a trackpad pinch as gesture events, not as wheel

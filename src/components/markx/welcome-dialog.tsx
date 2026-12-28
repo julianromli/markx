@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { closeWelcome, shouldShowWelcome } from "@/lib/markx/welcome"
-import { REPO_URL, SITE_TAGLINE } from "@/lib/site-meta"
+import { EXTENSION_DOWNLOAD_URL, REPO_URL, SITE_TAGLINE } from "@/lib/site-meta"
 import { cn } from "@/lib/utils"
 
 const linkClass =
@@ -111,12 +111,12 @@ export function WelcomeDialog() {
                 title="Save from any tab"
               >
                 <a
-                  href={`${REPO_URL}/tree/main/extension#readme`}
+                  href={EXTENSION_DOWNLOAD_URL}
                   target="_blank"
                   rel="noreferrer"
                   className={linkClass}
                 >
-                  Chrome extension
+                  Download Chrome extension
                 </a>
               </Feature>
             </ul>

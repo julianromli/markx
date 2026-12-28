@@ -156,7 +156,9 @@ export async function copyVideoFromUrl(
   }
   const { body, headers, status } = response
   const size = Number(headers.get("content-length") ?? 0)
-  const isPage = headers.get("content-type")?.startsWith("text/html")
+  const isPage = /^(text\/html|application\/xhtml\+xml)/i.test(
+    headers.get("content-type") ?? ""
+  )
   const problem = !response.ok
     ? `the site answered ${status}`
     : isPage || !body || !(size > 0)

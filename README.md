@@ -21,7 +21,6 @@ limit.
 ## What it does
 
 <img src="docs/images/mobile.webp" width="160" align="right" alt="The same kind of board on a phone" />
-https://github.com/user-attachments/assets/27afd2cb-256b-4bc1-9997-6d0656e9f169
 
 - **Works without an account.** Your board stays in your browser and works
   offline.

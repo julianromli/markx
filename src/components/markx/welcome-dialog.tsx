@@ -22,7 +22,7 @@ import { REPO_URL, SITE_TAGLINE } from "@/lib/site-meta"
 import { cn } from "@/lib/utils"
 
 const linkClass =
-  "rounded-sm font-medium text-ink underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+  "rounded-sm text-ink-muted underline underline-offset-4 outline-none hover:text-ink focus-visible:ring-3 focus-visible:ring-ring/30"
 
 /** Introduces markx to a new visitor. Opens by itself; see `lib/markx/welcome`. */
 export function WelcomeDialog() {
@@ -76,34 +76,23 @@ export function WelcomeDialog() {
               source, with no paid plan and no item limit.
             </DialogDescription>
 
-            <ul className="space-y-4">
+            <ul className="space-y-3">
               <Feature
                 icon={<FolderSimpleIcon className="size-5" />}
                 title="Start with a folder"
-              >
-                Create folders on Home, then double-click one to open its
-                canvas. On a phone, double-tap.
-              </Feature>
+              />
               <Feature
                 icon={<LinkIcon className="size-5" />}
                 title="Paste anything"
-              >
-                Paste a URL inside a folder to get a preview card. Add notes and
-                images, then drag everything where you want it.
-              </Feature>
+              />
               <Feature
                 icon={<CloudIcon className="size-5" />}
                 title="No account needed"
-              >
-                Your board stays in this browser. Sign in to sync it across
-                devices and share folders.
-              </Feature>
+              />
               <Feature
                 icon={<PlugsConnectedIcon className="size-5" />}
                 title="Works with your AI apps"
               >
-                Let Claude, ChatGPT, or Cursor organize your board through the
-                markx MCP server.{" "}
                 <a
                   href="/connect"
                   className={linkClass}
@@ -121,7 +110,6 @@ export function WelcomeDialog() {
                 icon={<BrowserIcon className="size-5" />}
                 title="Save from any tab"
               >
-                Send the page you are on to a folder with the{" "}
                 <a
                   href={`${REPO_URL}/tree/main/extension#readme`}
                   target="_blank"
@@ -130,7 +118,6 @@ export function WelcomeDialog() {
                 >
                   Chrome extension
                 </a>
-                .
               </Feature>
             </ul>
           </div>
@@ -188,17 +175,18 @@ function Feature({
 }: {
   icon: ReactNode
   title: string
-  children: ReactNode
+  /** Optional link shown next to the title. */
+  children?: ReactNode
 }) {
   return (
-    <li className="flex items-start gap-3">
+    <li className="flex items-center gap-3">
       <span className="shrink-0 text-ink/80" aria-hidden>
         {icon}
       </span>
-      <div className="min-w-0">
-        <h3 className="font-medium text-ink">{title}</h3>
-        <p className="mt-0.5 text-pretty text-ink-muted">{children}</p>
-      </div>
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <span className="font-medium text-ink">{title}</span>
+        {children}
+      </span>
     </li>
   )
 }

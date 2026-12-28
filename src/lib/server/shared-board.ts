@@ -24,7 +24,6 @@ import {
   listSharedWithMeForUser,
   loadSharedBoardByIdForCaller,
   loadSharedBoardSnapshotForCaller,
-  recordSharedBoardView,
   regenerateLinkForUser,
   removeMemberForUser,
   saveSharedBoardForUser,
@@ -37,6 +36,10 @@ import {
   getShareCoverInfo,
   getShareMeta,
 } from "@/lib/server/share-cover.server"
+import {
+  loadSharedBoardSnapshotForGuest,
+  recordSharedBoardView,
+} from "@/lib/server/public-board.server"
 import type { CreateSharedBoardResult } from "@/lib/server/shared-board.server"
 import type { SaveResult } from "@/lib/server/workspace-helpers"
 
@@ -71,10 +74,10 @@ export const loadSharedBoardByToken = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(tokenSchema)
   .handler(async ({ data, context }): Promise<SharedBoardSnapshot | null> => {
-    return loadSharedBoardSnapshotForCaller(
-      data.token,
-      context.user?.id ?? null
-    )
+    // Signed-in visitors may have a role, and edit from what they get.
+    return context.user
+      ? loadSharedBoardSnapshotForCaller(data.token, context.user.id)
+      : loadSharedBoardSnapshotForGuest(data.token)
   })
 
 /** Record one anonymous view. The client limits this to one call per session. */

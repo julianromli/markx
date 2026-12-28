@@ -4,14 +4,12 @@ import { getShareMeta, serveShareCover } from "@/lib/server/share-cover.server"
 import { shareCoverHtml } from "@/lib/server/share-cover-html"
 import type { ShareCoverSource } from "@/lib/server/shared-board.server"
 
-const { loadShareCoverSource, findOwnerImageKeys } = vi.hoisted(() => ({
-  loadShareCoverSource: vi.fn(),
+const { loadPublicBoard, findOwnerImageKeys } = vi.hoisted(() => ({
+  loadPublicBoard: vi.fn(),
   findOwnerImageKeys: vi.fn(),
 }))
-vi.mock("@/lib/server/shared-board.server", () => ({
-  loadShareCoverSource,
-  findOwnerImageKeys,
-}))
+vi.mock("@/lib/server/shared-board.server", () => ({ findOwnerImageKeys }))
+vi.mock("@/lib/server/public-board.server", () => ({ loadPublicBoard }))
 
 const source = (pictures: number, coverStyle = "board"): ShareCoverSource => ({
   boardId: "b1",
@@ -105,14 +103,14 @@ describe("serveShareCover", () => {
   })
 
   it("draws a cover once, and again only when the board changes", async () => {
-    loadShareCoverSource.mockResolvedValue(source(6))
+    loadPublicBoard.mockResolvedValue(source(6))
     const first = await request()
     expect(first?.headers.get("Content-Type")).toBe("image/jpeg")
     expect(await first?.text()).toBe("jpeg")
     expect(await (await request())?.text()).toBe("jpeg")
     expect(quickAction).toHaveBeenCalledTimes(1)
 
-    loadShareCoverSource.mockResolvedValue({ ...source(6), title: "Renamed" })
+    loadPublicBoard.mockResolvedValue({ ...source(6), title: "Renamed" })
     await request()
     expect(quickAction).toHaveBeenCalledTimes(2)
   })
@@ -125,26 +123,26 @@ describe("serveShareCover", () => {
       expect(response?.headers.get("Cache-Control")).toBe("no-store")
     }
     // Link turned off or unknown.
-    loadShareCoverSource.mockResolvedValue(null)
+    loadPublicBoard.mockResolvedValue(null)
     await expectDefault()
     // No pictures.
-    loadShareCoverSource.mockResolvedValue(source(0))
+    loadPublicBoard.mockResolvedValue(source(0))
     await expectDefault()
     // The browser is over its limit.
-    loadShareCoverSource.mockResolvedValue(source(6))
+    loadPublicBoard.mockResolvedValue(source(6))
     quickAction.mockResolvedValue(new Response("slow down", { status: 429 }))
     await expectDefault()
     expect(objects.has("share-covers/b1/board.jpg")).toBe(false)
   })
 
   it("tells the dialog about a failure instead of redirecting", async () => {
-    loadShareCoverSource.mockResolvedValue(source(6))
+    loadPublicBoard.mockResolvedValue(source(6))
     quickAction.mockRejectedValue(new Error("no browser"))
     expect((await request("?style=folder"))?.status).toBe(503)
   })
 
   it("draws no style the board has too few pictures for", async () => {
-    loadShareCoverSource.mockResolvedValue(source(2))
+    loadPublicBoard.mockResolvedValue(source(2))
     expect((await request("?style=board"))?.status).toBe(404)
     expect((await request("?style=nonsense"))?.status).toBe(404)
     expect(quickAction).not.toHaveBeenCalled()
@@ -153,9 +151,9 @@ describe("serveShareCover", () => {
 
 describe("getShareMeta", () => {
   it("gives a new image address when the owner picks another style", async () => {
-    loadShareCoverSource.mockResolvedValue(source(6, "board"))
+    loadPublicBoard.mockResolvedValue(source(6, "board"))
     const board = await getShareMeta("tok", "https://markx.test")
-    loadShareCoverSource.mockResolvedValue(source(6, "folder"))
+    loadPublicBoard.mockResolvedValue(source(6, "folder"))
     const folder = await getShareMeta("tok", "https://markx.test")
     expect(board).toMatchObject({
       title: "Refs",
@@ -167,10 +165,10 @@ describe("getShareMeta", () => {
   })
 
   it("has no image without pictures, and nothing for a dead link", async () => {
-    loadShareCoverSource.mockResolvedValue(source(0))
+    loadPublicBoard.mockResolvedValue(source(0))
     const empty = await getShareMeta("tok", "https://markx.test")
     expect(empty).toMatchObject({ title: "Refs", imageUrl: null })
-    loadShareCoverSource.mockResolvedValue(null)
+    loadPublicBoard.mockResolvedValue(null)
     expect(await getShareMeta("tok", "https://markx.test")).toBeNull()
   })
 })

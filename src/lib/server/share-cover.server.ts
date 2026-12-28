@@ -28,6 +28,7 @@ import {
   loadShareCoverSource,
 } from "@/lib/server/shared-board.server"
 import type { ShareCoverSource } from "@/lib/server/shared-board.server"
+import { loadPublicBoard } from "@/lib/server/public-board.server"
 import { OG_IMAGE_URL } from "@/lib/site-meta"
 
 /**
@@ -185,7 +186,12 @@ export async function serveShareCover(
           },
         })
 
-  const source = await loadShareCoverSource({ token }).catch(() => null)
+  // The dialog asks right after an edit, before the owner posts the link, and
+  // social sites keep the first image they see. So it gets the latest board,
+  // which also refreshes the copy that crawlers are answered from.
+  const source = await loadPublicBoard(token, {
+    fresh: asked !== null,
+  }).catch(() => null)
   if (!source) return missing(404)
   const cover = shareCover(source.slice, source.title)
   const style = resolveCoverStyle(
@@ -220,7 +226,7 @@ export async function serveShareCover(
 export async function getShareCoverInfo(
   boardId: string
 ): Promise<SharedBoardCoverInfo | null> {
-  const source = await loadShareCoverSource({ boardId })
+  const source = await loadShareCoverSource(boardId)
   if (!source) return null
   const cover = shareCover(source.slice, source.title)
   const count = cover.pictures.length
@@ -236,7 +242,7 @@ export async function getShareMeta(
   token: string,
   origin: string
 ): Promise<SharedBoardMeta | null> {
-  const source = await loadShareCoverSource({ token })
+  const source = await loadPublicBoard(token)
   if (!source) return null
   const cover = shareCover(source.slice, source.title)
   const style = resolveCoverStyle(source.coverStyle, cover.pictures.length)

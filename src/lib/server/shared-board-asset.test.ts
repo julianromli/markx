@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/pg-proxy"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { serveSharedBoardAsset } from "@/lib/server/shared-board-asset"
-import { recordSharedBoardView } from "@/lib/server/shared-board.server"
+import { addSharedBoardViews } from "@/lib/server/shared-board.server"
 
 type Fake = {
   db: { current?: unknown }
@@ -19,12 +19,22 @@ vi.mock("@/lib/db/client", () => ({
   withDb: (run: (connection: unknown) => unknown) => run({ db: db.current }),
 }))
 
+// Without a stored copy, so every image takes the way through the database.
+vi.mock("@/lib/server/public-board-cache.server", () => ({
+  cachedPublicBoard: () => Promise.resolve({ files: {} }),
+  forgetPublicBoards: () => Promise.resolve(),
+}))
+
 beforeEach(() => {
   queries.length = 0
   rows.current = []
-  db.current = drizzle((sql, params) => {
+  const fake = drizzle((sql, params) => {
     queries.push({ sql, params })
     return Promise.resolve({ rows: rows.current })
+  })
+  // This driver has no transactions; the statements are what matters here.
+  db.current = Object.assign(fake, {
+    transaction: (run: (tx: typeof fake) => unknown) => run(fake),
   })
 })
 
@@ -57,9 +67,13 @@ describe("serveSharedBoardAsset", () => {
   })
 })
 
-describe("recordSharedBoardView", () => {
-  it("casts the seed, which Postgres cannot infer a type for", async () => {
-    await recordSharedBoardView("tok", "seed")
-    expect(queries[0].sql).toMatch(/jsonb_build_array\(\$\d+::text\)/)
+describe("addSharedBoardViews", () => {
+  it("casts its values, which Postgres cannot infer a type for", async () => {
+    const seeds = Array.from({ length: 9 }, (_, i) => `seed${i}`)
+    await addSharedBoardViews([{ boardId: "b", count: 9, seeds }])
+    const update = queries.find((query) => query.sql.startsWith("update"))
+    expect(update?.sql).toMatch(/"view_count" \+ \$\d+::int/)
+    expect(update?.sql).toMatch(/\$\d+::text::jsonb \|\|/)
+    expect(update?.params).toContain(JSON.stringify(seeds.slice(0, 6)))
   })
 })

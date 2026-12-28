@@ -16,11 +16,17 @@ const PURGE_DUE_KEY = "markx:asset-purge-due"
 /** The shortest KV allows, so another location sees a new version soon. */
 const VERSION_CACHE_TTL_S = 30
 /**
- * Bounds how long a marker can be wrong, after a failed write or when two
- * writes land out of order. Short costs little: by then the 15-minute JWT has
- * usually expired too, and renewing it wakes the database anyway.
+ * Copies of public boards are kept for a day and compared with this marker, so
+ * it must live longer than they do (see `public-board-cache.server.ts`).
  */
-const VERSION_EXPIRATION_TTL_S = 60 * 60
+const VERSION_EXPIRATION_TTL_S = 25 * 60 * 60
+/**
+ * Open tabs trust a marker only this long. It bounds how long it can be wrong
+ * for them, after a failed write or when two writes land out of order. Short
+ * costs little: by then the 15-minute JWT has usually expired too, and
+ * renewing it wakes the database anyway.
+ */
+const VERSION_TRUST_MS = 60 * 60 * 1000
 /** KV accepts one write per second for each key. */
 const WRITE_RETRY_MS = 1100
 
@@ -36,7 +42,7 @@ async function readNumber(
 async function writeNumber(
   key: string,
   value: number,
-  options?: { expirationTtl: number },
+  options?: KVNamespacePutOptions,
   /** Asked before a retry: true when the stored value made this one obsolete. */
   isObsolete?: (stored: number) => boolean
 ): Promise<void> {
@@ -65,7 +71,28 @@ async function inBackground(work: () => Promise<void>): Promise<void> {
   waitUntil(work())
 }
 
-export function readWorkspaceVersionMarker(
+/** The version for a tab's own check, or null to ask Postgres. */
+export async function readWorkspaceVersionMarker(
+  userId: string
+): Promise<number | null> {
+  try {
+    const { env } = await import("cloudflare:workers")
+    const { value, metadata } = await env.OAUTH_KV.getWithMetadata<{
+      at: number
+    }>(versionKey(userId), { cacheTtl: VERSION_CACHE_TTL_S })
+    if (metadata && Date.now() - metadata.at > VERSION_TRUST_MS) return null
+    const version = Number(value ?? Number.NaN)
+    return Number.isFinite(version) ? version : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The last version announced within {@link VERSION_EXPIRATION_TTL_S}. Null
+ * means that nothing was saved in that time, or that KV is unavailable.
+ */
+export function readLatestWorkspaceVersion(
   userId: string
 ): Promise<number | null> {
   return readNumber(versionKey(userId), {
@@ -85,7 +112,10 @@ export function publishWorkspaceVersion(
     writeNumber(
       versionKey(userId),
       version,
-      { expirationTtl: VERSION_EXPIRATION_TTL_S },
+      {
+        expirationTtl: VERSION_EXPIRATION_TTL_S,
+        metadata: { at: Date.now() },
+      },
       (stored) => stored >= version
     )
   )

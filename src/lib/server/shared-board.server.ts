@@ -34,7 +34,10 @@ import {
   reconcileAssetRows,
   streamPrivateAsset,
 } from "@/lib/server/assets.server"
+import { readPendingBoardViews } from "@/lib/server/board-views.server"
+import type { BoardViews } from "@/lib/server/board-views.server"
 import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
+import { forgetPublicBoards } from "@/lib/server/public-board-cache.server"
 import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
@@ -43,6 +46,9 @@ import {
   toConflictResult,
 } from "@/lib/server/workspace-helpers"
 import type { SaveResult } from "@/lib/server/workspace-helpers"
+
+/** Avatars the share dialog shows. */
+const MAX_VIEWER_SEEDS = 6
 
 const randomShareCode = customAlphabet(
   "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ",
@@ -159,38 +165,28 @@ async function loadBoardByToken(token: string) {
 }
 
 /**
- * Record one public view with one compact write.
+ * Add collected public views, all boards or none.
  *
- * The client gates this call with sessionStorage. The database update also
- * caps the seed list, so board analytics cannot grow with traffic. The seed
- * needs its cast: jsonb_build_array takes any type, so Postgres cannot infer
- * one for a bare parameter and rejects the whole update.
+ * The seed list is capped, so board analytics cannot grow with traffic. The
+ * seeds need their cast: Postgres cannot infer a type for a bare parameter.
  */
-export async function recordSharedBoardView(
-  token: string,
-  viewerSeed: string
-): Promise<boolean> {
-  return withDb(async ({ db }) => {
-    const result = await db
-      .update(sharedBoards)
-      .set({
-        viewCount: sql`${sharedBoards.viewCount} + 1`,
-        recentViewerSeeds: sql`jsonb_path_query_array(
-          jsonb_build_array(${viewerSeed}::text) || coalesce(${sharedBoards.recentViewerSeeds}, '[]'::jsonb),
-          '$[0 to 5]'
-        )`,
-      })
-      .where(
-        sql`${sharedBoards.id} = (
-          select ${sharedBoardLinks.boardId}
-          from ${sharedBoardLinks}
-          where ${sharedBoardLinks.token} = ${token}
-            and (${sharedBoardLinks.allowRead} = true or ${sharedBoardLinks.allowEdit} = true)
-          limit 1
-        )`
-      )
-    return result.count > 0
-  })
+export async function addSharedBoardViews(views: BoardViews[]): Promise<void> {
+  await withDb(({ db }) =>
+    db.transaction(async (tx) => {
+      for (const { boardId, count, seeds } of views) {
+        await tx
+          .update(sharedBoards)
+          .set({
+            viewCount: sql`${sharedBoards.viewCount} + ${count}::int`,
+            recentViewerSeeds: sql`jsonb_path_query_array(
+              ${JSON.stringify(seeds.slice(0, MAX_VIEWER_SEEDS))}::text::jsonb || coalesce(${sharedBoards.recentViewerSeeds}, '[]'::jsonb),
+              '$[0 to 5]'
+            )`,
+          })
+          .where(eq(sharedBoards.id, boardId))
+      }
+    })
+  )
 }
 
 async function loadBoardSlice(boardId: string): Promise<{
@@ -233,34 +229,20 @@ export type ShareCoverSource = {
 }
 
 /**
- * Read a board for its link preview, by share token (while the link grants
- * anything) or by board id.
+ * Read a board for the share dialog's preview settings.
  *
  * In a transaction, because Hyperdrive may answer a plain SELECT from a cache.
- * Owners post a link seconds after picking its preview, and social sites then
- * keep the first image they see.
  */
 export async function loadShareCoverSource(
-  by: { token: string } | { boardId: string }
+  boardId: string
 ): Promise<ShareCoverSource | null> {
   const rows = await withDb(({ db }) =>
     db.transaction((tx) =>
       tx
         .select({ board: sharedBoards, state: workspaces.state })
         .from(sharedBoards)
-        .innerJoin(
-          sharedBoardLinks,
-          eq(sharedBoardLinks.boardId, sharedBoards.id)
-        )
         .innerJoin(workspaces, eq(workspaces.userId, sharedBoards.ownerUserId))
-        .where(
-          "token" in by
-            ? and(
-                eq(sharedBoardLinks.token, by.token),
-                or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
-              )
-            : eq(sharedBoards.id, by.boardId)
-        )
+        .where(eq(sharedBoards.id, boardId))
         .limit(1)
     )
   )
@@ -917,13 +899,15 @@ export async function deleteSharedBoardForUser(
         message: "Board not found or not owner",
       }
     }
-    await db
-      .delete(sharedBoardLinks)
-      .where(eq(sharedBoardLinks.boardId, boardId))
-    await db
-      .delete(sharedBoardMembers)
-      .where(eq(sharedBoardMembers.boardId, boardId))
-    await db.delete(sharedBoards).where(eq(sharedBoards.id, boardId))
+    await changeLink(db, boardId, async (tx) => {
+      await tx
+        .delete(sharedBoardLinks)
+        .where(eq(sharedBoardLinks.boardId, boardId))
+      await tx
+        .delete(sharedBoardMembers)
+        .where(eq(sharedBoardMembers.boardId, boardId))
+      await tx.delete(sharedBoards).where(eq(sharedBoards.id, boardId))
+    })
     return { ok: true }
   })
 }
@@ -942,6 +926,43 @@ async function requireBoardOwner(
     .where(eq(sharedBoards.id, boardId))
     .limit(1)
   return rows.at(0)?.ownerUserId === userId
+}
+
+async function linkTokens(
+  db: Pick<Database, "select">,
+  boardId: string
+): Promise<string[]> {
+  const rows = await db
+    .select({ token: sharedBoardLinks.token })
+    .from(sharedBoardLinks)
+    .where(eq(sharedBoardLinks.boardId, boardId))
+  return rows.map((row) => row.token)
+}
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0]
+
+/**
+ * Change what a board's link shows or grants, and drop the public copies under
+ * its old and new address.
+ *
+ * Dropping them inside the transaction undoes the change when it fails, so
+ * nobody is told that a link is off while a copy still answers. Dropping them
+ * again afterwards catches a visitor who read the old state before the commit.
+ */
+async function changeLink<T>(
+  db: Database,
+  boardId: string,
+  change: (tx: Transaction) => Promise<T>
+): Promise<T> {
+  const { result, tokens } = await db.transaction(async (tx) => {
+    const before = await linkTokens(tx, boardId)
+    const changed = await change(tx)
+    const all = [...new Set([...before, ...(await linkTokens(tx, boardId))])]
+    await forgetPublicBoards(all)
+    return { result: changed, tokens: all }
+  })
+  await forgetPublicBoards(tokens)
+  return result
 }
 
 export async function getSharedBoardAccessForUser(
@@ -985,13 +1006,17 @@ export async function getSharedBoardAccessForUser(
       createdAt: m.createdAt.toISOString(),
     }))
 
+    const recent = await readPendingBoardViews(boardId)
     return {
       boardId,
       title: board.title,
       link: linkInfo,
       members,
-      viewCount: board.viewCount,
-      recentViewerSeeds: board.recentViewerSeeds,
+      viewCount: board.viewCount + recent.count,
+      recentViewerSeeds: [...recent.seeds, ...board.recentViewerSeeds].slice(
+        0,
+        MAX_VIEWER_SEEDS
+      ),
     }
   })
 }
@@ -1029,10 +1054,12 @@ export async function regenerateLinkForUser(
   return withDb(async ({ db }) => {
     if (!(await requireBoardOwner(db, userId, boardId))) return null
     const token = await withFreshShareToken((candidate) =>
-      db
-        .update(sharedBoardLinks)
-        .set({ token: candidate })
-        .where(eq(sharedBoardLinks.boardId, boardId))
+      changeLink(db, boardId, (tx) =>
+        tx
+          .update(sharedBoardLinks)
+          .set({ token: candidate })
+          .where(eq(sharedBoardLinks.boardId, boardId))
+      )
     )
     return { token }
   })
@@ -1057,7 +1084,9 @@ export async function updateLinkSlugForUser(
       return { ok: false, reason: "not_found" }
     }
     try {
-      return await db.transaction(
+      return await changeLink(
+        db,
+        boardId,
         async (tx): Promise<UpdateShareSlugResult> => {
           // Returns no row when the name belongs to another owner.
           const reserved = await tx
@@ -1097,10 +1126,12 @@ export async function updateLinkTogglesForUser(
 ): Promise<boolean> {
   return withDb(async ({ db }) => {
     if (!(await requireBoardOwner(db, userId, boardId))) return false
-    await db
-      .update(sharedBoardLinks)
-      .set({ allowRead, allowEdit })
-      .where(eq(sharedBoardLinks.boardId, boardId))
+    await changeLink(db, boardId, (tx) =>
+      tx
+        .update(sharedBoardLinks)
+        .set({ allowRead, allowEdit })
+        .where(eq(sharedBoardLinks.boardId, boardId))
+    )
     return true
   })
 }
@@ -1112,12 +1143,17 @@ export async function updateCoverStyleForUser(
   coverStyle: ShareCoverStyle
 ): Promise<boolean> {
   return withDb(async ({ db }) => {
-    const result = await db
-      .update(sharedBoards)
-      .set({ coverStyle })
-      .where(
-        and(eq(sharedBoards.id, boardId), eq(sharedBoards.ownerUserId, userId))
-      )
+    const result = await changeLink(db, boardId, (tx) =>
+      tx
+        .update(sharedBoards)
+        .set({ coverStyle })
+        .where(
+          and(
+            eq(sharedBoards.id, boardId),
+            eq(sharedBoards.ownerUserId, userId)
+          )
+        )
+    )
     return result.count > 0
   })
 }

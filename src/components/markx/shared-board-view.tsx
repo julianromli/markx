@@ -488,6 +488,7 @@ function SharedBoard({
     }
   }
 
+  const canAdd = showAdd && Boolean(session.user) && snapshot.role !== "owner"
   const showCta =
     showCreateCta && !onRequestEdit && !session.isPending && !session.user
 
@@ -544,7 +545,7 @@ function SharedBoard({
           "absolute top-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl bg-white/85 px-3 py-2 text-sm shadow-sm outline outline-1 outline-black/5 backdrop-blur",
           // Leave room for the top-right CTA (its width + an 8px gap) so a long
           // title truncates instead of sliding under it.
-          (showCta || onRequestEdit) &&
+          (showCta || onRequestEdit || canAdd) &&
             "max-w-[calc(100%-1.5rem-var(--share-cta-w)-0.5rem)] [--share-cta-w:10rem] sm:[--share-cta-w:15.5rem]"
         )}
       >
@@ -566,7 +567,7 @@ function SharedBoard({
           {editable ? "· shared board" : "· read-only"}
         </span>
       </div>
-      {showAdd && session.user && snapshot.role !== "owner" ? (
+      {canAdd ? (
         <Button
           variant="outline"
           size="sm"

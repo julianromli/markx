@@ -820,10 +820,20 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       }
     )
     const copiedIds = new Set(copied.filter((id) => id !== null))
-    // A clip may still be uploading. Without it, the board plays the original.
-    const copiedImages = newImages.map(({ clipId, ...image }) =>
-      clipId && copiedIds.has(clipId) ? { ...image, clipId } : image
-    )
+    // Files may still be uploading, or fail to copy. Without its preview or clip
+    // a card shows the original. With none of its files it would stay broken.
+    const isCopied = (id: string | undefined) =>
+      id !== undefined && copiedIds.has(id)
+    const copiedImages = newImages
+      .filter((image) => {
+        // A linked video plays from its own site.
+        return image.videoUrl || imageAssetIds(image).some(isCopied)
+      })
+      .map(({ thumbId, clipId, ...image }) => ({
+        ...image,
+        ...(isCopied(thumbId) ? { thumbId } : {}),
+        ...(isCopied(clipId) ? { clipId } : {}),
+      }))
 
     const newState: MarkxState = {
       folders: [...state.folders, newFolder],

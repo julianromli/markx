@@ -1,5 +1,5 @@
 {
-  "id": "6ac97e6d-0038-4f0e-b139-09cb37f65692",
+  "id": "f991fbba-409b-4cad-9b51-fa40953f1f03",
   "prevId": "8eb0adde-3cff-4d62-ac68-ac64fdf755aa",
   "version": "7",
   "dialect": "postgresql",
@@ -115,7 +115,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "code_requests_expires_at_idx": {
+          "name": "code_requests_expires_at_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

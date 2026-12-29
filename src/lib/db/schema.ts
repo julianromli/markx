@@ -67,14 +67,18 @@ export const assets = pgTable(
 
 /**
  * Recent requests for a sign-in code (see `otp-send-rate-limit.ts`). `key` is a
- * hash of the email address or network, so neither is stored. Rows disappear
- * soon after their time window ends.
+ * hash of the email address or network, so neither is stored. The next request
+ * for a code, by anyone, removes the rows whose time window has ended.
  */
-export const codeRequests = pgTable("code_requests", {
-  key: text("key").primaryKey().notNull(),
-  count: integer("count").notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-})
+export const codeRequests = pgTable(
+  "code_requests",
+  {
+    key: text("key").primaryKey().notNull(),
+    count: integer("count").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("code_requests_expires_at_idx").on(table.expiresAt)]
+)
 
 export type Workspace = typeof workspaces.$inferSelect
 export type NewWorkspace = typeof workspaces.$inferInsert

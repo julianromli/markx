@@ -39,7 +39,7 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
 - **Uploads.** An MCP request is too small for most files, and a model would have
-  to write them out as text. `add_image` and `add_video` return
+  to write them out as text. For files, `add_image` and `add_video` return
   `PUT /media/upload/<token>` links instead. The encrypted token holds the user,
   place, and asset id. The first upload takes that id for good, so a link adds
   one item at most. It works for an hour even if the user disconnects the app,

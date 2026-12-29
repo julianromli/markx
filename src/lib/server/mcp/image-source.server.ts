@@ -118,7 +118,12 @@ async function download(url: string): Promise<Uint8Array<ArrayBuffer>> {
     void response.body?.cancel()
     throw new ToolError(WEB_PAGE)
   }
-  return readLimited(response)
+  try {
+    return await readLimited(response)
+  } catch (error) {
+    if (error instanceof ToolError) throw error
+    throw new ToolError("The download broke off. Try again.")
+  }
 }
 
 export async function loadImageFromUrl(url: string): Promise<ImageSource> {

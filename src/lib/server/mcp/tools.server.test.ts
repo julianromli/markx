@@ -627,6 +627,23 @@ describe("markx MCP server", () => {
       expect(mixed.failed).toMatchObject([{ file: "notes.html" }])
       expect(state.images).toHaveLength(1)
 
+      web({
+        "https://files.test/1": () =>
+          new Response(
+            new ReadableStream({
+              start: (body) => body.error(new TypeError("Network lost")),
+            })
+          ),
+        "https://files.test/2": png,
+      })
+      const cut = JSON.parse(text(await call("add_image", { files })))
+      expect(cut).toMatchObject({
+        added: [{ kind: "image" }],
+        failed: [{ file: "file 1", error: expect.stringContaining("broke") }],
+      })
+      expect(state.images).toHaveLength(2)
+
+      web({ "https://files.test/2": page })
       const none = await call("add_image", { files: files.slice(1) })
       expect(none.isError).toBe(true)
     })
@@ -637,6 +654,7 @@ describe("markx MCP server", () => {
       await refuse({ url: "https://cdn.test/a.png", upload_count: 1 })
       await refuse({ upload_count: 2, x: 1 })
       await refuse({ folder_id: "nope" })
+      await refuse({ data: "" })
       expect(state.images).toEqual([])
     })
 
@@ -692,6 +710,9 @@ describe("markx MCP server", () => {
           { file: "2.mp4", error: expect.stringContaining("too large") },
         ],
       })
+      expect(
+        copyVideoFromUrl.mock.calls.map((args: unknown[]) => args[2])
+      ).toEqual(["https://files.test/1.mp4", "https://files.test/2.mp4"])
       // The address of a chat file expires, so no card may link to it.
       expect(state.images.map(({ videoUrl }) => videoUrl)).toEqual([undefined])
     })

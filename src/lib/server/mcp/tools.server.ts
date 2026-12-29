@@ -1144,7 +1144,7 @@ Convert other formats, such as HEIC, first.`,
         { x, y }
       )
       const { target, folder, ownerUserId } = await findPlace(args)
-      if (!link && !files && !data) {
+      if (link == null && files == null && data == null) {
         return json(
           await createUploads("image", count, {
             userId: user.id,

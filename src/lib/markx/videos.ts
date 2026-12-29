@@ -294,16 +294,16 @@ export function ensureStill(item: BoardImage): Promise<boolean> {
   if (item.thumbId || item.videoUrl || !imageId) {
     return Promise.resolve(false)
   }
-  const running = stillsInProgress.get(imageId)
+  const running = stillsInProgress.get(item.id)
   if (running) return running
-  const attempts = stillAttempts.get(imageId) ?? 0
+  const attempts = stillAttempts.get(item.id) ?? 0
   if (attempts >= MAX_STILL_ATTEMPTS) return Promise.resolve(false)
-  stillAttempts.set(imageId, attempts + 1)
+  stillAttempts.set(item.id, attempts + 1)
 
   const making = makeStill(item)
     .catch(() => false)
-    .finally(() => stillsInProgress.delete(imageId))
-  stillsInProgress.set(imageId, making)
+    .finally(() => stillsInProgress.delete(item.id))
+  stillsInProgress.set(item.id, making)
   return making
 }
 
@@ -328,7 +328,7 @@ async function readImageStill(item: BoardImage): Promise<Blob | null> {
     })
   )
   // The original is light enough. That will not change, so stop asking.
-  if (!preview) stillAttempts.set(item.imageId, MAX_STILL_ATTEMPTS)
+  if (!preview) stillAttempts.set(item.id, MAX_STILL_ATTEMPTS)
   return preview
 }
 
@@ -344,7 +344,7 @@ async function makeStill(item: BoardImage): Promise<boolean> {
   ])
   cacheImageUrl(thumbId, preview)
   store.actions.completeMedia(item.id, { thumbId })
-  stillAttempts.delete(item.imageId)
+  stillAttempts.delete(item.id)
   return true
 }
 

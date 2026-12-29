@@ -108,6 +108,27 @@ export function extractSlice(state: MarkxState, folderId: string): MarkxState {
   }
 }
 
+/**
+ * The owner's state with only the items of the shared folder, for a query that
+ * joins `sharedBoards` and `workspaces`. Other folders then never leave the
+ * database. {@link extractSlice} makes the same selection.
+ *
+ * `jsonb_each` unpacks the stored state once. Reading each list with its own
+ * path would unpack all of it every time, which is slower than sending it all.
+ */
+const boardSliceState = sql<unknown>`(
+  select jsonb_object_agg(key, case
+    when jsonb_typeof(value) = 'array' then jsonb_path_query_array(
+      value,
+      case key when 'folders' then '$[*] ? (@.id == $id)'::jsonpath
+        else '$[*] ? (@.folderId == $id)'::jsonpath end,
+      jsonb_build_object('id', ${sharedBoards.folderId})
+    )
+    else value
+  end)
+  from jsonb_each(${workspaces.state})
+)`
+
 export function applySliceToOwner(
   ownerState: MarkxState,
   folderId: string,
@@ -162,27 +183,6 @@ export function restoreForEditor(
   }
 }
 
-async function loadBoardByToken(token: string) {
-  return withDb(async ({ db }) => {
-    const linkRows = await db
-      .select()
-      .from(sharedBoardLinks)
-      .where(eq(sharedBoardLinks.token, token))
-      .limit(1)
-    const link = linkRows.at(0)
-    // No link, or both toggles off → link grants nothing.
-    if (!link || (!link.allowRead && !link.allowEdit)) return null
-    const boardRows = await db
-      .select()
-      .from(sharedBoards)
-      .where(eq(sharedBoards.id, link.boardId))
-      .limit(1)
-    const board = boardRows.at(0)
-    if (!board) return null
-    return { board, link }
-  })
-}
-
 /**
  * Add collected public views, all boards or none.
  *
@@ -208,34 +208,58 @@ export async function addSharedBoardViews(views: BoardViews[]): Promise<void> {
   )
 }
 
-async function loadBoardSlice(boardId: string): Promise<{
+/**
+ * Read a shared board and what the caller may do on it, in one query: opening
+ * a board waits for this, and every query is a round trip.
+ */
+async function loadBoardSlice(
+  board: { id: string } | { token: string },
+  callerUserId: string | null
+): Promise<{
   board: typeof sharedBoards.$inferSelect
+  /** Null when the link grants nothing, or there is none. */
+  linkAccess: SharedBoardAccess | null
+  role: SharedBoardRole | null
   slice: MarkxState
-  workspaceVersion: number
   updatedAt: string
 } | null> {
-  return withDb(async ({ db }) => {
-    const boardRows = await db
-      .select()
+  const rows = await withDb(({ db }) =>
+    db
+      .select({
+        board: sharedBoards,
+        allowEdit: sharedBoardLinks.allowEdit,
+        ...memberColumns,
+        state: boardSliceState,
+        updatedAt: workspaces.updatedAt,
+      })
       .from(sharedBoards)
-      .where(eq(sharedBoards.id, boardId))
+      .innerJoin(workspaces, eq(workspaces.userId, sharedBoards.ownerUserId))
+      .leftJoin(sharedBoardLinks, eq(sharedBoardLinks.boardId, sharedBoards.id))
+      .leftJoin(
+        sharedBoardMembers,
+        and(
+          eq(sharedBoardMembers.boardId, sharedBoards.id),
+          // Matches nobody without a caller.
+          eq(sharedBoardMembers.userId, sql`${callerUserId}::text`)
+        )
+      )
+      .where(
+        "id" in board
+          ? eq(sharedBoards.id, board.id)
+          : eq(sharedBoardLinks.token, board.token)
+      )
       .limit(1)
-    const board = boardRows.at(0)
-    if (!board) return null
-    const wsRows = await db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.userId, board.ownerUserId))
-      .limit(1)
-    const workspace = wsRows.at(0)
-    if (!workspace) return null
-    return {
-      board,
-      slice: extractSlice(parseWorkspaceState(workspace.state), board.folderId),
-      workspaceVersion: workspace.version,
-      updatedAt: workspace.updatedAt.toISOString(),
-    }
-  })
+  )
+  const row = rows.at(0)
+  if (!row) return null
+  const linkAccess = row.allowEdit ? "edit" : "view"
+  return {
+    board: row.board,
+    linkAccess: row.isLinkOn ? linkAccess : null,
+    role: row.board.ownerUserId === callerUserId ? "owner" : memberRole(row),
+    slice: extractSlice(parseWorkspaceState(row.state), row.board.folderId),
+    updatedAt: row.updatedAt.toISOString(),
+  }
 }
 
 /** What a link preview is made from. */
@@ -343,10 +367,21 @@ export async function createSharedBoardForUser(
 
 const isLinkOn = or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
 
-/**
- * What `userId` may do on a board without its link. An editor stays one until
- * the owner removes them. A viewer also needs the link to be on.
- */
+/** Columns of a left-joined member and link, for {@link memberRole}. */
+const memberColumns = {
+  role: sharedBoardMembers.role,
+  isLinkOn: sql<boolean>`coalesce(${isLinkOn}, false)`,
+}
+
+/** An editor stays one until removed. A viewer also needs the link to be on. */
+function memberRole(
+  member: { role: string | null; isLinkOn: boolean } | undefined
+): SharedBoardRole | null {
+  if (member?.role === "editor") return "editor"
+  return member?.role && member.isLinkOn ? "viewer" : null
+}
+
+/** What `userId` may do on a board without its link. */
 export async function roleOnBoard(
   db: Pick<Database, "select">,
   board: { id: string; ownerUserId: string },
@@ -354,10 +389,7 @@ export async function roleOnBoard(
 ): Promise<SharedBoardRole | null> {
   if (board.ownerUserId === userId) return "owner"
   const rows = await db
-    .select({
-      role: sharedBoardMembers.role,
-      isLinkOn: sql<boolean>`coalesce(${isLinkOn}, false)`,
-    })
+    .select(memberColumns)
     .from(sharedBoardMembers)
     .leftJoin(
       sharedBoardLinks,
@@ -370,9 +402,7 @@ export async function roleOnBoard(
       )
     )
     .limit(1)
-  const member = rows.at(0)
-  if (member?.role === "editor") return "editor"
-  return member?.isLinkOn ? "viewer" : null
+  return memberRole(rows.at(0))
 }
 
 /** Who owns the board, if `userId` may add files to it. */
@@ -425,24 +455,18 @@ export async function loadSharedBoardSnapshotForCaller(
   token: string,
   callerUserId: string | null
 ): Promise<SharedBoardSnapshot | null> {
-  const loaded = await loadBoardByToken(token)
-  if (!loaded) return null
-  const { board, link } = loaded
-  const slice = await loadBoardSlice(board.id)
+  const loaded = await loadBoardSlice({ token }, callerUserId)
+  if (!loaded?.linkAccess) return null
+  const { board, slice, role, linkAccess: access } = loaded
   // The owner can delete the folder without ending the share.
-  if (!slice || slice.slice.folders.length === 0) return null
-
-  const role = callerUserId
-    ? await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
-    : null
-  const access: SharedBoardAccess = link.allowEdit ? "edit" : "view"
+  if (slice.folders.length === 0) return null
 
   return {
     boardId: board.id,
-    title: slice.slice.folders.at(0)?.name ?? board.title,
-    state: slice.slice,
+    title: slice.folders.at(0)?.name ?? board.title,
+    state: slice,
     version: board.version,
-    updatedAt: slice.updatedAt,
+    updatedAt: loaded.updatedAt,
     access,
     requiresLogin:
       access === "edit" && !(role === "owner" || role === "editor"),
@@ -455,20 +479,18 @@ export async function loadSharedBoardByIdForCaller(
   callerUserId: string,
   boardId: string
 ): Promise<SharedBoardSnapshot | null> {
-  const slice = await loadBoardSlice(boardId)
+  const loaded = await loadBoardSlice({ id: boardId }, callerUserId)
+  if (!loaded?.role) return null
+  const { board, slice, role } = loaded
   // The owner can delete the folder without ending the share.
-  if (!slice || slice.slice.folders.length === 0) return null
-  const board = slice.board
-
-  const role = await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
-  if (!role) return null
+  if (slice.folders.length === 0) return null
 
   return {
     boardId: board.id,
-    title: slice.slice.folders.at(0)?.name ?? board.title,
-    state: slice.slice,
+    title: slice.folders.at(0)?.name ?? board.title,
+    state: slice,
     version: board.version,
-    updatedAt: slice.updatedAt,
+    updatedAt: loaded.updatedAt,
     access: role === "viewer" ? "view" : "edit",
     requiresLogin: false,
     role,
@@ -719,7 +741,7 @@ export async function saveSharedBoardForUser(
       return { ok: false, reason: "error", message: "Board not found" }
     }
     if (outcome.kind === "race") {
-      const slice = await loadBoardSlice(input.boardId)
+      const slice = await loadBoardSlice({ id: input.boardId }, userId)
       return slice
         ? {
             ok: false,

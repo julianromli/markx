@@ -482,10 +482,22 @@ export function AppShell({
           <div className="grid grid-cols-3 gap-1.5 overflow-y-auto p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
             {renderTools(() => setToolsOpen(false))}
           </div>
+          {user ? (
+            <div className="mt-auto border-t border-black/[0.06] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+              <MoreMenuItem
+                label="Feedback"
+                icon={<ChatCircleIcon className="size-5" weight="regular" />}
+                onClick={() => {
+                  setToolsOpen(false)
+                  setFeedbackOpen(true)
+                }}
+              />
+            </div>
+          ) : null}
         </SheetContent>
       </Sheet>
 
-      {/* Mobile overflow menu (Undo / Redo / Share / Help / Feedback / Search) */}
+      {/* Mobile overflow menu (Undo / Redo / Share / Help / Search) */}
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent
           side="bottom"
@@ -538,16 +550,6 @@ export function AppShell({
               setHelpOpen(true)
             }}
           />
-          {user ? (
-            <MoreMenuItem
-              label="Feedback"
-              icon={<ChatCircleIcon className="size-5" weight="regular" />}
-              onClick={() => {
-                setMoreOpen(false)
-                setFeedbackOpen(true)
-              }}
-            />
-          ) : null}
           <MoreMenuItem
             label="Search"
             icon={<MagnifyingGlassIcon className="size-5" weight="regular" />}

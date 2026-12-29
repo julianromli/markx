@@ -85,7 +85,8 @@ export function FeedbackDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="space-y-4"
+          // min-w-0: a long file name must not widen the dialog's grid.
+          className="min-w-0 space-y-4"
           onSubmit={(e) => {
             e.preventDefault()
             void submit()

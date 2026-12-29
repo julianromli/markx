@@ -229,7 +229,7 @@ describe("a shortcut to someone else's board", () => {
   const shortcut = {
     id: "s",
     name: "Theirs",
-    shortcutTo: "/s/design",
+    shortcutTo: "board-1",
     x: 0,
     y: 0,
     z: 1,
@@ -244,7 +244,7 @@ describe("a shortcut to someone else's board", () => {
   it("opens the board, and holds nothing itself", () => {
     expect(openIntent(state, "s")).toEqual({
       type: "open-shortcut",
-      path: "/s/design",
+      boardId: "board-1",
     })
     expect(moveTargets(state, ["n"], { mode: "home" }).folders).toEqual([own])
   })

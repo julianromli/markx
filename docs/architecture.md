@@ -86,11 +86,19 @@ save or on reopening the board. There is no polling.
 Editors cannot delete. The server puts back whatever an editor's save leaves out
 (`restoreForEditor`), and refuses deletes through MCP. Only the owner deletes.
 
+Files that an editor adds go to the owner's storage. They are uploaded before the
+item goes on the board, because there is no upload queue for someone else's files.
+
 "Add to my board" puts a shortcut on someone's Home: a folder with `shortcutTo`,
-the path that opens the board. It has no content, so nothing is copied and no
-storage is used. It gives no access either. A viewer's shortcut follows the link,
-so it stops working when the owner replaces or turns off the link. An editor's
-shortcut works for as long as they are an editor.
+the board's id. It has no content, so nothing is copied and no storage is used.
+The person also becomes a member with the role `viewer`, which the owner sees in
+the share dialog. A viewer can open the board while its link is on, also after
+the link got a new address (`roleOnBoard`). An editor can until they are removed.
+Home gives shortcuts the board's current name (`nameShortcuts`), in the same
+request that loads which folders are shared.
+
+Several `assets` rows can have the same `object_key`: boards used to be copied,
+and equal files are stored once. The cleanup deletes a file with its last row.
 
 Edits are also kept in IndexedDB, per user, until the server confirms them. If
 the tab closes before that, the next visit to the board merges and sends them.

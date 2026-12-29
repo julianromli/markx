@@ -32,6 +32,7 @@ import { useAuthSession } from "@/lib/markx/hooks"
 import {
   setMySharedBoard,
   useMySharedBoards,
+  useSharedTitles,
 } from "@/lib/markx/my-shared-boards"
 import { useWorkspaceGlobalEvents } from "@/components/markx/use-workspace-global-events"
 import { copyImage, downloadImage } from "@/components/markx/image-actions"
@@ -173,6 +174,10 @@ export function Workspace(props: WorkspaceProps) {
     userId,
     props.mode === "folder" ? props.folderId : null
   )
+  const sharedTitles = useSharedTitles(userId)
+  useEffect(() => {
+    if (!initialSyncBlocked) actions.nameShortcuts(sharedTitles)
+  }, [actions, initialSyncBlocked, sharedTitles])
   const pendingCreateRef = useRef<{
     x: number
     y: number
@@ -350,7 +355,10 @@ export function Workspace(props: WorkspaceProps) {
           })
           return
         case "open-shortcut":
-          void navigate({ to: intent.path })
+          void navigate({
+            to: "/b/$boardId",
+            params: { boardId: intent.boardId },
+          })
           return
         case "open-url":
           window.open(intent.url, "_blank", "noopener,noreferrer")
@@ -778,7 +786,9 @@ export function Workspace(props: WorkspaceProps) {
     selectedIds.size === 1 &&
     selectedItem != null &&
     selectedItem.kind !== "note" &&
-    selectedItem.kind !== "image"
+    selectedItem.kind !== "image" &&
+    // It has the name of the board it opens.
+    !(selectedItem.kind === "folder" && selectedItem.data.shortcutTo)
   const selectedOpenable =
     selectedIds.size === 1 &&
     selectedItem != null &&
@@ -806,7 +816,7 @@ export function Workspace(props: WorkspaceProps) {
     if (!id) return null
     if (props.mode === "home") {
       const f = state.folders.find((item) => item.id === id)
-      return f
+      return f && !f.shortcutTo
         ? {
             id: f.id,
             value: f.name,
@@ -861,7 +871,10 @@ export function Workspace(props: WorkspaceProps) {
   if (props.mode === "folder" && !folder && !initialSyncBlocked) {
     return <MissingFolder key={props.folderId} />
   }
-  if (folder?.shortcutTo) return <Navigate to={folder.shortcutTo} replace />
+  if (folder?.shortcutTo) {
+    const params = { boardId: folder.shortcutTo }
+    return <Navigate to="/b/$boardId" params={params} replace />
+  }
 
   return (
     <AppShell
@@ -920,6 +933,8 @@ export function Workspace(props: WorkspaceProps) {
               onBlankPress={handleBlankPress}
               touchSelectMode={touchSelectMode}
               onRenameItem={(id) => {
+                // A shortcut has the name of the board it opens.
+                if (state.folders.find((f) => f.id === id)?.shortcutTo) return
                 setContextTargetId(id)
                 rememberFocus()
                 setRenameOpen(true)

@@ -341,6 +341,70 @@ export async function createSharedBoardForUser(
   })
 }
 
+const isLinkOn = or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
+
+/**
+ * What `userId` may do on a board without its link. An editor stays one until
+ * the owner removes them. A viewer also needs the link to be on.
+ */
+export async function roleOnBoard(
+  db: Pick<Database, "select">,
+  board: { id: string; ownerUserId: string },
+  userId: string
+): Promise<SharedBoardRole | null> {
+  if (board.ownerUserId === userId) return "owner"
+  const rows = await db
+    .select({
+      role: sharedBoardMembers.role,
+      isLinkOn: sql<boolean>`coalesce(${isLinkOn}, false)`,
+    })
+    .from(sharedBoardMembers)
+    .leftJoin(
+      sharedBoardLinks,
+      eq(sharedBoardLinks.boardId, sharedBoardMembers.boardId)
+    )
+    .where(
+      and(
+        eq(sharedBoardMembers.boardId, board.id),
+        eq(sharedBoardMembers.userId, userId)
+      )
+    )
+    .limit(1)
+  const member = rows.at(0)
+  if (member?.role === "editor") return "editor"
+  return member?.isLinkOn ? "viewer" : null
+}
+
+/** Who owns the board, if `userId` may add files to it. */
+export async function findOwnerForEditor(
+  userId: string,
+  boardId: string
+): Promise<string | null> {
+  return withDb(async ({ db }) => {
+    const rows = await db
+      .select({ id: sharedBoards.id, ownerUserId: sharedBoards.ownerUserId })
+      .from(sharedBoards)
+      .where(eq(sharedBoards.id, boardId))
+      .limit(1)
+    const board = rows.at(0)
+    const role = board && (await roleOnBoard(db, board, userId))
+    return role === "owner" || role === "editor" ? board!.ownerUserId : null
+  })
+}
+
+/** Remember someone who put the board on their Home. Editors stay editors. */
+export async function addViewerForUser(
+  user: { id: string; email: string },
+  boardId: string
+): Promise<void> {
+  await withDb(({ db }) =>
+    db
+      .insert(sharedBoardMembers)
+      .values({ boardId, userId: user.id, email: user.email, role: "viewer" })
+      .onConflictDoNothing()
+  )
+}
+
 export async function loadSharedBoardSnapshotForCaller(
   token: string,
   callerUserId: string | null
@@ -351,27 +415,9 @@ export async function loadSharedBoardSnapshotForCaller(
   const slice = await loadBoardSlice(board.id)
   if (!slice) return null
 
-  let role: SharedBoardRole | null = null
-  if (callerUserId) {
-    if (callerUserId === board.ownerUserId) {
-      role = "owner"
-    } else {
-      const memberRows = await withDb(async ({ db }) =>
-        db
-          .select({ role: sharedBoardMembers.role })
-          .from(sharedBoardMembers)
-          .where(
-            and(
-              eq(sharedBoardMembers.boardId, board.id),
-              eq(sharedBoardMembers.userId, callerUserId)
-            )
-          )
-          .limit(1)
-      )
-      if (memberRows.length > 0) role = "editor"
-    }
-  }
-
+  const role = callerUserId
+    ? await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
+    : null
   const access: SharedBoardAccess = link.allowEdit ? "edit" : "view"
 
   return {
@@ -381,7 +427,8 @@ export async function loadSharedBoardSnapshotForCaller(
     version: board.version,
     updatedAt: slice.updatedAt,
     access,
-    requiresLogin: access === "edit" && role === null,
+    requiresLogin:
+      access === "edit" && !(role === "owner" || role === "editor"),
     role,
     callerUserId: callerUserId ?? undefined,
   }
@@ -395,24 +442,7 @@ export async function loadSharedBoardByIdForCaller(
   if (!slice) return null
   const board = slice.board
 
-  let role: SharedBoardRole | null = null
-  if (callerUserId === board.ownerUserId) {
-    role = "owner"
-  } else {
-    const memberRows = await withDb(async ({ db }) =>
-      db
-        .select({ role: sharedBoardMembers.role })
-        .from(sharedBoardMembers)
-        .where(
-          and(
-            eq(sharedBoardMembers.boardId, boardId),
-            eq(sharedBoardMembers.userId, callerUserId)
-          )
-        )
-        .limit(1)
-    )
-    if (memberRows.length > 0) role = "editor"
-  }
+  const role = await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
   if (!role) return null
 
   return {
@@ -421,7 +451,7 @@ export async function loadSharedBoardByIdForCaller(
     state: slice.slice,
     version: board.version,
     updatedAt: slice.updatedAt,
-    access: "edit",
+    access: role === "viewer" ? "view" : "edit",
     requiresLogin: false,
     role,
     callerUserId,
@@ -483,12 +513,7 @@ export function findSharedBoardImageByToken(token: string, imageId: string) {
       db
         .select({ boardId: sharedBoardLinks.boardId })
         .from(sharedBoardLinks)
-        .where(
-          and(
-            eq(sharedBoardLinks.token, token),
-            or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
-          )
-        )
+        .where(and(eq(sharedBoardLinks.token, token), isLinkOn))
     )
   )
 }
@@ -501,7 +526,7 @@ export async function fetchSharedBoardImageByToken(
   return streamPrivateAsset(await findSharedBoardImageByToken(token, imageId))
 }
 
-/** Image of a shared board, for its owner or an editor. */
+/** Image of a shared board, for its owner or a member (`roleOnBoard`). */
 export function findSharedBoardImageForUser(
   callerUserId: string,
   boardId: string,
@@ -517,14 +542,23 @@ export function findSharedBoardImageForUser(
           db
             .select({ boardId: sharedBoardMembers.boardId })
             .from(sharedBoardMembers)
-            .where(eq(sharedBoardMembers.userId, callerUserId))
+            .leftJoin(
+              sharedBoardLinks,
+              eq(sharedBoardLinks.boardId, sharedBoardMembers.boardId)
+            )
+            .where(
+              and(
+                eq(sharedBoardMembers.userId, callerUserId),
+                or(eq(sharedBoardMembers.role, "editor"), isLinkOn)
+              )
+            )
         )
       )
     )
   )
 }
 
-/** Serve an image of a shared board to its owner or an editor. */
+/** Serve an image of a shared board to its owner or a member. */
 export async function fetchSharedBoardImageForUser(
   callerUserId: string,
   boardId: string,
@@ -574,22 +608,11 @@ export async function saveSharedBoardForUser(
       return { ok: false, reason: "error", message: "Board not found" }
     }
 
-    const isOwner = board.ownerUserId === userId
-    if (!isOwner) {
-      const memberRows = await db
-        .select()
-        .from(sharedBoardMembers)
-        .where(
-          and(
-            eq(sharedBoardMembers.boardId, input.boardId),
-            eq(sharedBoardMembers.userId, userId)
-          )
-        )
-        .limit(1)
-      if (memberRows.length === 0) {
-        return { ok: false, reason: "error", message: "Not an editor" }
-      }
+    const role = await roleOnBoard(db, board, userId)
+    if (role !== "owner" && role !== "editor") {
+      return { ok: false, reason: "error", message: "Not an editor" }
     }
+    const isOwner = role === "owner"
 
     const outcome = await db.transaction(async (tx) => {
       const lockedBoardRows = await tx
@@ -877,7 +900,13 @@ export async function listSharedWithMeForUser(
       })
       .from(sharedBoardMembers)
       .innerJoin(sharedBoards, eq(sharedBoards.id, sharedBoardMembers.boardId))
-      .where(eq(sharedBoardMembers.userId, userId))
+      .leftJoin(sharedBoardLinks, eq(sharedBoardLinks.boardId, sharedBoards.id))
+      .where(
+        and(
+          eq(sharedBoardMembers.userId, userId),
+          or(eq(sharedBoardMembers.role, "editor"), isLinkOn)
+        )
+      )
     return rows.map((r) => ({
       boardId: r.boardId,
       title: r.title,

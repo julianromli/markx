@@ -46,12 +46,12 @@ function SharedBoardByIdRoute() {
     return <NotAvailableShell />
   }
 
-  // Owners/editors always edit via this authenticated route.
+  // A viewer has put the board on their Home, and got here through that.
   return (
     <SharedBoardView
       snapshot={snapshot}
       token=""
-      mode="edit"
+      mode={snapshot.role === "viewer" ? "view" : "edit"}
       onBack={() => void navigate({ to: "/" })}
     />
   )

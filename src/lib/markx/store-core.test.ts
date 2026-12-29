@@ -4,6 +4,25 @@ import { createMarkxStore, store } from "@/lib/markx/store"
 import { createEmptyState } from "@/lib/markx/state"
 
 describe("createMarkxStore", () => {
+  it("names a shortcut after its board, without an undo step", () => {
+    const created = createMarkxStore()
+    const folder = { x: 0, y: 0, z: 1 }
+    created.replaceState({
+      ...createEmptyState(),
+      folders: [
+        { ...folder, id: "s", name: "Old", shortcutTo: "board-1" },
+        { ...folder, id: "o", name: "Mine" },
+      ],
+    })
+    const titles = new Map([["board-1", "New"]])
+    created.actions.nameShortcuts(titles)
+    const named = created.getState()
+    expect(named.folders.map((f) => f.name)).toEqual(["New", "Mine"])
+    expect(created.getHistory().canUndo).toBe(false)
+    created.actions.nameShortcuts(titles)
+    expect(created.getState()).toBe(named)
+  })
+
   it("creates isolated stores with injectable persistence", async () => {
     vi.useFakeTimers()
     const save = vi.fn(async () => {})

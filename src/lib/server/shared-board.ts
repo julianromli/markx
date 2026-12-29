@@ -151,7 +151,7 @@ export const addBoardShortcut = createServerFn({ method: "POST" })
   .validator(shortcutSchema)
   .handler(async ({ data, context }): Promise<AddShortcutResult> => {
     const user = requireUser(context)
-    return addBoardShortcutForUser(user.id, data)
+    return addBoardShortcutForUser(user, data)
   })
 
 const boardIdSchema = z.object({ boardId: z.string() })
@@ -270,14 +270,18 @@ export const listSharedWithMe = createServerFn({ method: "GET" })
     return listSharedWithMeForUser(user.id)
   })
 
-/** Boards owned by the caller (folderId → boardId, for "shared" folder badges). */
-export const listMySharedBoards = createServerFn({ method: "GET" })
+/** What Home shows about sharing: the caller's shared folders, and the names of
+ * the boards that shortcuts open. */
+export const listBoardsForHome = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(
-    async ({
-      context,
-    }): Promise<{ folderId: string; boardId: string; title: string }[]> => {
-      const user = requireUser(context)
-      return listMySharedBoardsForUser(user.id)
+  .handler(async ({ context }) => {
+    const user = requireUser(context)
+    const [mine, withMe] = await Promise.all([
+      listMySharedBoardsForUser(user.id),
+      listSharedWithMeForUser(user.id),
+    ])
+    return {
+      mine: mine.map(({ folderId, boardId }) => ({ folderId, boardId })),
+      titles: withMe.map(({ boardId, title }) => ({ boardId, title })),
     }
-  )
+  })

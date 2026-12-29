@@ -67,7 +67,7 @@ export function requireFolder(state: MarkxState, folderId: string): Folder {
   const folder = findFolder(state, folderId)
   if (folder.shortcutTo) {
     throw new ToolError(
-      `Folder "${folder.name}" is a shortcut to someone else's board (${folder.shortcutTo}). For /b/<id>, use that id as board_id. For /s/<name>, use view_shared_link.`
+      `Folder "${folder.name}" is a shortcut to someone else's board. Use board_id "${folder.shortcutTo}" instead of folder_id.`
     )
   }
   return folder
@@ -316,6 +316,11 @@ export function renameItem(
 ): MarkxState {
   const item = requireItem(state, id)
   if (item.kind === "folder") {
+    if (item.data.shortcutTo) {
+      throw new ToolError(
+        "A shortcut has the name of the board it opens, so it cannot be renamed."
+      )
+    }
     return {
       ...state,
       folders: state.folders.map((f) => (f.id === id ? { ...f, name } : f)),
@@ -449,7 +454,10 @@ export function describeItem(
         contents: item.data.shortcutTo
           ? "Shortcut to someone else's board"
           : describeContents(folderContents(state, item.id)),
-        url: `${options.origin}${item.data.shortcutTo ?? `/folder/${item.id}`}`,
+        ...(item.data.shortcutTo ? { board_id: item.data.shortcutTo } : {}),
+        url: item.data.shortcutTo
+          ? `${options.origin}/b/${item.data.shortcutTo}`
+          : `${options.origin}/folder/${item.id}`,
         x,
         y,
       }

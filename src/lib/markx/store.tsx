@@ -100,6 +100,11 @@ export type MarkxActions = {
     id: string,
     change: Partial<Pick<Folder, "name" | "color">>
   ) => void
+  /**
+   * Give shortcuts the current name of the board they open. Not an undo step.
+   * `titles` holds the names by board id.
+   */
+  nameShortcuts: (titles: ReadonlyMap<string, string>) => void
   deleteFolders: (ids: string[]) => void
   createNote: (x: number, y: number, folderId: string | null) => Note
   /**
@@ -617,6 +622,17 @@ export function createMarkxStore(
         ...prev,
         folders: prev.folders.map((f) =>
           f.id === id ? { ...f, ...change } : f
+        ),
+      }))
+    },
+
+    nameShortcuts(titles) {
+      const nameOf = (f: Folder) => titles.get(f.shortcutTo ?? "") ?? f.name
+      if (state.folders.every((f) => nameOf(f) === f.name)) return
+      patch((prev) => ({
+        ...prev,
+        folders: prev.folders.map((f) =>
+          nameOf(f) === f.name ? f : { ...f, name: nameOf(f) }
         ),
       }))
     },

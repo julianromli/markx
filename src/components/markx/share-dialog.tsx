@@ -651,10 +651,10 @@ export function ShareDialog({
               </div>
             </div>
 
-            {/* Editors */}
+            {/* Editors, and viewers who put the board on their Home */}
             <div className="space-y-1.5">
               <Label className="tabular-nums">
-                Editors ({access.members.length})
+                People ({access.members.length})
               </Label>
               <ul className="space-y-1.5">
                 {access.members.map((m) => (
@@ -675,6 +675,9 @@ export function ShareDialog({
                             {initials(m.email)}
                           </span>
                           <span className="truncate text-sm">{m.email}</span>
+                          <span className="shrink-0 text-xs text-ink-muted">
+                            {m.role === "editor" ? "Can edit" : "Can view"}
+                          </span>
                         </span>
                         <Button
                           type="button"
@@ -702,7 +705,7 @@ export function ShareDialog({
                         +
                       </span>
                       <span className="text-sm text-ink-muted">
-                        No editors yet. Share the link to invite people.
+                        No one yet. Share the link to invite people.
                       </span>
                     </div>
                   </div>

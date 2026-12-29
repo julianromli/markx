@@ -121,8 +121,7 @@ function SharedBoardRoute() {
   // Resolve whether the caller can edit and whether they need to log in first.
   const role = snapshot?.role ?? null
   const canEdit = snapshot != null && (role === "owner" || role === "editor")
-  const needsAccept =
-    snapshot != null && snapshot.access === "edit" && role === null
+  const needsAccept = snapshot != null && snapshot.access === "edit" && !canEdit
 
   // When the edit link is held by a logged-in non-member, accept automatically.
   // This also runs right after a login through the dialog below.

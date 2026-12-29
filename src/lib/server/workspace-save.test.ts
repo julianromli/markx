@@ -208,12 +208,21 @@ describe("cleanupExpiredAssetsIfDue", () => {
     expect(fake.queries).toEqual([])
   })
 
-  it("deletes the file and the row of an expired asset", async () => {
+  it("deletes expired rows, and files that no other account uses", async () => {
     fake.kv.set(PURGE_KEY, String(monday.getTime()))
-    fake.results.push([["img", "users/user/img"]], [], [], [[null]])
+    fake.results.push(
+      [
+        ["img", "users/user/img"],
+        ["shared", "users/owner/shared"],
+      ],
+      [["users/owner/shared"]],
+      [],
+      [],
+      [[null]]
+    )
     await cleanupExpiredAssetsIfDue(monday)
     expect(fake.deletedObjects).toEqual(["users/user/img"])
-    expect(fake.queries[1]).toMatch(/^tx: delete from "assets"/)
+    expect(fake.queries[2]).toMatch(/^tx: delete from "assets"/)
   })
 
   it("runs when due, then notes the next due time", async () => {

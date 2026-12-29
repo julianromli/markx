@@ -58,7 +58,7 @@ function SharedWithMeRoute() {
       ) : boards.length === 0 ? (
         <p className="text-sm text-ink-muted">
           No one has shared a board with you yet. When someone shares a board
-          and you accept an edit link, the board appears here.
+          and you open an edit link or add it to your board, it appears here.
         </p>
       ) : (
         <ul className="space-y-2">

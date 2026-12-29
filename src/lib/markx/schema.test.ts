@@ -20,17 +20,18 @@ it("opens a workspace that has a folder color it does not know", () => {
   ])
 })
 
-it("keeps shortcuts to boards, and drops a path to anywhere else", () => {
+it("keeps shortcuts to boards, and drops what cannot be a board id", () => {
   const folder = { name: "F", x: 0, y: 0, z: 1 }
   const { folders } = markxStateSchema.parse({
     ...createEmptyState(),
-    folders: ["/s/design", "/b/1-2", "//evil.test", "/s/a/../../x"].map(
-      (shortcutTo, id) => ({ ...folder, id: String(id), shortcutTo })
-    ),
+    folders: ["1-2", "a/../../x", ""].map((shortcutTo, id) => ({
+      ...folder,
+      id: String(id),
+      shortcutTo,
+    })),
   })
   expect(folders.map((item) => item.shortcutTo)).toEqual([
-    "/s/design",
-    "/b/1-2",
+    "1-2",
     undefined,
     undefined,
   ])

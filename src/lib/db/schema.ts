@@ -167,8 +167,8 @@ export const sharedBoards = pgTable(
 )
 
 /**
- * Explicit members of a shared board (editors). Viewers do not need a row —
- * they access via a public view link. The owner is implied by
+ * People who can open a shared board without its link: editors, and viewers
+ * who put the board on their Home. The owner is implied by
  * `sharedBoards.ownerUserId` and does not need a member row.
  */
 export const sharedBoardMembers = pgTable(
@@ -178,7 +178,7 @@ export const sharedBoardMembers = pgTable(
     userId: text("user_id").notNull(),
     /** Denormalized at join time so the owner sees who has access. */
     email: text("email").notNull(),
-    /** Only `editor` is stored; the owner is implicit. */
+    /** `editor` or `viewer`; the owner is implicit. */
     role: text("role").notNull().default("editor"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

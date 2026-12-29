@@ -290,7 +290,10 @@ async function openBoard(
         findSharedBoardImageByToken(shared.token, assetId),
     }
   }
-  const { state } = await loadBoard({ userId: user.id, boardId: board })
+  const { state } = await loadBoard(
+    { userId: user.id, boardId: board },
+    { readOnly: true }
+  )
   return {
     state,
     url: board ? `${origin}/b/${board}` : origin,
@@ -367,6 +370,8 @@ async function describeSharing(caller: McpCaller, board: string) {
   const access = await getSharedBoardAccessForUser(caller.user.id, board)
   if (!access) throw new ToolError("That folder is no longer shared.")
   const { link } = access
+  const emailsOf = (role: string) =>
+    access.members.filter((m) => m.role === role).map((m) => m.email)
   return {
     title: access.title,
     link: link ? shareUrl(caller, link.token) : null,
@@ -377,7 +382,9 @@ async function describeSharing(caller: McpCaller, board: string) {
         : "nothing (link disabled)",
     allow_view: link?.allowRead ?? false,
     allow_edit: link?.allowEdit ?? false,
-    editors: access.members.map((member) => member.email),
+    editors: emailsOf("editor"),
+    /** People who put the board on their Home. */
+    viewers: emailsOf("viewer"),
     view_count: access.viewCount,
   }
 }
@@ -449,10 +456,10 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
       annotations: READ,
     },
     guarded("list_items", async (args: z.output<typeof listSchema>) => {
-      const { state } = await loadBoard({
-        userId: user.id,
-        boardId: args.board_id,
-      })
+      const { state } = await loadBoard(
+        { userId: user.id, boardId: args.board_id },
+        { readOnly: true }
+      )
       const folder = resolveFolderId(state, args)
       if (folder != null) requireFolder(state, folder)
       const items = selectWorkspaceItems(state, toLocation(folder)).filter(
@@ -629,7 +636,7 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
     {
       title: "List shared boards",
       description:
-        "Folders the user shares with others, and boards others shared with the user as an editor.",
+        "Folders the user shares with others, and boards of others that the user can edit, or put on their Home to view.",
       inputSchema: z.object({}),
       annotations: READ,
     },
@@ -647,6 +654,7 @@ function registerReadTools(server: McpServer, caller: McpCaller): void {
           board_id: board.boardId,
           title: board.title,
           owner: board.ownerEmail,
+          your_role: board.role,
           updated_at: board.updatedAt,
           url: `${origin}/b/${board.boardId}`,
         })),
@@ -1502,7 +1510,7 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
       .string()
       .email()
       .optional()
-      .describe("Email of an editor to remove."),
+      .describe("Email of an editor or viewer to remove."),
   })
   server.registerTool(
     "update_folder_sharing",
@@ -1531,7 +1539,9 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
           (entry) => entry.email.toLowerCase() === email
         )
         if (email && !member) {
-          throw new ToolError(`${args.remove_editor} is not an editor.`)
+          throw new ToolError(
+            `${args.remove_editor} is not an editor or viewer.`
+          )
         }
         // Before the other changes, because the name can be refused.
         if (args.custom_link != null) {
@@ -1620,13 +1630,13 @@ function registerSharingTools(server: McpServer, caller: McpCaller): void {
     {
       title: "Add shared board to Home",
       description:
-        "Put a folder on the user's Home that opens the board behind a share link. It is a shortcut: nothing is copied, and the board stays the owner's.",
+        "Put a folder on the user's Home that opens the board behind a share link. It is a shortcut: nothing is copied, and the board stays the owner's, who sees the user's email.",
       inputSchema: linkSchema,
       annotations: ADD,
     },
     guarded("add_board_shortcut", async (args: z.output<typeof linkSchema>) => {
       const token = parseShareToken(args.link)
-      const added = await addBoardShortcutForUser(user.id, { token })
+      const added = await addBoardShortcutForUser(user, { token })
       if (!added.ok) {
         throw new ToolError(
           added.reason === "own_board"

@@ -46,13 +46,6 @@ export type SharedBoardSaveResult =
     }
   | { ok: false; reason: "error"; message: string }
 
-/** Where a shortcut to a board leads; see `Folder.shortcutTo`. */
-export function shortcutPath(
-  board: { token: string } | { boardId: string }
-): string {
-  return "token" in board ? `/s/${board.token}` : `/b/${board.boardId}`
-}
-
 export type AddShortcutResult =
   /** `isNew` is false when the board was on Home already. */
   | { ok: true; folderId: string; isNew: boolean }

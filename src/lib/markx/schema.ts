@@ -25,7 +25,7 @@ const folderSchema = z.object({
   color: folderColorSchema.optional().catch(undefined),
   shortcutTo: z
     .string()
-    .regex(/^\/[bs]\/[\w-]{1,64}$/)
+    .regex(/^[\w-]{1,64}$/)
     .optional()
     .catch(undefined),
   x: z.number(),

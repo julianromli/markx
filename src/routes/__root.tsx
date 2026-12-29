@@ -8,6 +8,7 @@ import {
 import { useEffect } from "react"
 
 import { Toaster } from "@/components/ui/sonner"
+import { startAnalytics } from "@/lib/analytics"
 import { installVisualViewportVars } from "@/lib/visual-viewport"
 import { MarkxProvider } from "@/lib/markx/store"
 import {
@@ -86,6 +87,7 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   useEffect(() => installVisualViewportVars(), [])
+  useEffect(() => startAnalytics(), [])
   // MarkxProvider renders children only after the client bootstrap. The policy
   // must be readable without JavaScript, so it skips the workspace entirely.
   const isPrivacy = useLocation({

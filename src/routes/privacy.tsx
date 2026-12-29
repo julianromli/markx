@@ -118,10 +118,19 @@ function PrivacyPage() {
             <Term>Technical data.</Term> Our servers process IP addresses and
             request logs to deliver the service, limit abuse, and fix errors.
           </li>
+          <li>
+            <Term>Usage and errors.</Term> We record when someone signs in, adds
+            an item (only its type), shares a folder, or connects an AI app, and
+            when saving or loading fails. We also record error messages, with
+            the browser, device type, and kind of page. These records do not
+            include your email address, account ID, the content of your board,
+            or links. If your browser sends a Do Not Track or Global Privacy
+            Control signal, we record none of this.
+          </li>
         </List>
         <p>
           We use cookies to keep you signed in. We do not use advertising or
-          analytics cookies.
+          analytics cookies, and usage records store nothing in your browser.
         </p>
       </Section>
 
@@ -135,6 +144,12 @@ function PrivacyPage() {
           <li>
             <Term>Neon</Term> for the database, sign-in, sign-in codes, and
             screenshots in feedback.
+          </li>
+          <li>
+            <Term>PostHog</Term> receives the usage and error records described
+            above, in the United States. It uses your IP address and browser
+            details to make an anonymous ID that changes every day, and does not
+            keep the IP address with the records.
           </li>
           <li>
             <Term>Microlink</Term> receives the address of a saved link when we

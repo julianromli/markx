@@ -29,6 +29,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
+import { trackEvent } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
   createSharedBoard,
@@ -273,6 +274,7 @@ export function ShareDialog({
         data: { folderId: folder.id, title: folder.name },
       })
       if (result.ok) {
+        trackEvent("folder_shared")
         setBoardId(result.boardId)
         onShared({ boardId: result.boardId })
         const view = await getSharedBoardAccess({

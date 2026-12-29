@@ -1,5 +1,6 @@
 import type { SaveResult, WorkspaceSnapshot } from "@/lib/server/workspace"
 import { startActivePoll } from "@/lib/active-poll"
+import { reportSyncFailure } from "@/lib/analytics"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
 import {
@@ -475,6 +476,7 @@ export class SyncEngine {
     this.pulling ??= this.runPull()
       .catch((err: unknown) => {
         console.error("[markx sync] could not check for remote changes", err)
+        if (!this.isDestroyed()) reportSyncFailure("load", err)
       })
       .finally(() => {
         this.pulling = null
@@ -541,6 +543,7 @@ export class SyncEngine {
     } catch (err) {
       console.error("[markx sync] loadWorkspace failed, keeping cache", err)
       if (this.isDestroyed()) return null
+      reportSyncFailure("load", err)
       this.setStatus(this.online ? "saved" : "offline")
       return null
     }
@@ -754,8 +757,10 @@ export class SyncEngine {
         // so the UI shows a retry indicator instead of "saved".
         await this.queuePending(this.currentState)
         this.setStatus("error")
+        reportSyncFailure("save")
       }
-    } catch {
+    } catch (err) {
+      reportSyncFailure("save", err)
       // Network error — queue and mark offline.
       await this.queuePending(this.currentState)
       this.setStatus("offline")
@@ -898,6 +903,7 @@ export class SyncEngine {
         }
       } catch (err) {
         console.error("[markx sync] original upload failed", err)
+        reportSyncFailure("upload", err)
       } finally {
         this.remainingUploads = null
       }
@@ -907,7 +913,10 @@ export class SyncEngine {
 
   private scheduleUploadRetry(): void {
     if (this.destroyed || !this.online) return
-    if (this.uploadRetries >= MAX_UPLOAD_RETRIES) return
+    if (this.uploadRetries >= MAX_UPLOAD_RETRIES) {
+      reportSyncFailure("upload")
+      return
+    }
     const delay = UPLOAD_RETRY_BASE_MS * 2 ** this.uploadRetries
     this.uploadRetries += 1
     this.uploadRetryTimer = setTimeout(() => {

@@ -1,3 +1,4 @@
+import { trackEvent } from "@/lib/analytics"
 import { getAuthClient } from "@/lib/auth/client"
 import { refreshAuthSession, setAuthSessionGuest } from "@/lib/auth/session"
 import { SyncEngine } from "@/lib/markx/sync"
@@ -68,6 +69,7 @@ export async function onLoginSuccess(): Promise<SyncEngine> {
   const session = await refreshAuthSession()
   const user = session.user
   if (!user) throw new Error("No session after OTP verification")
+  trackEvent("signed_in")
 
   // First login / mode switch — await cloud (or guest import) so the UI
   // switches to the authoritative workspace before closing the dialog.

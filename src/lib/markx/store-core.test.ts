@@ -21,6 +21,11 @@ describe("createMarkxStore", () => {
     expect(created.getHistory().canUndo).toBe(false)
     created.actions.nameShortcuts(titles)
     expect(created.getState()).toBe(named)
+
+    created.actions.createNote(0, 0, null)
+    created.actions.nameShortcuts(new Map([["board-1", "Newer"]]))
+    created.actions.undo()
+    expect(created.getState().folders[0].name).toBe("Newer")
   })
 
   it("creates isolated stores with injectable persistence", async () => {

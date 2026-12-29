@@ -49,10 +49,12 @@ export async function leaveBoardForUser(
   userId: string,
   boardId: string
 ): Promise<void> {
-  await removeMembership(userId, boardId)
+  // The shortcut first: if this breaks off, the board is still listed under
+  // "Shared with me", to try again.
   await mutateBoard({ userId }, (state) => {
     const folders = state.folders.filter((item) => item.shortcutTo !== boardId)
     const isGone = folders.length === state.folders.length
     return { state: isGone ? state : { ...state, folders }, result: null }
   })
+  await removeMembership(userId, boardId)
 }

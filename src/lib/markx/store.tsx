@@ -629,12 +629,20 @@ export function createMarkxStore(
     nameShortcuts(titles) {
       const nameOf = (f: Folder) => titles.get(f.shortcutTo ?? "") ?? f.name
       if (state.folders.every((f) => nameOf(f) === f.name)) return
-      patch((prev) => ({
-        ...prev,
-        folders: prev.folders.map((f) =>
+      const rename = (from: MarkxState): MarkxState => ({
+        ...from,
+        folders: from.folders.map((f) =>
           nameOf(f) === f.name ? f : { ...f, name: nameOf(f) }
         ),
-      }))
+      })
+      // Undo and redo must not bring the old name back.
+      const renameEntry = (entry: HistoryEntry): HistoryEntry => ({
+        ...entry,
+        snapshot: rename(entry.snapshot),
+      })
+      past = past.map(renameEntry)
+      future = future.map(renameEntry)
+      patch(rename)
     },
 
     deleteFolders(ids) {

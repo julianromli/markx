@@ -204,8 +204,14 @@ function SharedBoard({
     // Logging in to edit loads the board again, maybe with newer content.
     setState(syncEngine.getLoadedState())
     // Every save brings back what others changed meanwhile.
-    return syncEngine.subscribe((_status, authoritative) => {
+    return syncEngine.subscribe((status, authoritative) => {
       if (authoritative) setState(authoritative)
+      if (status === "error") {
+        toast.error("Your changes are not saved", {
+          id: "shared-board-save",
+          description: "You may no longer be able to edit this board.",
+        })
+      }
     })
   }, [syncEngine])
 
@@ -635,8 +641,6 @@ function SharedBoard({
         onMoveItems={handleMoveItems}
         onResizeItem={handleResizeItem}
         onOpenItem={handleOpenItem}
-        // There is no trash here. The owner deletes on their own board.
-        onTrashDrop={noop}
         renderItem={renderItem}
         trashRef={trashRef}
         editingId={editingNoteId ?? undefined}

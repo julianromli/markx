@@ -55,6 +55,7 @@
     "@videojs/vimeo-video": "10.10.0",
     "@videojs/wistia-video": "10.10.0",
     "@videojs/youtube-video": "10.10.0",
+    "aws4fetch": "^1.0.20",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",

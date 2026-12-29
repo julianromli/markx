@@ -21,6 +21,8 @@ const resources = (config: Bindings) => [
   ...config.hyperdrive.map((database) => database.id),
   config.vars.NEON_AUTH_BASE_URL,
   config.vars.NEON_AUTH_JWKS_URL,
+  config.vars.FEEDBACK_STORAGE_URL,
+  config.vars.FEEDBACK_STORAGE_KEY_NAME,
 ]
 
 describe("preview environment", () => {

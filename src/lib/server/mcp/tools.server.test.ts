@@ -263,7 +263,7 @@ describe("markx MCP server", () => {
     expect(added.isError).toBeFalsy()
     expect(uploadImageAssetForUser).toHaveBeenCalledWith(
       "owner",
-      expect.objectContaining({ pending: true })
+      expect.objectContaining({ file: expect.any(Blob) })
     )
     expect(state.images[0].folderId).toBe("shared")
   })

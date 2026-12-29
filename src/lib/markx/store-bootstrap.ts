@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 
+import { reportError } from "@/lib/analytics"
 import { getAuthSession } from "@/lib/auth/session"
 import type { AuthSessionSnapshot } from "@/lib/auth/session"
 import type { AuthUser } from "@/lib/auth/types"
@@ -303,6 +304,7 @@ export async function runMarkxBootstrap(
     await useEngine(engine)
   } catch (err) {
     console.error("[markx init] auth/sync error, falling back to guest", err)
+    reportError(err, "bootstrap")
     if (isCancelled()) return
     if (detachedPrevious) {
       // The new account never took over. Drop a half-attached engine, then
@@ -438,6 +440,7 @@ export function useMarkxBootstrap(store: MarkxStore): {
       console.error(
         `[markx init] bootstrap stalled for ${BOOTSTRAP_TIMEOUT_MS}ms`
       )
+      reportError(new Error("Bootstrap stalled"), "bootstrap")
       setFailed(true)
     }, BOOTSTRAP_TIMEOUT_MS)
 
@@ -457,6 +460,7 @@ export function useMarkxBootstrap(store: MarkxStore): {
       onCloudLoad: (engine) => beginCloudLoad(engine as SyncEngine),
     }).catch((err: unknown) => {
       console.error("[markx init] bootstrap threw", err)
+      reportError(err, "bootstrap")
       if (isCancelled() || shellReady) return
       setFailed(true)
     })

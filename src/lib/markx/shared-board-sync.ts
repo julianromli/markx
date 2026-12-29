@@ -1,3 +1,4 @@
+import { reportSyncFailure } from "@/lib/analytics"
 import {
   SYNC_RETRY_DEBOUNCE_MS,
   SYNC_STATE_DEBOUNCE_MS,
@@ -196,7 +197,8 @@ export class SharedBoardSyncEngine {
         baseVersion: this.cloudVersion,
         deletedImageIds: [...sentDeleted],
       })
-    } catch {
+    } catch (err) {
+      reportSyncFailure("save", err)
       // Network error: the next edit or online event sends it again.
       if (!this.isDestroyed()) this.setStatus("offline")
       return
@@ -205,6 +207,7 @@ export class SharedBoardSyncEngine {
 
     if (!result.ok) {
       this.setStatus("error")
+      reportSyncFailure("save")
       return
     }
 

@@ -79,14 +79,21 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** The folders the signed-in user shares, for their badges and the dialog. */
-export function useMySharedBoards(userId: string | null): SharedBoards {
+/**
+ * The folders the signed-in user shares, for their badges and the dialog.
+ * `openFolder` is what the user looks at; another one checks for an update.
+ */
+export function useMySharedBoards(
+  userId: string | null,
+  openFolder: string | null
+): SharedBoards {
   useEffect(() => {
     void loadMySharedBoards(userId)
-  }, [userId])
+  }, [userId, openFolder])
   return useSyncExternalStore(
     subscribe,
-    () => boards,
+    // Until the effect ran, the store still belongs to the previous user.
+    () => (owner === userId ? boards : NONE),
     () => NONE
   )
 }

@@ -16,7 +16,7 @@ const row = (folderId: string) => ({
   title: folderId,
 })
 const show = (userId: string | null) =>
-  renderHook((id: string | null) => useMySharedBoards(id), {
+  renderHook((id: string | null) => useMySharedBoards(id, null), {
     initialProps: userId,
   })
 const settle = () => act(async () => {})

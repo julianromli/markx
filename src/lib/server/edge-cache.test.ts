@@ -53,8 +53,10 @@ describe("images of a public board", () => {
     expect(get).toHaveBeenCalledTimes(1)
     expect(board.load).toHaveBeenCalledTimes(1)
 
-    const unchanged = await ask({ "If-None-Match": 'W/"e"' })
-    expect(unchanged?.status).toBe(304)
+    for (const known of ['W/"e"', "*"]) {
+      const unchanged = await ask({ "If-None-Match": known })
+      expect(unchanged?.status).toBe(304)
+    }
     expect(get).toHaveBeenCalledTimes(1)
   })
 

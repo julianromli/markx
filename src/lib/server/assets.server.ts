@@ -113,18 +113,22 @@ export async function writeWorkspaceAt(
   const removed = filterDeletedImageIdsForState(input.deletedImageIds, state)
   const referenced = state.images.flatMap(imageAssetIds)
 
-  // Postgres runs both updates although nothing selects from them. They never
+  // Postgres runs these updates although nothing selects from them. They never
   // touch the same row: an image that the state refers to is not removed.
-  const rows = await db
-    .with(
-      saved,
+  const assetUpdates = []
+  if (removed.length > 0) {
+    assetUpdates.push(
       db.$with("removed").as(
         db
           .update(assets)
           .set({ deletedAt: new Date() })
           .where(and(isSaved, liveAssets(userId, removed)))
           .returning({ id: assets.id })
-      ),
+      )
+    )
+  }
+  if (referenced.length > 0) {
+    assetUpdates.push(
       db.$with("restored").as(
         db
           .update(assets)
@@ -133,6 +137,9 @@ export async function writeWorkspaceAt(
           .returning({ id: assets.id })
       )
     )
+  }
+  const rows = await db
+    .with(saved, ...assetUpdates)
     .select()
     .from(saved)
   const row = rows.at(0)

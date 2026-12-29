@@ -164,8 +164,8 @@ counts too: its endpoints, the JWKS one included, read from the same database.
   So a location can serve an image for up to 30 seconds after the link was turned
   off. The board itself stops at once. This cache does nothing on `workers.dev`,
   and so in previews.
-- The list of folders a user shares is loaded once and kept while they move
-  between boards (`my-shared-boards.ts`), not on every board they open.
+- The list of folders a user shares is kept for 30 minutes while they move
+  between boards (`my-shared-boards.ts`), not loaded on every board they open.
 - Board views collect in KV. The daily cron adds them to Postgres.
 - `startActivePoll` polls only while someone uses the tab.
 

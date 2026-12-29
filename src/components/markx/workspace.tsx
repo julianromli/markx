@@ -169,7 +169,10 @@ export function Workspace(props: WorkspaceProps) {
   // Drives the "shared" badges and the dialog's mode.
   const { user } = useAuthSession()
   const userId = user?.id ?? null
-  const sharedBoardByFolder = useMySharedBoards(userId)
+  const sharedBoardByFolder = useMySharedBoards(
+    userId,
+    props.mode === "folder" ? props.folderId : null
+  )
   const pendingCreateRef = useRef<{
     x: number
     y: number

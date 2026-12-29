@@ -42,6 +42,7 @@ export function parseSharedBoardAssetPath(pathname: string): {
 function hasEtag(request: Request, etag: string | null): boolean {
   const known = request.headers.get("if-none-match")
   if (!known || !etag) return false
+  if (known.trim() === "*") return true
   const bare = (tag: string) => tag.trim().replace(/^W\//, "")
   return known.split(",").some((tag) => bare(tag) === bare(etag))
 }

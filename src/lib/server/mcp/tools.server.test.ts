@@ -640,17 +640,22 @@ describe("markx MCP server", () => {
       expect(state.images).toEqual([])
     })
 
-    it("gives a link that uploads a file to the chosen place", async () => {
+    it("gives links that upload videos to the chosen place", async () => {
       state.folders = [{ id: "shared", name: "Shared", x: 0, y: 0, z: 1 }]
-      const link = JSON.parse(
+      const answer = JSON.parse(
         text(
-          await call("create_video_upload", { board_id: "b", title: "Demo" })
+          await call("add_video", {
+            upload_count: 1,
+            board_id: "b",
+            title: "Demo",
+          })
         )
-      ) as { upload_url: string; example: string }
-      expect(link.upload_url).toMatch(
+      ) as { upload_urls: string[]; example: string; max_bytes: number }
+      expect(answer.upload_urls[0]).toMatch(
         /^https:\/\/markx\.app\/media\/upload\/[\w-]+$/
       )
-      expect(link.example).toContain("curl")
+      expect(answer.example).toContain("curl")
+      expect(answer.max_bytes).toBe(95_000_000)
       expect(uploadClaims).toMatchObject({
         kind: "video",
         userId: "u1",
@@ -658,6 +663,44 @@ describe("markx MCP server", () => {
         folderId: "shared",
         title: "Demo",
       })
+      const several = await call("add_video", { upload_count: 3 })
+      const { upload_urls: urls } = JSON.parse(text(several)) as typeof answer
+      expect(new Set(urls).size).toBe(3)
+      expect(state.images).toEqual([])
+    })
+
+    it("adds the videos that ChatGPT passes, and reports one that fails", async () => {
+      const { tools } = await (await connect(true)).listTools()
+      const tool = tools.find((entry) => entry.name === "add_video")
+      expect(tool?._meta).toMatchObject({ "openai/fileParams": ["files"] })
+      expect(tools.map(({ name }) => name)).not.toContain("create_video_upload")
+
+      const { CannotCopyError } = await import("./video-source.server")
+      copyVideoFromUrl
+        .mockResolvedValueOnce({ mime: "video/mp4", width: 1920, height: 1080 })
+        .mockRejectedValueOnce(new CannotCopyError("it is too large"))
+      const answer = await call("add_video", {
+        files: [1, 2].map((n) => ({
+          download_url: `https://files.test/${n}.mp4`,
+          file_id: `file_${n}`,
+          file_name: `${n}.mp4`,
+        })),
+      })
+      expect(JSON.parse(text(answer))).toMatchObject({
+        added: [{ kind: "video", mime: "video/mp4" }],
+        failed: [
+          { file: "2.mp4", error: expect.stringContaining("too large") },
+        ],
+      })
+      // The address of a chat file expires, so no card may link to it.
+      expect(state.images.map(({ videoUrl }) => videoUrl)).toEqual([undefined])
+    })
+
+    it("refuses two video sources, and one title for several", async () => {
+      const refuse = async (args: Record<string, unknown>) =>
+        expect((await call("add_video", args)).isError).toBe(true)
+      await refuse({ url: "https://youtu.be/dQw4w9WgXcQ", upload_count: 1 })
+      await refuse({ upload_count: 2, title: "Demo" })
     })
   })
 

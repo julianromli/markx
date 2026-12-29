@@ -9,6 +9,7 @@ import { useEffect } from "react"
 
 import { Toaster } from "@/components/ui/sonner"
 import { installVisualViewportVars } from "@/lib/visual-viewport"
+import { installOutdatedReload } from "@/components/markx/outdated-reload"
 import { MarkxProvider } from "@/lib/markx/store"
 import {
   OG_IMAGE_URL,
@@ -86,6 +87,7 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   useEffect(() => installVisualViewportVars(), [])
+  useEffect(() => installOutdatedReload(), [])
   // MarkxProvider renders children only after the client bootstrap. The policy
   // must be readable without JavaScript, so it skips the workspace entirely.
   const isPrivacy = useLocation({

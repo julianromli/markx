@@ -11,6 +11,7 @@ import { ImageViewer } from "@/components/markx/image-viewer-loader"
 import { VideoViewer } from "@/components/markx/video-viewer-loader"
 import { ImageSourceContext } from "@/components/markx/image-source-context"
 import { SharedBoardTools } from "@/components/markx/shared-board-tools"
+import { keepPageDuring } from "@/components/markx/outdated-reload"
 import { ShareCta } from "@/components/markx/share-cta"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
 import { ZoomDock } from "@/components/markx/zoom-dock"
@@ -331,7 +332,9 @@ function SharedBoard({
     return data.id
   }
 
-  const addFiles = async (files: File[]) => {
+  const addFiles = (files: File[]) => keepPageDuring(() => uploadFiles(files))
+
+  const uploadFiles = async (files: File[]) => {
     const media = files.filter(
       (file) => file.type.startsWith("image/") || isVideoFile(file)
     )

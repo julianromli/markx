@@ -71,6 +71,11 @@ boards are described below.
 `sync-devices.test.ts` runs real stores against a fake cloud. Add a case there
 when changing any of this.
 
+A release removes the script files of the one before. A tab that is still open
+then fails to load what it had not needed yet, such as the note editor.
+`outdated-reload.ts` reloads such a tab, or offers it while something would be
+lost: unsent input, an open dialog, or an upload to someone else's board.
+
 ## Shared board sync
 
 A shared board is a folder in its owner's workspace. Each save sends the edited

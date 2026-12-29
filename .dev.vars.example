@@ -21,3 +21,9 @@ DATABASE_URL="postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/DBNAME
 # markx sign-in from `vars` in wrangler.jsonc.
 # NEON_AUTH_BASE_URL="https://YOUR-ENDPOINT.neonauth.REGION.aws.neon.tech/neondb/auth"
 # NEON_AUTH_JWKS_URL="https://YOUR-ENDPOINT.neonauth.REGION.aws.neon.tech/neondb/auth/.well-known/jwks.json"
+
+# Screenshots in feedback, optional: a private Neon Storage bucket named
+# "feedback" and a credential with the storage:write scope. Without these,
+# feedback only works without a screenshot.
+# FEEDBACK_STORAGE_URL="https://YOUR-BRANCH.storage.REGION.aws.neon.tech/feedback"
+# FEEDBACK_STORAGE_KEY="ACCESS_KEY_ID:SECRET_ACCESS_KEY"

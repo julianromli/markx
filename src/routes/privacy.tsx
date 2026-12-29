@@ -133,7 +133,8 @@ function PrivacyPage() {
             delivering sign-in codes and support email.
           </li>
           <li>
-            <Term>Neon</Term> for the database, sign-in, and sign-in codes.
+            <Term>Neon</Term> for the database, sign-in, sign-in codes, and
+            screenshots in feedback.
           </li>
           <li>
             <Term>Microlink</Term> receives the address of a saved link when we
@@ -186,7 +187,10 @@ function PrivacyPage() {
             We keep your account and board until you delete the items or ask us
             to delete your account.
           </li>
-          <li>We keep feedback until you ask us to delete it.</li>
+          <li>
+            We keep feedback until you ask us to delete it. A screenshot is
+            deleted once we have dealt with your feedback.
+          </li>
           <li>
             Uploaded images are deleted from storage about 7 days after you
             remove them from your board.

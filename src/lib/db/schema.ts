@@ -235,13 +235,13 @@ export const feedback = pgTable(
     /** `bug`, `idea`, or `question`; see `FEEDBACK_TYPES`. */
     type: text("type").notNull(),
     message: text("message").notNull(),
-    /** R2 key in the app's bucket, `feedback/<id>.<ext>`. */
+    /** Object in the `feedback` bucket of Neon Storage, until solved. */
     screenshotKey: text("screenshot_key"),
     /** Route pattern it was sent from, without ids or share tokens. */
     page: text("page"),
     userAgent: text("user_agent"),
-    /** `new` or `done`. Set by hand; the app only writes `new`. */
-    status: text("status").notNull().default("new"),
+    /** `pending` or `solved`. Set by hand; solving deletes the screenshot. */
+    status: text("status").notNull().default("pending"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .default(sql`now()`),

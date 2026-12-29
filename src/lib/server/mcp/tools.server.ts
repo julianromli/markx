@@ -1012,7 +1012,7 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
     {
       title: "Add image",
       description:
-        "Add a PNG, JPEG, GIF, WebP, or AVIF image (up to 10 MB) to Home, a folder, or a shared board, from a URL. For a file on the user's computer, use create_image_upload.",
+        "Add a PNG, JPEG, GIF, WebP, or AVIF image (up to 10 MB) to Home, a folder, or a shared board, from a URL, or from base64 data for a tiny one. For a file on the user's computer, use create_image_upload.",
       inputSchema: addImageSchema,
       annotations: { ...ADD, openWorldHint: true },
     },

@@ -1,3 +1,4 @@
+import { MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
 import { mcpEndpoints } from "@/lib/mcp-paths"
 import { uploadImageAssetForUser } from "@/lib/server/assets.server"
 import { readUploadPath } from "@/lib/server/media.server"
@@ -70,7 +71,7 @@ function answer(status: number, body: object): Response {
   })
 }
 
-/** Body of `PUT /media/upload/:token`; `media-route.ts` checked its size. */
+/** Body of `PUT /media/upload/:token`; `media-route.ts` checked the method. */
 export async function receiveLinkUpload(request: Request): Promise<Response> {
   const claims = await readUploadPath(new URL(request.url).pathname)
   if (!claims) {
@@ -79,6 +80,12 @@ export async function receiveLinkUpload(request: Request): Promise<Response> {
     })
   }
   const { kind, userId, boardId, assetId, folderId } = claims
+  const size = Number(request.headers.get("content-length"))
+  if (kind === "image" && size > MAX_IMAGE_BYTES) {
+    return answer(413, {
+      error: `The image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
+    })
+  }
   try {
     // Before reading the file, as access may have ended since.
     const board = await loadBoard({ userId, boardId })
@@ -89,7 +96,7 @@ export async function receiveLinkUpload(request: Request): Promise<Response> {
         ? await storeImage(board.ownerUserId, assetId, request)
         : await storeVideo(board.ownerUserId, assetId, {
             body: request.body,
-            size: Number(request.headers.get("content-length")),
+            size,
           })
     const { appOrigin } = mcpEndpoints(request.url)
     return answer(201, { item: await addStoredMedia(claims, media, appOrigin) })

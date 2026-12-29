@@ -44,6 +44,10 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
   user, place, and asset id. The first upload takes that id for good, so a link
   adds one item at most. It works for an hour even if the user disconnects the
   app, but access to the board is checked again on upload.
+- **Light copies.** The board shows a compressed copy of a heavy image, which the
+  web app makes before uploading. Images from MCP have none, so the owner's
+  browser makes it (`ensureStill`) when the card first comes into view. The same
+  goes for images from before these copies existed.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
 

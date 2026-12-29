@@ -41,9 +41,9 @@ vi.mock("@/lib/server/media.server", () => ({
     ttl: number,
     name: string
   ) => `/media/${asset.objectKey.split("/").at(-1)}-${ttl}-${name}`,
-  createUploadPath: async (claims: object) => {
+  createUploadPath: async (claims: { assetId: string }) => {
     uploadClaims = claims
-    return "/media/upload/token"
+    return `/media/upload/${claims.assetId}`
   },
 }))
 
@@ -557,7 +557,7 @@ describe("markx MCP server", () => {
       const { upload_urls: urls } = JSON.parse(text(answer)) as {
         upload_urls: string[]
       }
-      expect(urls).toHaveLength(3)
+      expect(new Set(urls).size).toBe(3)
       expect(uploadClaims).toMatchObject({ kind: "image", folderId: null })
 
       const stacked = await call("create_image_upload", { count: 2, x: 1 })
@@ -573,7 +573,9 @@ describe("markx MCP server", () => {
           await call("create_video_upload", { board_id: "b", title: "Demo" })
         )
       ) as { upload_url: string; example: string }
-      expect(link.upload_url).toBe("https://markx.app/media/upload/token")
+      expect(link.upload_url).toMatch(
+        /^https:\/\/markx\.app\/media\/upload\/[\w-]+$/
+      )
       expect(link.example).toContain("curl")
       expect(uploadClaims).toMatchObject({
         kind: "video",

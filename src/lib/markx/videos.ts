@@ -3,7 +3,14 @@ import { nanoid } from "nanoid"
 import { assetFileName } from "./asset-file-name"
 import { MAX_MEDIA_LINKS, MAX_VIDEO_BYTES } from "./image-limits"
 import { cacheImageUrl, getCachedImageUrl, sharedAssetUrl } from "./image-urls"
-import { createGifStill, createStillPreview, downloadBlob } from "./images"
+import {
+  OWN_IMAGES,
+  createGifStill,
+  createPreview,
+  createStillPreview,
+  downloadBlob,
+  resolveImageBlob,
+} from "./images"
 import type { ImageSource, PreparedImage } from "./images"
 import { store } from "./store"
 import type { MediaPatch } from "./store"
@@ -235,6 +242,8 @@ export async function ensureClip(
   if (item.clipId || !imageId || !isPlayable(item)) return
   if (attempted.has(imageId)) return
   attempted.add(imageId)
+  // Cards ask for their still first, and it is usually ready before the clip.
+  const still = stillsInProgress.get(imageId)
 
   const file =
     original ??
@@ -247,15 +256,15 @@ export async function ensureClip(
   const clipId = nanoid()
   const assets = [{ imageId: clipId, blob: clip, mime: clip.type }]
   const patch: MediaPatch = { clipId }
-  if (!item.thumbId && file && isGif(item)) {
-    const still = await createGifStill(file, {
+  if (!item.thumbId && file && isGif(item) && !(await still)) {
+    const made = await createGifStill(file, {
       width: item.naturalWidth,
       height: item.naturalHeight,
     }).catch(() => null)
-    if (still) {
+    if (made) {
       patch.thumbId = nanoid()
-      assets.push({ imageId: patch.thumbId, blob: still, mime: still.type })
-      cacheImageUrl(patch.thumbId, still)
+      assets.push({ imageId: patch.thumbId, blob: made, mime: made.type })
+      cacheImageUrl(patch.thumbId, made)
     }
   }
   await saveMadeAssets(assets)
@@ -288,13 +297,14 @@ async function whenStillSlotFree<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Give an uploaded video of the user's own workspace its still, if it has
- * none. An AI app sends only the file, and it takes a browser to decode it.
+ * Give an image or uploaded video of the user's own workspace the light still
+ * that the board shows, if it has none. An AI app sends only the file, and it
+ * takes a browser to decode it. Also for images from before previews existed.
  * Resolves to whether it has one now; calls meanwhile get the same promise.
  */
 export function ensureStill(item: BoardImage): Promise<boolean> {
   const { imageId } = item
-  if (item.thumbId || item.videoUrl || !imageId || !isVideo(item)) {
+  if (item.thumbId || item.videoUrl || !imageId) {
     return Promise.resolve(false)
   }
   const running = stillsInProgress.get(imageId)
@@ -310,14 +320,35 @@ export function ensureStill(item: BoardImage): Promise<boolean> {
   return making
 }
 
-async function makeStill(item: BoardImage): Promise<boolean> {
+async function readVideoStill(item: BoardImage): Promise<Blob | null> {
   // Ask for the link first, so that waiting ones share one request.
-  const finding = resolveOriginal(item, { kind: "own" })
-  const read = await whenStillSlotFree(async () => {
+  const finding = resolveOriginal(item, OWN_IMAGES)
+  return whenStillSlotFree(async () => {
     const original = await finding
-    return original && readVideo(original.src)
-  }).catch(() => null)
-  const preview = read?.preview
+    const read = original && (await readVideo(original.src))
+    return read ? read.preview : null
+  })
+}
+
+async function readImageStill(item: BoardImage): Promise<Blob | null> {
+  // The card shows the original meanwhile, so this is no extra download.
+  const original = await resolveImageBlob(item.imageId, OWN_IMAGES)
+  if (!original) return null
+  const preview = await whenStillSlotFree(() =>
+    createPreview(original, {
+      width: item.naturalWidth,
+      height: item.naturalHeight,
+    })
+  )
+  // The original is light enough. That will not change, so stop asking.
+  if (!preview) stillAttempts.set(item.imageId, MAX_STILL_ATTEMPTS)
+  return preview
+}
+
+async function makeStill(item: BoardImage): Promise<boolean> {
+  const preview = await (isVideo(item)
+    ? readVideoStill(item)
+    : readImageStill(item))
   if (!preview) return false
 
   const thumbId = nanoid()

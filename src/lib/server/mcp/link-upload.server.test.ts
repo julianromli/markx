@@ -292,7 +292,7 @@ describe("image upload links", () => {
       return put(await createUploadPath(imageClaims, 60), file)
     }
     const refused = await send(limit + 1)
-    expect(refused.status).toBe(400)
+    expect(refused.status).toBe(413)
     expect(await refused.json()).toEqual({
       error: "The image is larger than 20 MB.",
     })

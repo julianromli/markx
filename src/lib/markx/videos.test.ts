@@ -82,6 +82,55 @@ describe("resolveClip", () => {
   })
 })
 
+describe("ensureStill for images", () => {
+  const image = (imageId: string, side: number): BoardImage => ({
+    ...video(imageId),
+    mime: "image/png",
+    naturalWidth: side,
+    naturalHeight: side,
+  })
+  const decode = vi.fn(() => Promise.resolve({ close: () => undefined }))
+
+  beforeEach(() => {
+    decode.mockClear()
+    completeMedia.mockClear()
+    vi.stubGlobal("createImageBitmap", decode)
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+      (done, type) => done(new Blob(["light"], { type }))
+    )
+  })
+
+  it("gives a large image a light copy, once", async () => {
+    blobs.set("shot", new Blob(["x"], { type: "image/png" }))
+    const item = image("shot", 3000)
+    expect(await Promise.all([ensureStill(item), ensureStill(item)])).toEqual([
+      true,
+      true,
+    ])
+    expect(decode).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Blob),
+      expect.objectContaining({ resizeWidth: 960 })
+    )
+    expect(completeMedia).toHaveBeenCalledExactlyOnceWith("item-shot", {
+      thumbId: expect.any(String),
+    })
+  })
+
+  it("leaves a light image as it is, without decoding it", async () => {
+    blobs.set("icon", new Blob(["x"], { type: "image/png" }))
+    expect(await ensureStill(image("icon", 64))).toBe(false)
+    expect(decode).not.toHaveBeenCalled()
+    expect(completeMedia).not.toHaveBeenCalled()
+  })
+
+  it("asks for no copy of an image that has one", async () => {
+    const item = { ...image("done", 3000), thumbId: "light" }
+    expect(await ensureStill(item)).toBe(false)
+    expect(decode).not.toHaveBeenCalled()
+  })
+})
+
 describe("ensureStill", () => {
   it("reads several videos at once, but not all of them", async () => {
     const loading: HTMLMediaElement[] = []

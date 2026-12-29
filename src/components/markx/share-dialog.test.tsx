@@ -40,7 +40,7 @@ function accessView(token: string): SharedBoardAccessView {
   }
 }
 
-function dialog(open: boolean) {
+function dialog(open: boolean, onUnshared = () => {}) {
   return (
     <ShareDialog
       open={open}
@@ -48,13 +48,23 @@ function dialog(open: boolean) {
       folder={{ id: "f1", name: "UI Resources", x: 0, y: 0, z: 1 }}
       initialBoardId="b1"
       onShared={() => {}}
-      onUnshared={() => {}}
+      onUnshared={onUnshared}
     />
   )
 }
 
 const linkValue = async () =>
   (await screen.findByLabelText<HTMLInputElement>("Share link")).value
+
+describe("ShareDialog", () => {
+  it("offers to share again after another device unshared the board", async () => {
+    server.getSharedBoardAccess.mockResolvedValueOnce(null)
+    const onUnshared = vi.fn()
+    render(dialog(true, onUnshared))
+    await screen.findByRole("button", { name: /share board/i })
+    expect(onUnshared).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe("ShareDialog custom link", () => {
   beforeEach(() => {

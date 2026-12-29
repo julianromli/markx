@@ -109,14 +109,41 @@ beforeEach(() => {
 })
 
 describe("saveWorkspaceForUser", () => {
-  it("saves with a single update that never reads the old state", async () => {
+  it("saves in a single statement that never reads the old state", async () => {
     fake.results.push([[5, now]])
     expect(await save()).toMatchObject({ ok: true, version: 5 })
     expect(fake.queries).toHaveLength(1)
     expect(fake.queries[0]).toMatch(
-      /^tx: update "workspaces".*"version" = \$\d+\)/
+      /^with "saved" as \(update "workspaces".*"version" = \$\d+\)/
     )
+    expect(fake.queries[0]).not.toContain('"assets"')
     await vi.waitFor(() => expect(fake.kv.get(VERSION_KEY)).toBe("5"))
+  })
+
+  it("changes images only along with the workspace", async () => {
+    fake.results.push([[5, now]])
+    const image = {
+      id: "card",
+      folderId: null,
+      imageId: "kept",
+      mime: "image/png",
+      naturalWidth: 1,
+      naturalHeight: 1,
+      x: 0,
+      y: 0,
+      z: 1,
+    }
+    await saveWorkspaceForUser("user", {
+      state: { ...createEmptyState(), images: [image] },
+      baseVersion: 4,
+      deletedImageIds: ["gone"],
+    })
+    expect(fake.queries).toHaveLength(1)
+    expect(
+      fake.queries[0].match(
+        /update "assets" set .*? where \(exists \(select 1 from "saved"\)/g
+      )
+    ).toHaveLength(2)
   })
 
   it("announces the version again when KV limits the write rate", async () => {

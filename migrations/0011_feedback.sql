@@ -7,7 +7,7 @@ CREATE TABLE "feedback" (
 	"screenshot_key" text,
 	"page" text,
 	"user_agent" text,
-	"status" text DEFAULT 'new' NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

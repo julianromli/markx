@@ -19,13 +19,13 @@ claude mcp add --transport http markx https://mcp.markx.app
 Locally (and on `workers.dev`) it shares the app's origin at `/mcp`, for
 example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 
-| Where | What |
-| --- | --- |
-| `src/lib/server/mcp/tools.server.ts` | Tool definitions |
-| `src/lib/server/mcp/board-ops.ts` | Pure board edits, and what the model sees |
-| `src/lib/server/mcp/board-store.server.ts` | One locked transaction per change |
-| `src/lib/server/mcp/oauth.server.ts` | OAuth provider and the MCP request handler |
-| `src/routes/oauth.authorize.tsx` | Consent page |
+| Where                                      | What                                       |
+| ------------------------------------------ | ------------------------------------------ |
+| `src/lib/server/mcp/tools.server.ts`       | Tool definitions                           |
+| `src/lib/server/mcp/board-ops.ts`          | Pure board edits, and what the model sees  |
+| `src/lib/server/mcp/board-store.server.ts` | One locked transaction per change          |
+| `src/lib/server/mcp/oauth.server.ts`       | OAuth provider and the MCP request handler |
+| `src/routes/oauth.authorize.tsx`           | Consent page                               |
 
 - **Access.** Neon Auth still owns sign-in. The consent page then issues a
   separate OAuth grant, read-only or read and write. Read-only connections do
@@ -101,10 +101,10 @@ sharing, and deletes need nothing extra. An animated GIF is an
 ordinary image that also gets a clip, where the browser can make one. The fields stay flat because merges
 compare them one by one.
 
-| | On the board | In the viewer |
-| --- | --- | --- |
-| Uploaded video, GIF | `thumbId` (still), `clipId` (on hover) | `imageId`, the original |
-| Link (`videoUrl`) | `posterUrl` or `thumbId`, then the service's player | the service's player |
+|                     | On the board                                        | In the viewer           |
+| ------------------- | --------------------------------------------------- | ----------------------- |
+| Uploaded video, GIF | `thumbId` (still), `clipId` (on hover)              | `imageId`, the original |
+| Link (`videoUrl`)   | `posterUrl` or `thumbId`, then the service's player | the service's player    |
 
 - **The clip** is at most 960 px, 30 fps, 60 seconds, and silent. `clip.worker.ts`
   makes it in the browser with [Mediabunny](https://mediabunny.dev) after a
@@ -159,8 +159,31 @@ counts too: its endpoints, the JWKS one included, read from the same database.
   until the next save, or a day at most.
 - Changes to the link itself (access, address, preview style, unsharing) must go
   through `changeLink`, which drops the copy at once.
+- Images of a public board, and for 30 seconds the board's list of files, are
+  also kept in the Cloudflare location that served them (`edge-cache.server.ts`).
+  So a location can serve an image for up to 30 seconds after the link was turned
+  off. The board itself stops at once. This cache does nothing on `workers.dev`,
+  and so in previews.
+- The list of folders a user shares is kept for 30 minutes while they move
+  between boards (`my-shared-boards.ts`), not loaded on every board they open.
 - Board views collect in KV. The daily cron adds them to Postgres.
 - `startActivePoll` polls only while someone uses the tab.
+
+## Database connections
+
+The Worker opens one `pg` client per request, to Hyperdrive, which shares a small
+pool of real connections. A query costs a round trip to the database region, and
+a transaction holds a real connection until it ends. So keep transactions short,
+and let the autosave stay a single statement (`writeWorkspaceAt`).
+
+Some settings are not in the code. Production and preview must have the same:
+
+- Hyperdrive connects to Neon's direct address, without `-pooler`, because it is
+  a pooler itself. Its query cache is off.
+- Migration `0010_connection_limits` sets the time limits of queries on the role
+  that runs it. The app must use that role, or its own role needs the same `ALTER ROLE`
+  statements, as `markx_preview` does.
+- Neon Auth has email and password turned off. People sign in with email codes.
 
 ## Branch previews
 
@@ -168,11 +191,11 @@ Workers Builds deploys `main` to production and uploads every other branch as a
 preview. `vite.config.ts` selects `env.preview` from `wrangler.jsonc` for those
 builds, so a preview never touches production data:
 
-| | Production | Preview |
-| --- | --- | --- |
+|                      | Production               | Preview                              |
+| -------------------- | ------------------------ | ------------------------------------ |
 | Database and sign-in | Neon branch `production` | Neon branch `preview` (starts empty) |
-| Images | R2 `markx` | R2 `markx-preview` |
-| MCP grants | KV `markx-oauth-kv` | KV `markx-preview-oauth-kv` |
+| Images               | R2 `markx`               | R2 `markx-preview`                   |
+| MCP grants           | KV `markx-oauth-kv`      | KV `markx-preview-oauth-kv`          |
 
 - All previews share one database. If your branch adds a migration, run its SQL
   on the Neon branch `preview` before testing. On `production`, order it so the

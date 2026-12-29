@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
+import { trackEvent } from "@/lib/analytics"
 import { useAuthSession } from "@/lib/markx/hooks"
 import {
   approveMcpAuthorization,
@@ -74,6 +75,9 @@ function Consent() {
     try {
       const result = await request()
       if (result.ok) {
+        if (action === "allow") {
+          trackEvent("mcp_connected", { can_write: allowWrite })
+        }
         window.location.assign(result.redirectTo)
         return
       }

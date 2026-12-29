@@ -1,4 +1,5 @@
 import { createRouter as createTanStackRouter } from "@tanstack/react-router"
+import { reportError } from "@/lib/analytics"
 import { routeTree } from "./routeTree.gen"
 
 export function getRouter() {
@@ -8,6 +9,8 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
+    // The router catches these, so they never reach the browser as unhandled.
+    defaultOnCatch: (error) => reportError(error, "render"),
   })
 
   return router

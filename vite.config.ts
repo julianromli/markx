@@ -12,7 +12,11 @@ if (process.env.WORKERS_CI) {
   const branch = process.env.WORKERS_CI_BRANCH
   // Either guess could connect a build to the wrong database.
   if (!branch) throw new Error("WORKERS_CI_BRANCH is not set.")
-  if (branch !== "main") process.env.CLOUDFLARE_ENV = "preview"
+  if (branch !== "main") {
+    process.env.CLOUDFLARE_ENV = "preview"
+    // Test data must not mix with what people do on markx.app.
+    process.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN = ""
+  }
 }
 
 const config = defineConfig({

@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid"
 
+import { reportSyncFailure } from "@/lib/analytics"
 import { cacheImageUrl } from "./image-urls"
 import type { PreparedImage } from "./images"
 import { nextZ } from "./state"
@@ -43,8 +44,18 @@ export async function storeForBoard(
     [thumbId, preview, preview?.type],
   ] as const) {
     if (!id || !blob || !mime) continue
-    const result = await uploadAsset({ imageId: id, mime, blob, boardId })
+    const result = await uploadAsset({
+      imageId: id,
+      mime,
+      blob,
+      boardId,
+    }).catch((error: unknown) => {
+      reportSyncFailure("upload", error)
+      throw error
+    })
     if (!result.ok) {
+      // A refusal has a reason; a server error does not.
+      if (!result.reason) reportSyncFailure("upload")
       throw new UploadRefused(
         result.reason === "storage_full"
           ? "The storage of this board's owner is full"

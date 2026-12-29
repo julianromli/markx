@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid"
 
+import { trackEvent } from "@/lib/analytics"
 import {
   deleteItems as deleteBoardItems,
   imageAssetIds,
@@ -27,6 +28,7 @@ import type {
   Note,
 } from "./types"
 import type { WorkspaceLocation } from "./workspace-items"
+import { isVideo } from "./video"
 import { youtubeOptimisticImageUrl } from "./youtube"
 import { applyBookmarkMetadata } from "./bookmark-meta"
 
@@ -614,6 +616,7 @@ export function createMarkxStore(
           folders: [...prev.folders, created],
         }
       })
+      trackEvent("item_added", { kind: "folder" })
       return created
     },
 
@@ -672,6 +675,7 @@ export function createMarkxStore(
           notes: [...prev.notes, created],
         }
       })
+      trackEvent("item_added", { kind: "note" })
       return created
     },
 
@@ -712,6 +716,7 @@ export function createMarkxStore(
           images: [...prev.images, created],
         }
       })
+      trackEvent("item_added", { kind: isVideo(created) ? "video" : "image" })
       return created
     },
 
@@ -774,6 +779,7 @@ export function createMarkxStore(
           bookmarks: [...prev.bookmarks, created],
         }
       })
+      trackEvent("item_added", { kind: "link" })
 
       // Enrich in the background: the card is already on the board, and waiting
       // for the scrape would delay selection and edit affordances.

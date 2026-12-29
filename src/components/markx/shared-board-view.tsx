@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
+import { trackEvent } from "@/lib/analytics"
 import {
   applyBookmarkMetadata,
   buildOptimisticBookmark,
@@ -269,6 +270,7 @@ function SharedBoard({
       ...findSpot(NOTE_SIZE),
     } as const
     edit((prev) => addToBoard(prev, { kind: "notes", data }))
+    trackEvent("item_added", { kind: "note" })
     setSelectedIds(new Set([id]))
     setEditingNoteId(id)
   }
@@ -290,6 +292,7 @@ function SharedBoard({
     // Others see the card as it is now, so it does not wait for its details.
     const data = { ...bookmark, enrichStatus: "done" as const }
     edit((prev) => addToBoard(prev, { kind: "bookmarks", data }))
+    trackEvent("item_added", { kind: "link" })
     setSelectedIds(new Set([id]))
     try {
       const meta = await enrichLink({ data: { url: bookmark.url } })
@@ -325,6 +328,7 @@ function SharedBoard({
     }
     const data = { ...stored, id: nanoid(), folderId, ...spot }
     edit((prev) => addToBoard(prev, { kind: "images", data }))
+    trackEvent("item_added", { kind: isVideo(data) ? "video" : "image" })
     return data.id
   }
 

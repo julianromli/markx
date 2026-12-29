@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react"
+import { useContext, useEffect, useMemo, useRef, useState } from "react"
 import { ImageBrokenIcon } from "@phosphor-icons/react/dist/csr/ImageBroken"
 
 import {
@@ -17,6 +17,7 @@ import {
 import { resolvePreview } from "@/lib/markx/images"
 import type { ResolvedPreview } from "@/lib/markx/images"
 import { isVideo } from "@/lib/markx/video"
+import { ensureStill } from "@/lib/markx/videos"
 import { cn } from "@/lib/utils"
 import type { BoardImage } from "@/lib/markx/types"
 
@@ -103,10 +104,33 @@ export function usePreviewUrl({
 
 export function ImageCard({ image, selected, className }: ImageCardProps) {
   const { url, onError } = usePreviewUrl(image)
+  const source = useContext(ImageSourceContext)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const imageRef = useRef(image)
+  useEffect(() => {
+    imageRef.current = image
+  })
+
+  // Only once it is in view: a large board mounts many cards at once.
+  const needsStill = source.kind === "own" && !image.thumbId
+  useEffect(() => {
+    const card = cardRef.current
+    if (!needsStill || !card || typeof IntersectionObserver === "undefined") {
+      return
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        void ensureStill(imageRef.current)
+      }
+    })
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [needsStill])
   const fitSize = fitImageToWidth(image.naturalWidth, image.naturalHeight)
 
   return (
     <div
+      ref={cardRef}
       className={cn(
         "group relative overflow-hidden bg-white",
         cardFrame,

@@ -1,13 +1,15 @@
 import { imageSize } from "image-size"
 
+import { MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 import { fetchOgPreview } from "@/lib/server/og-preview"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
 
-export const MAX_MCP_IMAGE_BYTES = 10 * 1024 * 1024
 /** Beyond this, one side of the card would shrink to a few pixels. */
 const MAX_ASPECT_RATIO = 50
-const TOO_LARGE = "The image is larger than 10 MB."
+const TOO_LARGE = `The image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`
+const WEB_PAGE =
+  "That URL is a web page, not an image. Use the address of the image itself. If you have the image as a file, call add_image without url to upload it. To save the page, use add_bookmarks."
 
 /**
  * Raster types browsers render. SVG is left out: it can carry scripts, its
@@ -63,23 +65,28 @@ function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
   return image
 }
 
-async function readLimited(
-  response: Response
-): Promise<Uint8Array<ArrayBuffer>> {
-  if (
-    Number(response.headers.get("content-length") ?? 0) > MAX_MCP_IMAGE_BYTES
-  ) {
-    void response.body?.cancel()
+export function isWebPage(headers: Headers): boolean {
+  return /^(text\/html|application\/xhtml\+xml)/i.test(
+    headers.get("content-type") ?? ""
+  )
+}
+
+async function readLimited({
+  headers,
+  body,
+}: Pick<Response, "headers" | "body">): Promise<Uint8Array<ArrayBuffer>> {
+  if (Number(headers.get("content-length") ?? 0) > MAX_IMAGE_BYTES) {
+    void body?.cancel()
     throw new ToolError(TOO_LARGE)
   }
   const chunks: Uint8Array[] = []
   let total = 0
-  const reader = response.body?.getReader()
+  const reader = body?.getReader()
   while (reader) {
     const { done, value } = await reader.read()
     if (done) break
     total += value.byteLength
-    if (total > MAX_MCP_IMAGE_BYTES) {
+    if (total > MAX_IMAGE_BYTES) {
       void reader.cancel()
       throw new ToolError(TOO_LARGE)
     }
@@ -107,11 +114,27 @@ async function download(url: string): Promise<Uint8Array<ArrayBuffer>> {
     void response.body?.cancel()
     throw new ToolError(`Downloading the image failed (${response.status}).`)
   }
-  return readLimited(response)
+  if (isWebPage(response.headers)) {
+    void response.body?.cancel()
+    throw new ToolError(WEB_PAGE)
+  }
+  try {
+    return await readLimited(response)
+  } catch (error) {
+    if (error instanceof ToolError) throw error
+    throw new ToolError("The download broke off. Try again.")
+  }
 }
 
 export async function loadImageFromUrl(url: string): Promise<ImageSource> {
   return inspectImage(await download(url))
+}
+
+/** An image sent as a request body, up to the size the web app accepts. */
+export async function loadImageFromRequest(
+  request: Request
+): Promise<ImageSource> {
+  return inspectImage(await readLimited(request))
 }
 
 /** A bookmark's preview: our own copy when there is one, else the site's. */
@@ -137,6 +160,6 @@ export function loadImageFromBase64(data: string): ImageSource {
   } catch {
     throw new ToolError("data must be base64-encoded image bytes.")
   }
-  if (bytes.byteLength > MAX_MCP_IMAGE_BYTES) throw new ToolError(TOO_LARGE)
+  if (bytes.byteLength > MAX_IMAGE_BYTES) throw new ToolError(TOO_LARGE)
   return inspectImage(bytes)
 }

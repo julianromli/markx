@@ -3,6 +3,7 @@ import { CustomSource, Input, MP4, QTFF, WEBM } from "mediabunny"
 import { MAX_VIDEO_BYTES } from "@/lib/markx/image-limits"
 import { assetKey } from "@/lib/server/asset-helpers"
 import { streamVideoAssetForUser } from "@/lib/server/assets.server"
+import { isWebPage } from "@/lib/server/mcp/image-source.server"
 import { STORAGE_FULL, ToolError } from "@/lib/server/mcp/tool-error"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
 
@@ -18,7 +19,7 @@ const WEB_PAGE =
 const UNSUPPORTED = "Only MP4, MOV, and WebM videos work."
 
 export const LINK_USED =
-  "This upload link was already used. Call create_video_upload for a new one."
+  "This upload link was already used. Create a new one for each file."
 
 /** `ftyp` brands of files that share the MP4 container but are no videos. */
 const OTHER_BRANDS = /^(avif|avis|hei[cfsx]|hev[cx]|mif1|msf1|M4[AB] )$/
@@ -159,9 +160,7 @@ export async function copyVideoFromUrl(
   }
   const { body, headers, status } = response
   const size = Number(headers.get("content-length") ?? 0)
-  const isPage = /^(text\/html|application\/xhtml\+xml)/i.test(
-    headers.get("content-type") ?? ""
-  )
+  const isPage = isWebPage(headers)
   const problem = !response.ok
     ? `the site answered ${status}`
     : isPage || !body || !(size > 0)

@@ -358,13 +358,19 @@ async function storeAsset(
 
 export function uploadImageAssetForUser(
   userId: string,
-  input: { imageId: string; file: Blob }
+  input: {
+    imageId: string
+    file: Blob
+    /** Refuse an id that was used before, even by an upload that broke off. */
+    onlyNew?: boolean
+  }
 ): Promise<StoreResult> {
-  const { imageId, file } = input
+  const { imageId, file, onlyNew } = input
   return storeAsset(
     userId,
     { id: imageId, mime: file.type, size: file.size },
-    file
+    file,
+    onlyNew
   )
 }
 

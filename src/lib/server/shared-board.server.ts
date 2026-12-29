@@ -43,7 +43,11 @@ import {
 } from "@/lib/server/edge-kv.server"
 import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import { forgetPublicBoards } from "@/lib/server/public-board-cache.server"
-import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
+import {
+  ASSET_COPY_CONCURRENCY,
+  R2_DELETE_LIMIT,
+  assetKey,
+} from "@/lib/server/asset-helpers"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
 import {
@@ -882,7 +886,10 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       if (copies.length > 0) {
         const ids = copies.map(({ id }) => id)
         try {
-          await env.MARKX_BUCKET.delete(ids.map((id) => assetKey(userId, id)))
+          const keys = ids.map((id) => assetKey(userId, id))
+          for (let i = 0; i < keys.length; i += R2_DELETE_LIMIT) {
+            await env.MARKX_BUCKET.delete(keys.slice(i, i + R2_DELETE_LIMIT))
+          }
           await db
             .delete(assets)
             .where(and(eq(assets.userId, userId), inArray(assets.id, ids)))

@@ -38,6 +38,18 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
   work on the host that issued them.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
+- **Uploads.** An MCP request is too small for most files, and a model would have
+  to write them out as text. For files, `add_image` and `add_video` return
+  `PUT /media/upload/<token>` links instead. The encrypted token holds the user,
+  place, and asset id. The first upload takes that id for good, so a link adds
+  one item at most. It works for an hour even if the user disconnects the app,
+  but access to the board is checked again on upload. ChatGPT cannot send files
+  itself, but passes files from the chat as temporary addresses in `files`
+  (`openai/fileParams`). Its docs fix the shape of that field.
+- **Light copies.** The board shows a compressed copy of a heavy image, which the
+  web app makes before uploading. Images from MCP have none, so the owner's
+  browser makes it (`ensureStill`) when the card first comes into view. The same
+  goes for images from before these copies existed.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
 
@@ -142,13 +154,9 @@ compare them one by one.
   links redirect here for videos, so one can play for up to an hour after its
   link is turned off.
 - **MCP** offers `get_video`, which gives a stored file a download link for an
-  hour, and two ways to add a video. `add_video` links to a video service, or
-  copies a public file to R2; a file it cannot copy plays from its own address.
-  `create_video_upload` returns a `PUT /media/upload/<token>` link for a file on
-  the user's computer, because an MCP request is too small for one. The token
-  holds the user, place, and asset id. The first upload takes that id for good,
-  so a link adds one video at most. It works for an hour even if the user
-  disconnects the app, but access to the board is checked again on upload.
+  hour, and `add_video`. That links to a video service, or copies a public file
+  to R2; a file it cannot copy plays from its own address. For files, see
+  **Uploads** under [MCP server](#mcp-server).
 - **Videos from MCP** arrive as a bare file. The server reads their dimensions
   with Mediabunny; the owner's browser makes the stills of cards that come
   into view, four at a time, and the clip when it first plays. Until then the

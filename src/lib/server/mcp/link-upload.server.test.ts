@@ -62,7 +62,23 @@ const store = vi.fn(
     return { ok: true }
   }
 )
+const storeImage = vi.fn(
+  async (
+    userId: string,
+    { imageId, file }: { imageId: string; file: Blob; onlyNew?: boolean }
+  ) => {
+    if (reserved.has(imageId)) return { ok: false }
+    reserved.add(imageId)
+    bucket.set(
+      `users/${userId}/images/${imageId}`,
+      new Uint8Array(await file.arrayBuffer())
+    )
+    return { ok: true }
+  }
+)
 vi.mock("@/lib/server/assets.server", () => ({
+  uploadImageAssetForUser: (...args: Parameters<typeof storeImage>) =>
+    storeImage(...args),
   streamVideoAssetForUser: (...args: Parameters<typeof store>) =>
     store(...args),
 }))
@@ -84,7 +100,12 @@ vi.mock("./board-store.server", () => ({
   },
 }))
 
-const claims = { userId: "u1", folderId: null, assetId: "asset-id-1" }
+const claims = {
+  kind: "video" as const,
+  userId: "u1",
+  folderId: null,
+  assetId: "asset-id-1",
+}
 
 const put = (path: string, body: Uint8Array | string = VIDEO) =>
   handleMediaRequest(
@@ -102,6 +123,7 @@ beforeEach(() => {
   reserved.clear()
   bucket.clear()
   store.mockClear()
+  storeImage.mockClear()
   // The Workers runtime has this one; it only adds a length check.
   vi.stubGlobal(
     "FixedLengthStream",
@@ -212,6 +234,86 @@ describe("video upload links", () => {
       {} as Env
     )
     expect(response?.status).toBe(413)
+  })
+})
+
+describe("image upload links", () => {
+  const imageClaims = { ...claims, kind: "image" as const }
+  /** 64x64. */
+  const PNG = new Uint8Array(readFileSync("public/favicon-markx.png"))
+
+  it("put the uploaded image on the board, once", async () => {
+    const path = await createUploadPath({ ...imageClaims, x: 5, y: 6 }, 60)
+    const response = await put(path, PNG)
+    expect(response.status).toBe(201)
+    expect(await response.json()).toMatchObject({
+      item: {
+        kind: "image",
+        mime: "image/png",
+        natural_width: 64,
+        natural_height: 64,
+        x: 5,
+        y: 6,
+      },
+    })
+    expect(bucket.get("users/owner/images/asset-id-1")).toEqual(PNG)
+
+    const again = await put(path, PNG)
+    expect(again.status).toBe(400)
+    expect(await again.json()).toMatchObject({
+      error: expect.stringContaining("already used"),
+    })
+    expect(state.images).toHaveLength(1)
+    expect(storeImage).toHaveBeenLastCalledWith(
+      "owner",
+      expect.objectContaining({ onlyNew: true })
+    )
+  })
+
+  it("say so when the storage is full", async () => {
+    const full = { ok: false, reason: "storage_full" }
+    storeImage.mockResolvedValueOnce(full)
+    store.mockResolvedValueOnce(full)
+    const responses = [
+      await put(await createUploadPath(imageClaims, 60), PNG),
+      await put(await createUploadPath(claims, 60), VIDEO),
+    ]
+    for (const response of responses) {
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        error: expect.stringContaining("storage of this markx account is full"),
+      })
+    }
+    expect(state.images).toHaveLength(0)
+  })
+
+  it("take images only, and stay usable after a wrong file", async () => {
+    const path = await createUploadPath(imageClaims, 60)
+    expect((await put(path, VIDEO)).status).toBe(400)
+    expect((await put(path, "<svg></svg>")).status).toBe(400)
+    expect(storeImage).not.toHaveBeenCalled()
+    expect((await put(path, PNG)).status).toBe(201)
+
+    const video = await createUploadPath(
+      { ...claims, assetId: "asset-id-2" },
+      60
+    )
+    expect((await put(video, PNG)).status).toBe(400)
+  })
+
+  it("accept what the web app accepts, and no more", async () => {
+    const limit = 20 * 1024 * 1024
+    const send = async (size: number) => {
+      const file = new Uint8Array(size)
+      file.set(PNG)
+      return put(await createUploadPath(imageClaims, 60), file)
+    }
+    const refused = await send(limit + 1)
+    expect(refused.status).toBe(413)
+    expect(await refused.json()).toEqual({
+      error: "The image is larger than 20 MB.",
+    })
+    expect((await send(limit)).status).toBe(201)
   })
 })
 

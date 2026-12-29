@@ -65,6 +65,17 @@ export const assets = pgTable(
   ]
 )
 
+/**
+ * Recent requests for a sign-in code (see `otp-send-rate-limit.ts`). `key` is a
+ * hash of the email address or network, so neither is stored. Rows disappear
+ * soon after their time window ends.
+ */
+export const codeRequests = pgTable("code_requests", {
+  key: text("key").primaryKey().notNull(),
+  count: integer("count").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+})
+
 export type Workspace = typeof workspaces.$inferSelect
 export type NewWorkspace = typeof workspaces.$inferInsert
 export type Asset = typeof assets.$inferSelect

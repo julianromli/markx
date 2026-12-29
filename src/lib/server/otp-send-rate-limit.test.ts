@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest"
+import { PgDialect } from "drizzle-orm/pg-core"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   checkOtpSendRateLimit,
   clientIpFromHeaders,
 } from "./otp-send-rate-limit"
+
+const db = vi.hoisted(() => ({ execute: vi.fn() }))
+vi.mock("@/lib/db/client", () => ({
+  withDb: (run: (connection: unknown) => unknown) => run({ db }),
+}))
 
 describe("clientIpFromHeaders", () => {
   it("prefers cf-connecting-ip, then x-forwarded-for, then x-real-ip", () => {
@@ -33,69 +39,52 @@ describe("clientIpFromHeaders", () => {
   })
 })
 
-/** Counts like Cloudflare's binding, without the passing of time. */
-function limiter(limit: number) {
-  const counts = new Map<string, number>()
-  return {
-    counts,
-    limit: ({ key }: { key: string }) => {
-      const count = counts.get(key) ?? 0
-      if (count < limit) counts.set(key, count + 1)
-      return Promise.resolve({ success: count < limit })
-    },
-  }
-}
-
 describe("checkOtpSendRateLimit", () => {
-  const setup = () => {
-    const env = {
-      OTP_EMAIL_LIMITER: limiter(2),
-      OTP_NETWORK_LIMITER: limiter(5),
-    }
-    const ask = async (ip: string, email: string) =>
-      (
-        await checkOtpSendRateLimit(
-          new Headers({ "cf-connecting-ip": ip }),
-          JSON.stringify({ email, type: "sign-in" }),
-          env
-        )
-      )?.status ?? 200
-    return { env, ask }
+  /** The keys a request is counted under. */
+  async function keysFor(ip: string, body: string): Promise<string[]> {
+    await checkOtpSendRateLimit(new Headers({ "cf-connecting-ip": ip }), body)
+    const query = new PgDialect().sqlToQuery(db.execute.mock.lastCall?.[0])
+    return query.params[0] as string[]
   }
+  const askFor = (email: string) => JSON.stringify({ email, type: "sign-in" })
 
-  it("lets people behind one IP address sign in together", async () => {
-    const { ask } = setup()
-    for (const name of ["a", "b", "c", "d", "e"]) {
-      expect(await ask("203.0.113.1", `${name}@example.com`)).toBe(200)
-    }
-    expect(await ask("203.0.113.1", "f@example.com")).toBe(429)
-    expect(await ask("203.0.113.2", "f@example.com")).toBe(200)
+  beforeEach(() => {
+    db.execute.mockReset().mockResolvedValue({ rows: [] })
   })
 
-  it("limits one address from any network, however it is written", async () => {
-    const { ask } = setup()
-    expect(await ask("203.0.113.1", "a@example.com")).toBe(200)
-    expect(await ask("203.0.113.2", " A@Example.com ")).toBe(200)
-    expect(await ask("203.0.113.3", "a@example.com")).toBe(429)
+  it("counts an address the same from any network, however it is written", async () => {
+    const first = await keysFor("203.0.113.1", askFor("a@example.com"))
+    const second = await keysFor("203.0.113.2", askFor(" A@Example.com "))
+    expect(first).toHaveLength(4)
+    expect(second.slice(2)).toEqual(first.slice(2))
+    expect(second.slice(0, 2)).not.toEqual(first.slice(0, 2))
+    expect(JSON.stringify(first)).not.toMatch(/example|203/)
   })
 
   it("counts an IPv6 /64 as one network", async () => {
-    const { ask, env } = setup()
-    await ask("2001:db8:0:7::1", "a@example.com")
-    await ask("2001:0db8:0000:0007:aaaa:bbbb:cccc:dddd", "b@example.com")
-    await ask("2001:db8::1", "c@example.com")
-    expect([...env.OTP_NETWORK_LIMITER.counts]).toEqual([
-      ["2001:db8:0:7", 2],
-      ["2001:db8:0:0", 1],
-    ])
+    const one = await keysFor("2001:db8:0:7::1", "")
+    expect(await keysFor("2001:0db8:0000:0007:a:b:c:d", "")).toEqual(one)
+    expect(await keysFor("2001:db8::1", "")).not.toEqual(one)
   })
 
-  it("still sends a code when the limiter is missing or fails", async () => {
-    const failing = { limit: () => Promise.reject(new Error("unavailable")) }
-    for (const env of [{}, { OTP_NETWORK_LIMITER: failing }]) {
-      expect(
-        await checkOtpSendRateLimit(new Headers(), "not json", env)
-      ).toBeNull()
-    }
+  it("says how long to wait", async () => {
+    db.execute.mockImplementation(async (query) => {
+      const keys = new PgDialect().sqlToQuery(query).params[0] as string[]
+      return { rows: keys.map((key) => ({ key, count: 9, wait: 1800 })) }
+    })
+    const response = await checkOtpSendRateLimit(
+      new Headers(),
+      askFor("a@example.com")
+    )
+    expect(response?.status).toBe(429)
+    expect(response?.headers.get("Retry-After")).toBe("1800")
+    expect(await response?.json()).toMatchObject({
+      message: "Please wait 30 minutes before requesting another code.",
+    })
+  })
+
+  it("still sends a code when the count fails", async () => {
+    db.execute.mockRejectedValue(new Error("unavailable"))
+    expect(await checkOtpSendRateLimit(new Headers(), "not json")).toBeNull()
   })
 })

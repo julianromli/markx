@@ -56,7 +56,7 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
       )
     }
     body = await request.text()
-    const limited = await checkOtpSendRateLimit(request.headers, body, env)
+    const limited = await checkOtpSendRateLimit(request.headers, body)
     if (limited) return limited
   }
 

@@ -199,7 +199,7 @@ Some settings are not in the code. Production and preview must have the same:
   that runs it. The app must use that role, or its own role needs the same `ALTER ROLE`
   statements, as `markx_preview` does.
 - Requests for a sign-in code are limited per email address and per network by
-  the Worker (`otp-send-rate-limit.ts`). Neon Auth also answers directly, without
+  the Worker (`otp-send-rate-limit.ts`), counted in `code_requests`. Neon Auth also answers directly, without
   the Worker, so these limits do not stop a determined attacker. Each code is an
   email, and the email service has a daily limit.
 - Neon Auth has email and password turned off. People sign in with email codes.

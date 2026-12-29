@@ -6,7 +6,6 @@ type Bindings = {
   r2_buckets: Array<{ bucket_name: string }>
   kv_namespaces: Array<{ id: string }>
   hyperdrive: Array<{ id: string }>
-  ratelimits: Array<{ namespace_id: string }>
 }
 
 function readConfig(): Bindings & { env: { preview: Bindings } } {
@@ -20,7 +19,6 @@ const resources = (config: Bindings) => [
   ...config.r2_buckets.map((bucket) => bucket.bucket_name),
   ...config.kv_namespaces.map((namespace) => namespace.id),
   ...config.hyperdrive.map((database) => database.id),
-  ...config.ratelimits.map((limiter) => limiter.namespace_id),
   config.vars.NEON_AUTH_BASE_URL,
   config.vars.NEON_AUTH_JWKS_URL,
 ]

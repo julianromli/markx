@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise"
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
+import { ChatCircleIcon } from "@phosphor-icons/react/dist/csr/ChatCircle"
 import { DotsThreeOutlineIcon } from "@phosphor-icons/react/dist/csr/DotsThreeOutline"
 import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple"
 import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image"
@@ -20,6 +21,7 @@ import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 
 import homeIcon from "@/assets/markx/header/home.svg"
 import pixelFolder from "@/assets/markx/folders/pixel-folder-blue.svg"
+import { FeedbackDialog } from "@/components/markx/feedback-dialog"
 import { HeaderAuth } from "@/components/markx/header-auth"
 import { HelpDialog } from "@/components/markx/help-dialog"
 import { SearchDialog } from "@/components/markx/search-dialog"
@@ -41,6 +43,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useAuthSession } from "@/lib/markx/hooks"
 import { useMarkxActions, useMarkxHistory } from "@/lib/markx/store"
 import type { ZoomStore } from "@/lib/markx/zoom-store"
 import { cn } from "@/lib/utils"
@@ -127,6 +130,8 @@ export function AppShell({
 }: AppShellProps) {
   const actions = useMarkxActions()
   const { canUndo, canRedo } = useMarkxHistory()
+  const { user } = useAuthSession()
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -410,6 +415,14 @@ export function AppShell({
 
         <div className="flex-1" />
 
+        {user ? (
+          <ToolButton
+            label="Feedback"
+            icon={<ChatCircleIcon className="size-5" weight="regular" />}
+            onClick={() => setFeedbackOpen(true)}
+          />
+        ) : null}
+
         <button
           ref={trashRef}
           type="button"
@@ -472,7 +485,7 @@ export function AppShell({
         </SheetContent>
       </Sheet>
 
-      {/* Mobile overflow menu (Undo / Redo / Share / Help / Search) */}
+      {/* Mobile overflow menu (Undo / Redo / Share / Help / Feedback / Search) */}
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent
           side="bottom"
@@ -525,6 +538,16 @@ export function AppShell({
               setHelpOpen(true)
             }}
           />
+          {user ? (
+            <MoreMenuItem
+              label="Feedback"
+              icon={<ChatCircleIcon className="size-5" weight="regular" />}
+              onClick={() => {
+                setMoreOpen(false)
+                setFeedbackOpen(true)
+              }}
+            />
+          ) : null}
           <MoreMenuItem
             label="Search"
             icon={<MagnifyingGlassIcon className="size-5" weight="regular" />}
@@ -537,6 +560,9 @@ export function AppShell({
       </Sheet>
 
       <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
+      {user ? (
+        <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+      ) : null}
       <WelcomeDialog />
       {searchOpen ? (
         <SearchDialog

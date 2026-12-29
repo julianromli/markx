@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 
 import { PRIVACY_PATH, SUPPORT_EMAIL, publicHead } from "@/lib/site-meta"
 
-const LAST_UPDATED = "December 28, 2026"
+const LAST_UPDATED = "December 29, 2026"
 const DESCRIPTION =
   "What markx and the markx Chrome extension collect, why, and who processes it."
 
@@ -108,6 +108,12 @@ function PrivacyPage() {
             <TextLink href="/connect">markx.app/connect</TextLink>.
           </li>
           <li>
+            <Term>Feedback.</Term> If you send feedback while signed in, we
+            store your message, account ID, email address, browser version, and
+            the type of page you sent it from. We use it to improve markx and to
+            reply to you, and may use AI tools to read and sort it.
+          </li>
+          <li>
             <Term>Technical data.</Term> Our servers process IP addresses and
             request logs to deliver the service, limit abuse, and fix errors.
           </li>
@@ -179,6 +185,7 @@ function PrivacyPage() {
             We keep your account and board until you delete the items or ask us
             to delete your account.
           </li>
+          <li>We keep feedback until you ask us to delete it.</li>
           <li>
             Uploaded images are deleted from storage about 7 days after you
             remove them from your board.

@@ -4,16 +4,20 @@ import {
   loadMySharedBoards,
   setMySharedBoard,
   useMySharedBoards,
+  useSharedTitles,
 } from "@/lib/markx/my-shared-boards"
 import { act, renderHook } from "@testing-library/react"
 
 const list = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/server/shared-board", () => ({ listMySharedBoards: list }))
+vi.mock("@/lib/server/shared-board", () => ({ listBoardsForHome: list }))
 
 const row = (folderId: string) => ({
   folderId,
   boardId: `board-${folderId}`,
-  title: folderId,
+})
+const found = (mine: Array<ReturnType<typeof row>>) => ({
+  mine,
+  titles: [{ boardId: "theirs", title: "Launch" }],
 })
 const show = (userId: string | null) =>
   renderHook((id: string | null) => useMySharedBoards(id, null), {
@@ -23,7 +27,7 @@ const settle = () => act(async () => {})
 
 beforeEach(async () => {
   vi.useRealTimers()
-  list.mockReset().mockResolvedValue([row("a")])
+  list.mockReset().mockResolvedValue(found([row("a")]))
   await loadMySharedBoards(null)
 })
 
@@ -33,6 +37,16 @@ describe("useMySharedBoards", () => {
     await settle()
     expect(list).not.toHaveBeenCalled()
     expect(result.current.size).toBe(0)
+  })
+
+  it("knows the names of the boards that shortcuts open", async () => {
+    show("user")
+    const { result } = renderHook(() => useSharedTitles("user"))
+    await settle()
+    expect(result.current.get("theirs")).toBe("Launch")
+    expect(renderHook(() => useSharedTitles("other")).result.current.size).toBe(
+      0
+    )
   })
 
   it("loads once for all the boards a user opens", async () => {
@@ -66,10 +80,10 @@ describe("useMySharedBoards", () => {
     let answer = (_rows: unknown) => {}
     list.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
     const { result, rerender } = show("first")
-    list.mockResolvedValueOnce([row("b")])
+    list.mockResolvedValueOnce(found([row("b")]))
     rerender("second")
     await settle()
-    await act(async () => answer([row("a")]))
+    await act(async () => answer(found([row("a")])))
     expect([...result.current.keys()]).toEqual(["b"])
 
     rerender(null)
@@ -85,7 +99,7 @@ describe("useMySharedBoards", () => {
       setMySharedBoard("user", "new", "board-new")
       setMySharedBoard("user", "a", null)
     })
-    await act(async () => answer([row("a"), row("b")]))
+    await act(async () => answer(found([row("a"), row("b")])))
     expect([...result.current.keys()].sort()).toEqual(["b", "new"])
   })
 
@@ -94,17 +108,17 @@ describe("useMySharedBoards", () => {
     list.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
     const { result, rerender } = show("user")
     rerender(null)
-    list.mockResolvedValueOnce([row("new")])
+    list.mockResolvedValueOnce(found([row("new")]))
     rerender("user")
     await settle()
-    await act(async () => answer([row("old")]))
+    await act(async () => answer(found([row("old")])))
     expect([...result.current.keys()]).toEqual(["new"])
   })
 
   it("ignores a share that finishes after its user left", async () => {
     const { result, rerender } = show("first")
     await settle()
-    list.mockResolvedValueOnce([])
+    list.mockResolvedValueOnce(found([]))
     rerender("second")
     await settle()
     act(() => setMySharedBoard("first", "a", "board-a"))

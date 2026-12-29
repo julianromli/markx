@@ -20,6 +20,8 @@ const image = {
 
 describe("ImageCard", () => {
   beforeAll(() => {
+    // Nor object URLs.
+    URL.createObjectURL = () => "blob:new"
     // jsdom has no matchMedia; the resize handle asks for the pointer type.
     vi.stubGlobal("matchMedia", () => ({
       matches: false,
@@ -43,17 +45,27 @@ describe("ImageCard", () => {
     expect(img()?.getAttribute("src")).toBe(original)
   })
 
+  it("on a share link, shows a picture added in this tab before it is saved", () => {
+    const url = cacheImageUrl("just-added", new Blob())
+    const { container } = render(
+      <ImageSourceContext value={{ kind: "link", token: "tok" }}>
+        <ImageCard image={{ ...image, thumbId: "just-added" }} />
+      </ImageSourceContext>
+    )
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(url)
+  })
+
   it("on a share link, tries the original, then says it is missing", () => {
     const { container } = render(
       <ImageSourceContext value={{ kind: "link", token: "tok" }}>
-        <ImageCard image={image} />
+        <ImageCard image={{ ...image, imageId: "o2", thumbId: "p2" }} />
       </ImageSourceContext>
     )
     const img = () => container.querySelector("img")
 
-    expect(img()?.getAttribute("src")).toBe("/s/tok/asset/preview")
+    expect(img()?.getAttribute("src")).toBe("/s/tok/asset/p2")
     fireEvent.error(img()!)
-    expect(img()?.getAttribute("src")).toBe("/s/tok/asset/original")
+    expect(img()?.getAttribute("src")).toBe("/s/tok/asset/o2")
     fireEvent.error(img()!)
     expect(img()).toBeNull()
     expect(screen.getByLabelText("Image unavailable")).toBeTruthy()

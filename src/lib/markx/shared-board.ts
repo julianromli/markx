@@ -46,6 +46,11 @@ export type SharedBoardSaveResult =
     }
   | { ok: false; reason: "error"; message: string }
 
+export type AddShortcutResult =
+  /** `isNew` is false when the board was on Home already. */
+  | { ok: true; folderId: string; isNew: boolean }
+  | { ok: false; reason: "not_found" | "own_board" }
+
 /** A member row as seen by the owner in the manage-access panel. */
 export type SharedBoardMemberInfo = {
   userId: string

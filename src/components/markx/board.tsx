@@ -98,7 +98,8 @@ type BoardProps = {
     rect: { x: number; width: number; height: number }
   ) => void
   onOpenItem: (id: string) => void
-  onTrashDrop: (ids: string[]) => void
+  /** Leave out where nothing can be deleted: then there is no dock either. */
+  onTrashDrop?: (ids: string[]) => void
   renderItem: (
     item: BoardItemModel,
     selected: boolean,
@@ -216,6 +217,7 @@ export function Board({
   const viewportRef = useRef<HTMLDivElement>(null)
   const deleteDockHitRef = useRef<HTMLDivElement>(null)
   const isMobile = useIsMobile()
+  const hasDock = isMobile && onTrashDrop !== undefined
   const coarse = useCoarsePointer()
   const [moveDockOpen, setMoveDockOpen] = useState(false)
   const [trashArmed, setTrashArmed] = useState(false)
@@ -1035,9 +1037,9 @@ export function Board({
         height: viewport.height,
       },
       coarse,
-      mobileDock: isMobile,
+      mobileDock: hasDock,
       trashRect: isMobile ? null : screenRectOf(trashRef.current),
-      dockRect: isMobile ? screenRectOf(deleteDockHitRef.current) : null,
+      dockRect: hasDock ? screenRectOf(deleteDockHitRef.current) : null,
       touchSelectMode,
       readOnly,
     }
@@ -1124,7 +1126,7 @@ export function Board({
         case "moveStart":
           setDragItemCount(effect.count)
           onItemMoveDragChangeRef.current?.(true)
-          if (isMobile) setMoveDockOpen(true)
+          if (hasDock) setMoveDockOpen(true)
           break
         case "moveEnd":
           clearMoveTrashUi()
@@ -1151,7 +1153,7 @@ export function Board({
           break
         case "trashDrop":
           vibrateDeleteFeedback("commit")
-          onTrashDrop(effect.ids)
+          onTrashDrop?.(effect.ids)
           break
         case "blankPress":
           onBlankPress?.()
@@ -1596,7 +1598,7 @@ export function Board({
         />
       </div>
 
-      {isMobile ? (
+      {hasDock ? (
         <DeleteDock
           open={moveDockOpen}
           armed={trashArmed}

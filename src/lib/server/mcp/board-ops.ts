@@ -52,11 +52,22 @@ export function toLocation(folderId: string | null): WorkspaceLocation {
   return folderId == null ? { mode: "home" } : { mode: "folder", folderId }
 }
 
-export function requireFolder(state: MarkxState, folderId: string): Folder {
+function findFolder(state: MarkxState, folderId: string): Folder {
   const folder = state.folders.find((item) => item.id === folderId)
   if (!folder) {
     throw new ToolError(
       `No folder with id "${folderId}". Call list_folders to get valid ids.`
+    )
+  }
+  return folder
+}
+
+/** A folder with its own canvas, so not a shortcut to someone else's board. */
+export function requireFolder(state: MarkxState, folderId: string): Folder {
+  const folder = findFolder(state, folderId)
+  if (folder.shortcutTo) {
+    throw new ToolError(
+      `Folder "${folder.name}" is a shortcut to someone else's board. Use board_id "${folder.shortcutTo}" instead of folder_id.`
     )
   }
   return folder
@@ -124,13 +135,14 @@ function place(
 
 export function addFolder(
   state: MarkxState,
-  input: { name: string; color?: FolderColor } & Point
+  input: { name: string; color?: FolderColor; shortcutTo?: string } & Point
 ): { state: MarkxState; folder: Folder } {
   const { z, zCounter } = nextZ(state)
   const folder: Folder = {
     id: nanoid(),
     name: input.name,
     ...(input.color && { color: input.color }),
+    ...(input.shortcutTo && { shortcutTo: input.shortcutTo }),
     ...place(state, { mode: "home" }, FOLDER_SIZE, input),
     z,
   }
@@ -304,6 +316,11 @@ export function renameItem(
 ): MarkxState {
   const item = requireItem(state, id)
   if (item.kind === "folder") {
+    if (item.data.shortcutTo) {
+      throw new ToolError(
+        "A shortcut has the name of the board it opens, so it cannot be renamed."
+      )
+    }
     return {
       ...state,
       folders: state.folders.map((f) => (f.id === id ? { ...f, name } : f)),
@@ -327,7 +344,7 @@ export function setFolderColor(
   ids: readonly string[],
   color: FolderColor
 ): MarkxState {
-  for (const id of ids) requireFolder(state, id)
+  for (const id of ids) findFolder(state, id)
   const chosen = new Set(ids)
   return {
     ...state,
@@ -434,8 +451,13 @@ export function describeItem(
         kind: "folder",
         name: item.data.name,
         color: item.data.color ?? DEFAULT_FOLDER_COLOR,
-        contents: describeContents(folderContents(state, item.id)),
-        url: `${options.origin}/folder/${item.id}`,
+        contents: item.data.shortcutTo
+          ? "Shortcut to someone else's board"
+          : describeContents(folderContents(state, item.id)),
+        ...(item.data.shortcutTo ? { board_id: item.data.shortcutTo } : {}),
+        url: item.data.shortcutTo
+          ? `${options.origin}/b/${item.data.shortcutTo}`
+          : `${options.origin}/folder/${item.id}`,
         x,
         y,
       }

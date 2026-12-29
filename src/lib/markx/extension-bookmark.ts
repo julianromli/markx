@@ -87,6 +87,7 @@ export function folderRecency(state: MarkxState, folderId: string): number {
  */
 export function listFoldersLastUsedFirst(state: MarkxState): ExtensionFolder[] {
   return state.folders
+    .filter((folder) => !folder.shortcutTo)
     .map((folder, index) => ({ folder, index }))
     .sort((a, b) => {
       const recency =
@@ -125,7 +126,8 @@ export function addBookmarkToFolderState(
   state: MarkxState,
   input: { id: string; folderId: string; url: string }
 ): AddBookmarkToFolderResult {
-  if (!getFolder(state.folders, input.folderId)) {
+  const folder = getFolder(state.folders, input.folderId)
+  if (!folder || folder.shortcutTo) {
     return { ok: false, reason: "folder_not_found" }
   }
   const existing = state.bookmarks.find((item) => item.id === input.id)

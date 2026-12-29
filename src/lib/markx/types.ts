@@ -6,6 +6,11 @@ export type Folder = {
   name: string
   /** Absent on folders made before colors existed; those are blue. */
   color?: FolderColor
+  /**
+   * Set on a shortcut: the id of someone else's shared board, which opens
+   * instead of this folder. Such a folder has no content of its own.
+   */
+  shortcutTo?: string
   x: number
   y: number
   z: number

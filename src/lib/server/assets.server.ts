@@ -190,7 +190,23 @@ export async function cleanupExpiredAssets(): Promise<void> {
           .for("update", { skipLocked: true })
         if (expired.length === 0) return 0
 
-        await env.MARKX_BUCKET.delete(expired.map((row) => row.objectKey))
+        // Accounts can share one stored file. The last of them deletes it.
+        const keys = [...new Set(expired.map((row) => row.objectKey))]
+        const kept = await tx
+          .selectDistinct({ objectKey: assets.objectKey })
+          .from(assets)
+          .where(
+            and(
+              inArray(assets.objectKey, keys),
+              notInArray(
+                assets.id,
+                expired.map((row) => row.id)
+              )
+            )
+          )
+        const inUse = new Set(kept.map((row) => row.objectKey))
+        const unused = keys.filter((key) => !inUse.has(key))
+        if (unused.length > 0) await env.MARKX_BUCKET.delete(unused)
         await tx.delete(assets).where(
           inArray(
             assets.id,
@@ -342,6 +358,8 @@ async function storeAsset(
     db
       .update(assets)
       .set({
+        // The row may still point at a file shared with another account.
+        objectKey: assetKey(userId, id),
         mime,
         size,
         deletedAt: sql`case when exists (

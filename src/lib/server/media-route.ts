@@ -2,6 +2,7 @@ import { extractBearer, verifyNeonJwt } from "@/lib/auth/jwt"
 import { MAX_VIDEO_BYTES } from "@/lib/markx/image-limits"
 import { VIDEO_UPLOAD_PATH } from "@/lib/markx/video"
 import { streamVideoAssetForUser } from "@/lib/server/assets.server"
+import { findOwnerForEditor } from "@/lib/server/shared-board.server"
 import {
   MEDIA_PATH,
   MEDIA_UPLOAD_PATH,
@@ -41,7 +42,8 @@ async function handleLinkUpload(request: Request): Promise<Response> {
 }
 
 /**
- * `PUT /api/video/:assetId` stores a large video. It is not a server function
+ * `PUT /api/video/:assetId` stores a large video. With `?board=<id>` it is for
+ * a shared board, whose owner then stores it. It is not a server function
  * because those read the whole body into memory first, and a Worker has 128 MB.
  */
 async function handleUpload(
@@ -64,8 +66,13 @@ async function handleUpload(
   if (refused) return refused
   if (!request.body) return fail(411, "Length Required")
 
-  const result = await streamVideoAssetForUser(user.id, {
+  const boardId = new URL(request.url).searchParams.get("board")
+  const owner = boardId ? await findOwnerForEditor(user.id, boardId) : user.id
+  if (!owner) return fail(403, "Not an editor")
+
+  const result = await streamVideoAssetForUser(owner, {
     assetId,
+    onlyNew: boardId !== null,
     mime,
     size: Number(request.headers.get("content-length")),
     body: request.body,

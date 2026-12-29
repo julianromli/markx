@@ -126,6 +126,7 @@ export async function importGuestWorkspaceForUser(
         .returning()
 
       if (insertedRows.length > 0) {
+        await reconcileAssetRows(tx, userId, state, undefined)
         return { kind: "saved" as const, workspace: insertedRows[0] }
       }
 
@@ -157,6 +158,7 @@ export async function importGuestWorkspaceForUser(
         .returning()
 
       if (updatedRows.length > 0) {
+        await reconcileAssetRows(tx, userId, state, undefined)
         return { kind: "saved" as const, workspace: updatedRows[0] }
       }
 

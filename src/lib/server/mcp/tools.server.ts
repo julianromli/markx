@@ -71,7 +71,7 @@ import {
 } from "@/lib/server/mcp/image-source.server"
 import type { ImageSource } from "@/lib/server/mcp/image-source.server"
 import { markdownToNoteHtml } from "@/lib/server/mcp/note-content"
-import { ToolError } from "@/lib/server/mcp/tool-error"
+import { STORAGE_FULL, ToolError } from "@/lib/server/mcp/tool-error"
 import {
   CannotCopyError,
   copyVideoFromUrl,
@@ -1161,9 +1161,14 @@ Convert other formats, such as HEIC, first.`,
         const stored = await uploadImageAssetForUser(ownerUserId, {
           imageId,
           file: new Blob([source.bytes], { type: source.mime }),
-          pending: true,
         })
-        if (!stored.ok) throw new ToolError("Could not store the image.")
+        if (!stored.ok) {
+          throw new ToolError(
+            stored.reason === "storage_full"
+              ? STORAGE_FULL
+              : "Could not store the image."
+          )
+        }
         const { mime, width, height } = source
         return { imageId, mime, naturalWidth: width, naturalHeight: height }
       }

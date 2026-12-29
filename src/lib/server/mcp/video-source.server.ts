@@ -4,7 +4,7 @@ import { MAX_VIDEO_BYTES } from "@/lib/markx/image-limits"
 import { assetKey } from "@/lib/server/asset-helpers"
 import { streamVideoAssetForUser } from "@/lib/server/assets.server"
 import { isWebPage } from "@/lib/server/mcp/image-source.server"
-import { ToolError } from "@/lib/server/mcp/tool-error"
+import { STORAGE_FULL, ToolError } from "@/lib/server/mcp/tool-error"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
 
 export type StoredVideo = { mime: string; width: number; height: number }
@@ -120,6 +120,7 @@ export async function storeVideo(
   const stored = await streamVideoAssetForUser(ownerUserId, {
     assetId,
     mime,
+    size,
     body: readable,
     onlyNew: true,
   }).catch((error: unknown) => {
@@ -128,7 +129,9 @@ export async function storeVideo(
   })
   if (!stored.ok) {
     void readable.cancel().catch(() => undefined)
-    throw new ToolError(LINK_USED)
+    throw new ToolError(
+      stored.reason === "storage_full" ? STORAGE_FULL : LINK_USED
+    )
   }
 
   const dimensions = await readVideoSize(assetKey(ownerUserId, assetId), size)

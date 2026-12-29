@@ -106,6 +106,22 @@ needs 1. Without pictures, or if drawing fails, the site's default image is used
 - The Wrangler version in this repo cannot draw covers locally yet, so
   development shows the default image.
 
+## Stored files
+
+Images and videos live in R2, with a row in `assets` for each.
+
+- **Uploading** claims the id with a soft-deleted row, sends the file to R2, and
+  then marks the row as in use. No database connection is held meanwhile. A
+  failed upload leaves its row to the cleanup, which takes files a week after
+  they were removed or abandoned. Never delete the file on failure: a retry may
+  have stored it by then.
+- **Storage limit.** An account can store `STORAGE_LIMIT_BYTES` (2 GB), counted
+  from `assets.size`. A file stored before migration `0011_asset_size` counts as
+  empty until its size is filled in from R2. The browser warns from 90% on. Removed files stop counting
+  at once, but they may only take the same amount again. When the limit is
+  reached, boards still save and new files stay on the device. Files that others
+  add to a shared board through MCP count for its owner.
+
 ## Videos
 
 A video is an item in `images` whose `mime` starts with `video/`, so sync, undo,
@@ -191,6 +207,10 @@ Some settings are not in the code. Production and preview must have the same:
 - Migration `0010_connection_limits` sets the time limits of queries on the role
   that runs it. The app must use that role, or its own role needs the same `ALTER ROLE`
   statements, as `markx_preview` does.
+- Requests for a sign-in code are limited per email address and per network by
+  the Worker (`otp-send-rate-limit.ts`), counted in `code_requests`. Neon Auth also answers directly, without
+  the Worker, so these limits do not stop a determined attacker. Each code is an
+  email, and the email service has a daily limit.
 - Neon Auth has email and password turned off. People sign in with email codes.
 
 ## Branch previews

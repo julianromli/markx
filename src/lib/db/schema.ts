@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
 import {
+  bigint,
   boolean,
   jsonb,
   pgTable,
@@ -51,6 +52,8 @@ export const assets = pgTable(
     userId: text("user_id").notNull(),
     objectKey: text("object_key").notNull(),
     mime: text("mime").notNull(),
+    /** Bytes. Counts toward `STORAGE_LIMIT_BYTES` of the account. */
+    size: bigint("size", { mode: "number" }).notNull().default(0),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -60,6 +63,21 @@ export const assets = pgTable(
     index("assets_user_id_idx").on(table.userId),
     index("assets_deleted_at_idx").on(table.deletedAt),
   ]
+)
+
+/**
+ * Recent requests for a sign-in code (see `otp-send-rate-limit.ts`). `key` is a
+ * hash of the email address or network, so neither is stored. The next request
+ * for a code, by anyone, removes the rows whose time window has ended.
+ */
+export const codeRequests = pgTable(
+  "code_requests",
+  {
+    key: text("key").primaryKey().notNull(),
+    count: integer("count").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("code_requests_expires_at_idx").on(table.expiresAt)]
 )
 
 export type Workspace = typeof workspaces.$inferSelect

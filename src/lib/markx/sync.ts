@@ -2,7 +2,12 @@ import type { SaveResult, WorkspaceSnapshot } from "@/lib/server/workspace"
 import { startActivePoll } from "@/lib/active-poll"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
-import { ASSET_RETENTION_MS, MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
+import {
+  ASSET_RETENTION_MS,
+  MAX_IMAGE_BYTES,
+  STORAGE_LIMIT_BYTES,
+  STORAGE_WARNING_BYTES,
+} from "@/lib/markx/image-limits"
 import {
   filterDeletedImageIdsForState,
   mergeWorkspaceStates,
@@ -94,12 +99,21 @@ export type WorkspaceSyncDependency = {
   }) => Promise<SaveResult>
 }
 
+export type UploadResult = {
+  ok: boolean
+  reason?: string
+  /** What the account stores now. */
+  usedBytes?: number
+}
+
 export type AssetSyncDependency = {
   upload: (input: {
     imageId: string
     mime: string
     blob: Blob
-  }) => Promise<{ ok: boolean }>
+  }) => Promise<UploadResult>
+  /** Tell the user that there is little room left, or none. */
+  reportStorage: (state: "almost_full" | "full") => void
   /** `undefined` when the asset does not exist or is not the caller's. */
   fetch: (imageId: string) => Promise<Blob | undefined>
 }
@@ -191,6 +205,24 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
       data.set("file", new File([blob], imageId, { type: mime }))
       return uploadImageAsset({ data })
     },
+    reportStorage(state) {
+      const limit = `${STORAGE_LIMIT_BYTES / 1e9} GB`
+      void import("sonner").then(({ toast }) => {
+        // One notice, however many files are waiting.
+        const options = { id: "storage", duration: 10_000 }
+        if (state === "full") {
+          toast.error("Your storage is full", {
+            ...options,
+            description: `You reached the ${limit} limit. New images and videos stay on this device only. Delete some to make room.`,
+          })
+        } else {
+          toast.warning("Your storage is almost full", {
+            ...options,
+            description: `You used more than 90% of ${limit}. Delete images or videos you no longer need.`,
+          })
+        }
+      })
+    },
     async fetch(imageId) {
       const { fetchImageAsset } = await import("@/lib/server/assets")
       const response = await fetchImageAsset({ data: { imageId } })
@@ -226,6 +258,8 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
 
 /** Other writers can win a few times in a row before the save gives up. */
 const MAX_MERGE_ATTEMPTS = 5
+/** Uploads wait this long after the server had no room, or for a delete. */
+const STORAGE_FULL_PAUSE_MS = 10 * 60 * 1000
 
 function isTypingText(): boolean {
   if (typeof document === "undefined") return false
@@ -272,6 +306,9 @@ export class SyncEngine {
   private activeSync: Promise<void> | null = null
   private remainingUploads: Promise<void> | null = null
   private uploadRetryTimer: ReturnType<typeof setTimeout> | null = null
+  private storageFullAt = 0
+  /** Warn again only after the account was below the threshold. */
+  private warnedAlmostFull = false
   private uploadRetries = 0
   private online = true
   private listeners = new Set<SyncListener>()
@@ -743,6 +780,11 @@ export class SyncEngine {
   ): Promise<void> {
     await this.dependencies.storage.setCloudVersion(this.userId, result.version)
     await this.retireDeletedImageIds(deletedImageIds)
+    // Deleting files made room, so try the waiting ones again.
+    if (deletedImageIds.length > 0) {
+      this.storageFullAt = 0
+      this.warnedAlmostFull = false
+    }
 
     if (this.editGeneration === generationAtStart) {
       await this.dependencies.storage.setPendingSnapshot(this.userId, null)
@@ -791,12 +833,25 @@ export class SyncEngine {
       queue,
       concurrency,
       async ({ imageId, mime }) => {
-        if (this.destroyed) return false
+        if (this.destroyed || this.isStorageFull()) return false
         try {
           const blob = await storage.getImageBlob(imageId)
-          const done =
-            blob === undefined ||
-            (await assets.upload({ imageId, mime, blob })).ok
+          const result: UploadResult = blob
+            ? await assets.upload({ imageId, mime, blob })
+            : { ok: true }
+          if (!result.ok && result.reason === "storage_full") {
+            this.storageFullAt = Date.now()
+            assets.reportStorage("full")
+          }
+          const isAlmostFull = (result.usedBytes ?? 0) >= STORAGE_WARNING_BYTES
+          // Both use the same notice, and "full" matters more.
+          if (isAlmostFull && !this.warnedAlmostFull && !this.isStorageFull()) {
+            assets.reportStorage("almost_full")
+          }
+          if (result.usedBytes !== undefined) {
+            this.warnedAlmostFull = isAlmostFull
+          }
+          const done = result.ok
           if (done) await storage.removeAssetsFromQueue(this.userId, [imageId])
           return done
         } catch {
@@ -805,6 +860,11 @@ export class SyncEngine {
       }
     )
     return settled.filter(Boolean).length
+  }
+
+  /** Every try sends the whole file, so do not repeat it on each edit. */
+  private isStorageFull(): boolean {
+    return Date.now() - this.storageFullAt < STORAGE_FULL_PAUSE_MS
   }
 
   private async getReferencedAssetQueue(): Promise<PendingAsset[]> {
@@ -839,7 +899,10 @@ export class SyncEngine {
         ) {
           this.uploadRetries = 0
         }
-        if ((await this.getReferencedAssetQueue()).length > 0) {
+        if (
+          !this.isStorageFull() &&
+          (await this.getReferencedAssetQueue()).length > 0
+        ) {
           this.scheduleUploadRetry()
         }
       } catch (err) {

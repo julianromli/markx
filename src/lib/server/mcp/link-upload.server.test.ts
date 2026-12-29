@@ -266,8 +266,25 @@ describe("image upload links", () => {
     expect(state.images).toHaveLength(1)
     expect(storeImage).toHaveBeenLastCalledWith(
       "owner",
-      expect.objectContaining({ onlyNew: true, pending: true })
+      expect.objectContaining({ onlyNew: true })
     )
+  })
+
+  it("say so when the storage is full", async () => {
+    const full = { ok: false, reason: "storage_full" }
+    storeImage.mockResolvedValueOnce(full)
+    store.mockResolvedValueOnce(full)
+    const responses = [
+      await put(await createUploadPath(imageClaims, 60), PNG),
+      await put(await createUploadPath(claims, 60), VIDEO),
+    ]
+    for (const response of responses) {
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        error: expect.stringContaining("storage of this markx account is full"),
+      })
+    }
+    expect(state.images).toHaveLength(0)
   })
 
   it("take images only, and stay usable after a wrong file", async () => {

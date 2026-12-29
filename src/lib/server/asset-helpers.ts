@@ -1,4 +1,6 @@
-/** Rows purged per transaction. R2 deletes up to 1000 keys per call. */
+/** Keys that R2 deletes per call. */
+export const R2_DELETE_LIMIT = 1000
+/** Rows purged per transaction, at most {@link R2_DELETE_LIMIT}. */
 export const ASSET_CLEANUP_BATCH = 200
 export const ASSET_COPY_CONCURRENCY = 6
 

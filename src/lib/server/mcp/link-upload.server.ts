@@ -11,7 +11,7 @@ import {
 } from "@/lib/server/mcp/board-ops"
 import { loadBoard, mutateBoard } from "@/lib/server/mcp/board-store.server"
 import { loadImageFromRequest } from "@/lib/server/mcp/image-source.server"
-import { ToolError } from "@/lib/server/mcp/tool-error"
+import { STORAGE_FULL, ToolError } from "@/lib/server/mcp/tool-error"
 import { LINK_USED, storeVideo } from "@/lib/server/mcp/video-source.server"
 
 type StoredMedia = { mime: string; width: number; height: number }
@@ -54,13 +54,16 @@ async function storeImage(
   request: Request
 ): Promise<StoredMedia> {
   const { bytes, mime, width, height } = await loadImageFromRequest(request)
-  const { ok } = await uploadImageAssetForUser(ownerUserId, {
+  const stored = await uploadImageAssetForUser(ownerUserId, {
     imageId,
     file: new Blob([bytes], { type: mime }),
-    pending: true,
     onlyNew: true,
   })
-  if (!ok) throw new ToolError(LINK_USED)
+  if (!stored.ok) {
+    throw new ToolError(
+      stored.reason === "storage_full" ? STORAGE_FULL : LINK_USED
+    )
+  }
   return { mime, width, height }
 }
 

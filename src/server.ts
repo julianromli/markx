@@ -19,6 +19,8 @@ import { serveShareCover } from "@/lib/server/share-cover.server"
 import { handleMediaRequest } from "@/lib/server/media-route"
 import { serveSharedBoardAsset } from "@/lib/server/shared-board-asset"
 
+const MAX_CODE_REQUEST_BYTES = 10_000
+
 /**
  * Same-origin reverse proxy for Neon Auth (Better Auth).
  *
@@ -38,6 +40,11 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
     return Response.json(null, { headers: { "Cache-Control": "no-store" } })
   }
 
+  let body: BodyInit | null | undefined =
+    request.method === "GET" || request.method === "HEAD"
+      ? undefined
+      : request.body
+
   // Throttle OTP email sends before they hit Neon Auth / SMTP.
   if (request.method === "POST" && isEmailOtpSendPath(url.pathname)) {
     if (import.meta.env.VITE_GUEST_MODE === "true") {
@@ -50,7 +57,13 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
         { status: 503 }
       )
     }
-    const limited = checkOtpSendRateLimit(request)
+    // An address and a type; do not read anything big into memory.
+    const size = Number(request.headers.get("content-length"))
+    if (!(size > 0 && size <= MAX_CODE_REQUEST_BYTES)) {
+      return new Response("Bad Request", { status: 400 })
+    }
+    body = await request.text()
+    const limited = await checkOtpSendRateLimit(request.headers, body)
     if (limited) return limited
   }
 
@@ -65,10 +78,7 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
   const upstream = await fetch(target, {
     method: request.method,
     headers,
-    body:
-      request.method === "GET" || request.method === "HEAD"
-        ? undefined
-        : request.body,
+    body,
     redirect: "manual",
   })
 

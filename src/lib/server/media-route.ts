@@ -64,12 +64,13 @@ async function handleUpload(
   if (refused) return refused
   if (!request.body) return fail(411, "Length Required")
 
-  const { ok } = await streamVideoAssetForUser(user.id, {
+  const result = await streamVideoAssetForUser(user.id, {
     assetId,
     mime,
+    size: Number(request.headers.get("content-length")),
     body: request.body,
   })
-  return Response.json({ ok }, { status: ok ? 200 : 409 })
+  return Response.json(result, { status: result.ok ? 200 : 409 })
 }
 
 /** Video uploads and temporary media links; null for any other path. */

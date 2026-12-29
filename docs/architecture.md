@@ -94,6 +94,7 @@ the board's id. It has no content, so nothing is copied and no storage is used.
 The person also becomes a member with the role `viewer`, which the owner sees in
 the share dialog. A viewer can open the board while its link is on, also after
 the link got a new address (`roleOnBoard`). An editor can until they are removed.
+People leave a board under "Shared with me", which also removes the shortcut.
 Home gives shortcuts the board's current name (`nameShortcuts`), in the same
 request that loads which folders are shared.
 

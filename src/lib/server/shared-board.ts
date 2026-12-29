@@ -1,4 +1,7 @@
-import { addBoardShortcutForUser } from "@/lib/server/board-shortcut.server"
+import {
+  addBoardShortcutForUser,
+  leaveBoardForUser,
+} from "@/lib/server/board-shortcut.server"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { z } from "zod"
@@ -155,6 +158,14 @@ export const addBoardShortcut = createServerFn({ method: "POST" })
   })
 
 const boardIdSchema = z.object({ boardId: z.string() })
+
+/** Leave a board that someone else shared with the caller. */
+export const leaveSharedBoard = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(boardIdSchema)
+  .handler(async ({ data, context }): Promise<void> => {
+    await leaveBoardForUser(requireUser(context).id, data.boardId)
+  })
 
 /** Manage-access view for the owner: the single link + members. */
 export const getSharedBoardAccess = createServerFn({ method: "GET" })

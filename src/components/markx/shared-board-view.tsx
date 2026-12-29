@@ -297,11 +297,25 @@ function SharedBoard({
     }
   }
 
+  // Nothing reaches the board once it is closed, so do not claim that it did.
+  const leftRef = useRef(false)
+  useEffect(() => {
+    leftRef.current = false
+    return () => {
+      leftRef.current = true
+    }
+  }, [])
+
   const addMedia = async (
     prepared: PreparedImage | LinkedVideo,
     spot: { x: number; y: number }
   ) => {
     const stored = await storeForBoard(snapshot.boardId, prepared)
+    if (leftRef.current) {
+      throw new UploadRefused(
+        "Some files were not added, because you left the board before they were uploaded"
+      )
+    }
     const data = { ...stored, id: nanoid(), folderId, ...spot }
     edit((prev) => addToBoard(prev, { kind: "images", data }))
     return data.id

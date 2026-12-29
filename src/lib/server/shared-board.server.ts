@@ -405,6 +405,22 @@ export async function addViewerForUser(
   )
 }
 
+export async function removeMembership(
+  userId: string,
+  boardId: string
+): Promise<void> {
+  await withDb(({ db }) =>
+    db
+      .delete(sharedBoardMembers)
+      .where(
+        and(
+          eq(sharedBoardMembers.boardId, boardId),
+          eq(sharedBoardMembers.userId, userId)
+        )
+      )
+  )
+}
+
 export async function loadSharedBoardSnapshotForCaller(
   token: string,
   callerUserId: string | null
@@ -413,7 +429,8 @@ export async function loadSharedBoardSnapshotForCaller(
   if (!loaded) return null
   const { board, link } = loaded
   const slice = await loadBoardSlice(board.id)
-  if (!slice) return null
+  // The owner can delete the folder without ending the share.
+  if (!slice || slice.slice.folders.length === 0) return null
 
   const role = callerUserId
     ? await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
@@ -439,7 +456,8 @@ export async function loadSharedBoardByIdForCaller(
   boardId: string
 ): Promise<SharedBoardSnapshot | null> {
   const slice = await loadBoardSlice(boardId)
-  if (!slice) return null
+  // The owner can delete the folder without ending the share.
+  if (!slice || slice.slice.folders.length === 0) return null
   const board = slice.board
 
   const role = await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
@@ -636,6 +654,8 @@ export async function saveSharedBoardForUser(
       const ownerState = parseWorkspaceState(workspace.state)
       const folderId = lockedBoard.folderId
       const cloudSlice = extractSlice(ownerState, folderId)
+      // Deleted by its owner. Items added now would be out of anyone's sight.
+      if (cloudSlice.folders.length === 0) return { kind: "not_found" as const }
       const merged = mergeBoardSave(input, cloudSlice, lockedBoard.version)
       const sliceToWrite = isOwner
         ? merged

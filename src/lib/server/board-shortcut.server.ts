@@ -5,6 +5,7 @@ import {
   addViewerForUser,
   loadSharedBoardByIdForCaller,
   loadSharedBoardSnapshotForCaller,
+  removeMembership,
 } from "@/lib/server/shared-board.server"
 
 /**
@@ -40,5 +41,18 @@ export async function addBoardShortcutForUser(
       state: added.state,
       result: { ok: true, folderId: added.folder.id, isNew: true },
     }
+  })
+}
+
+/** Leave a board of someone else: its shortcut goes, and so does the access. */
+export async function leaveBoardForUser(
+  userId: string,
+  boardId: string
+): Promise<void> {
+  await removeMembership(userId, boardId)
+  await mutateBoard({ userId }, (state) => {
+    const folders = state.folders.filter((item) => item.shortcutTo !== boardId)
+    const isGone = folders.length === state.folders.length
+    return { state: isGone ? state : { ...state, folders }, result: null }
   })
 }

@@ -179,6 +179,11 @@ export async function mutateBoard<T>(
             "Nothing was deleted: only the owner of a shared board can delete from it."
           )
         }
+        if (JSON.stringify(state.folders) !== JSON.stringify(visible.folders)) {
+          throw new ToolError(
+            "Nothing was changed: only the owner can change the folder of a shared board."
+          )
+        }
       }
 
       const after = board

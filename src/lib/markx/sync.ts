@@ -781,7 +781,10 @@ export class SyncEngine {
     await this.dependencies.storage.setCloudVersion(this.userId, result.version)
     await this.retireDeletedImageIds(deletedImageIds)
     // Deleting files made room, so try the waiting ones again.
-    if (deletedImageIds.length > 0) this.storageFullAt = 0
+    if (deletedImageIds.length > 0) {
+      this.storageFullAt = 0
+      this.warnedAlmostFull = false
+    }
 
     if (this.editGeneration === generationAtStart) {
       await this.dependencies.storage.setPendingSnapshot(this.userId, null)

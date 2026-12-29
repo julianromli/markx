@@ -1,4 +1,16 @@
-import { and, eq, gte, inArray, isNull, lt, min, sql } from "drizzle-orm"
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  min,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm"
 import type { SQL } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
@@ -202,144 +214,165 @@ export async function cleanupExpiredAssets(): Promise<void> {
 
 type NewFile = { id: string; mime: string; size: number }
 
+type ReserveFailure = "id_taken" | "storage_full"
+
 export type StoreResult =
   /** `usedBytes` is what the account uses now, with this file. */
-  | { ok: true; usedBytes: number }
-  | { ok: false; reason: "id_taken" | "storage_full" }
+  { ok: true; usedBytes: number } | { ok: false; reason: ReserveFailure }
 
 /**
- * Bytes an account stores, without the files in `exceptIds`. `live` files are in
- * use; `all` adds those that were removed or never made it to a board, which the
- * cleanup keeps for a while.
+ * Claim ids before their files are stored, if the account has room for all.
+ *
+ * The rows start out soft-deleted, so an upload that breaks off is cleaned up
+ * like a removed image. A file that is in use stays in use. Nothing is locked
+ * afterwards: an upload can take minutes, and must not hold a connection.
+ *
+ * Removed files do not count toward the limit at first, so that deleting makes
+ * room at once. They may take the same amount again, or an account could fill
+ * the bucket with files it never puts on a board.
  */
-const storageUse = (userId: string, exceptIds: string[]) => sql`
-  select
-    coalesce(sum(${assets.size}) filter (where ${assets.deletedAt} is null), 0) as live,
-    coalesce(sum(${assets.size}), 0) as all_files
-  from ${assets}
-  where ${assets.userId} = ${userId}
-    and ${assets.id} <> all(${sql.param(exceptIds)}::text[])`
-
-/**
- * Whether `size` more bytes fit. Removed files do not count at first, so that
- * deleting makes room at once. They may take the same amount again, or an
- * account could fill the bucket with files it never puts on a board.
- */
-const hasRoom = (size: number) =>
-  sql`live + ${size}::bigint <= ${STORAGE_LIMIT_BYTES}::bigint and all_files + ${size}::bigint <= ${2 * STORAGE_LIMIT_BYTES}::bigint`
-
-/** True when the account can store `size` more bytes. */
-export async function hasStorageFor(
+export async function reserveAssets(
   db: Database,
   userId: string,
-  size: number
-): Promise<boolean> {
-  const { rows } = await db.execute<{ fits: boolean }>(
-    sql`select ${hasRoom(size)} as fits from (${storageUse(userId, [])}) used`
-  )
-  return rows[0].fits
-}
-
-/**
- * Claim an id before its file is uploaded, if the account has room for it.
- *
- * The row starts out soft-deleted, so an upload that breaks off is cleaned up
- * like a removed image. A file that is in use stays in use. Nothing is locked
- * afterwards: the upload can take minutes, and must not hold a connection.
- *
- * Uploads that start at the same moment do not see each other, so an account can
- * end up slightly over its limit.
- */
-async function reserveAsset(
-  userId: string,
-  file: NewFile,
-  onlyNew?: boolean
+  files: NewFile[],
+  options?: {
+    /** Refuse an id that was used before, even by an upload that broke off. */
+    onlyNew?: boolean
+  }
 ): Promise<StoreResult> {
-  const objectKey = assetKey(userId, file.id)
-  const onConflict = onlyNew
-    ? sql`do nothing`
-    : sql`(id) do update
-        set size = excluded.size,
-            -- Keep the cleanup away from a row that is about to expire.
-            deleted_at = case when ${assets.deletedAt} is null then null else excluded.deleted_at end
-        where ${assets.userId} = excluded.user_id and ${assets.objectKey} = excluded.object_key`
-  const { rows } = await withDb(({ db }) =>
-    db.execute<{ fits: boolean; reserved: boolean; used_bytes: number }>(sql`
-      with used as (${storageUse(userId, [file.id])}),
-      reserved as (
-        insert into ${assets} (id, user_id, object_key, mime, size, deleted_at)
-        select ${file.id}, ${userId}, ${objectKey}, ${file.mime}, ${file.size}::bigint, now()
-        from used where ${hasRoom(file.size)}
-        on conflict ${onConflict}
-        returning id
+  const ids = files.map((file) => file.id)
+  const size = files.reduce((sum, file) => sum + file.size, 0)
+
+  return db.transaction(async (tx) => {
+    // One at a time per account, or uploads that start together would not see
+    // each other. Only reservations wait here, never saves or uploads.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`assets:${userId}`}, 0))`
+    )
+    const [used] = await tx
+      .select({
+        live: sql`coalesce(sum(${assets.size}) filter (
+          where ${assets.userId} = ${userId} and ${assets.deletedAt} is null
+            and ${notInArray(assets.id, ids)}
+        ), 0)`.mapWith(Number),
+        all: sql`coalesce(sum(${assets.size}) filter (
+          where ${assets.userId} = ${userId} and ${notInArray(assets.id, ids)}
+        ), 0)`.mapWith(Number),
+        taken: sql<boolean>`coalesce(bool_or(${inArray(assets.id, ids)}
+          and ${options?.onlyNew ? sql`true` : ne(assets.userId, userId)}), false)`,
+      })
+      .from(assets)
+      .where(or(eq(assets.userId, userId), inArray(assets.id, ids)))
+    if (used.taken) return { ok: false, reason: "id_taken" }
+    const usedBytes = used.live + size
+    if (
+      usedBytes > STORAGE_LIMIT_BYTES ||
+      used.all + size > 2 * STORAGE_LIMIT_BYTES
+    ) {
+      return { ok: false, reason: "storage_full" }
+    }
+
+    const reserved = await tx
+      .insert(assets)
+      .values(
+        files.map((file) => ({
+          ...file,
+          userId,
+          objectKey: assetKey(userId, file.id),
+          deletedAt: new Date(),
+        }))
       )
-      select ${hasRoom(file.size)} as fits,
-        exists (select 1 from reserved) as reserved,
-        (live + ${file.size}::bigint)::float8 as used_bytes
-      from used`)
-  )
-  const { fits, reserved, used_bytes } = rows[0]
-  if (reserved) return { ok: true, usedBytes: used_bytes }
-  return { ok: false, reason: fits ? "id_taken" : "storage_full" }
+      .onConflictDoUpdate({
+        target: assets.id,
+        set: {
+          // Until the upload is done, either file may be the stored one.
+          size: sql`greatest(${assets.size}, excluded.size)`,
+          // Keep the cleanup away from a row that is about to expire.
+          deletedAt: sql`case when ${assets.deletedAt} is null then null
+            else excluded.deleted_at end`,
+        },
+        setWhere: eq(assets.userId, userId),
+      })
+      .returning({ id: assets.id })
+    // Another account took the id just now.
+    if (reserved.length < files.length) {
+      return { ok: false, reason: "id_taken" }
+    }
+    return { ok: true, usedBytes }
+  })
 }
 
-/** The caller's row of a file whose id was reserved. */
-const ownAsset = (userId: string, id: string) =>
-  and(
-    eq(assets.id, id),
-    eq(assets.userId, userId),
-    eq(assets.objectKey, assetKey(userId, id))
-  )
-
 /**
- * Store an image under the user's private prefix and record the row.
+ * Store a file under the user's private prefix and record the row.
  *
- * A `pending` asset stays soft-deleted: `reconcileAssetRows` restores it when a
- * board that uses it is saved, and the cleanup cron takes it otherwise.
+ * The file is in use once a board has it. When it was deleted meanwhile, or the
+ * board is not saved yet, the row stays soft-deleted, for the next save to
+ * restore (`reconcileAssetRows`) or the cleanup to take.
  *
  * A failed upload leaves the file to the cleanup. Deleting it here could remove
  * the file of a retry that finished in the meantime.
  */
-export async function uploadImageAssetForUser(
+async function storeAsset(
   userId: string,
-  input: { imageId: string; file: Blob; pending?: boolean }
+  file: NewFile,
+  body: Blob | ReadableStream,
+  onlyNew?: boolean
 ): Promise<StoreResult> {
-  const { imageId, file, pending } = input
-  const mime = file.type
-  const reserved = await reserveAsset(userId, {
-    id: imageId,
-    mime,
-    size: file.size,
-  })
+  const { id, mime, size } = file
+  const reserved = await withDb(({ db }) =>
+    reserveAssets(db, userId, [file], { onlyNew })
+  )
   if (!reserved.ok) return reserved
+  await noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
 
-  const noteCleanup = () => noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
-  try {
-    const { env } = await import("cloudflare:workers")
-    await env.MARKX_BUCKET.put(assetKey(userId, imageId), file, {
-      httpMetadata: { contentType: mime },
-    })
-    const stored = await withDb(({ db }) =>
-      db
-        .update(assets)
-        .set(pending ? { mime } : { mime, deletedAt: null })
-        .where(ownAsset(userId, imageId))
-        .returning({ id: assets.id })
+  const { env } = await import("cloudflare:workers")
+  await env.MARKX_BUCKET.put(assetKey(userId, id), body, {
+    httpMetadata: { contentType: mime },
+  })
+
+  const isOnBoard = or(
+    ...(["imageId", "thumbId", "clipId"] as const).map(
+      (key) =>
+        sql`${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
+          jsonb_build_object(${key}::text, ${id}::text)
+        ))`
     )
-    if (stored.length === 0) throw new Error("The reserved asset is gone")
-  } catch (error) {
-    await noteCleanup()
-    throw error
-  }
-  if (pending) await noteCleanup()
+  )
+  const stored = await withDb(({ db }) =>
+    db
+      .update(assets)
+      .set({
+        mime,
+        size,
+        deletedAt: sql`case when exists (
+          select 1 from ${workspaces}
+          where ${workspaces.userId} = ${userId} and ${isOnBoard}
+        ) then null else ${assets.deletedAt} end`,
+      })
+      .where(and(eq(assets.id, id), eq(assets.userId, userId)))
+      .returning({ id: assets.id })
+  )
+  if (stored.length === 0) throw new Error("The reserved asset is gone")
   return reserved
+}
+
+export function uploadImageAssetForUser(
+  userId: string,
+  input: { imageId: string; file: Blob }
+): Promise<StoreResult> {
+  const { imageId, file } = input
+  return storeAsset(
+    userId,
+    { id: imageId, mime: file.type, size: file.size },
+    file
+  )
 }
 
 /**
  * Store a large upload straight from the request, without holding it in
  * memory.
  */
-export async function streamVideoAssetForUser(
+export function streamVideoAssetForUser(
   userId: string,
   input: {
     assetId: string
@@ -351,39 +384,7 @@ export async function streamVideoAssetForUser(
   }
 ): Promise<StoreResult> {
   const { assetId, mime, size, body, onlyNew } = input
-  const reserved = await reserveAsset(
-    userId,
-    { id: assetId, mime, size },
-    onlyNew
-  )
-  if (!reserved.ok) return reserved
-  await noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
-
-  const { env } = await import("cloudflare:workers")
-  await env.MARKX_BUCKET.put(assetKey(userId, assetId), body, {
-    httpMetadata: { contentType: mime },
-  })
-  // Deleted from the board meanwhile, or not saved to it yet: the row stays
-  // pending, for the next save to restore or the cleanup to take.
-  const onBoard = sql`exists (
-    select 1 from ${workspaces}
-    where ${workspaces.userId} = ${userId}
-      and ${workspaces.state} @> jsonb_build_object('images', jsonb_build_array(
-        jsonb_build_object('imageId', ${assetId}::text)
-      ))
-  )`
-  const stored = await withDb(({ db }) =>
-    db
-      .update(assets)
-      .set({
-        mime,
-        deletedAt: sql`case when ${onBoard} then null else ${assets.deletedAt} end`,
-      })
-      .where(ownAsset(userId, assetId))
-      .returning({ id: assets.id })
-  )
-  if (stored.length === 0) throw new Error("The reserved asset is gone")
-  return reserved
+  return storeAsset(userId, { id: assetId, mime, size }, body, onlyNew)
 }
 
 /**

@@ -1027,7 +1027,6 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
       const stored = await uploadImageAssetForUser(board.ownerUserId, {
         imageId,
         file: new Blob([source.bytes], { type: source.mime }),
-        pending: true,
       })
       if (!stored.ok) {
         throw new ToolError(

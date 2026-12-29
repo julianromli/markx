@@ -19,6 +19,8 @@ import { serveShareCover } from "@/lib/server/share-cover.server"
 import { handleMediaRequest } from "@/lib/server/media-route"
 import { serveSharedBoardAsset } from "@/lib/server/shared-board-asset"
 
+const MAX_CODE_REQUEST_BYTES = 10_000
+
 /**
  * Same-origin reverse proxy for Neon Auth (Better Auth).
  *
@@ -54,6 +56,11 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
         },
         { status: 503 }
       )
+    }
+    // An address and a type; do not read anything big into memory.
+    const size = Number(request.headers.get("content-length"))
+    if (!(size > 0 && size <= MAX_CODE_REQUEST_BYTES)) {
+      return new Response("Bad Request", { status: 400 })
     }
     body = await request.text()
     const limited = await checkOtpSendRateLimit(request.headers, body)

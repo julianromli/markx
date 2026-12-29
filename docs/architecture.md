@@ -104,7 +104,8 @@ Images and videos live in R2, with a row in `assets` for each.
   they were removed or abandoned. Never delete the file on failure: a retry may
   have stored it by then.
 - **Storage limit.** An account can store `STORAGE_LIMIT_BYTES` (2 GB), counted
-  from `assets.size`. The browser warns from 90% on. Removed files stop counting
+  from `assets.size`. A file stored before migration `0011_asset_size` counts as
+  empty until its size is filled in from R2. The browser warns from 90% on. Removed files stop counting
   at once, but they may only take the same amount again. When the limit is
   reached, boards still save and new files stay on the device. Files that others
   add to a shared board through MCP count for its owner.

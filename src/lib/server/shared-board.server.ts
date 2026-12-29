@@ -31,13 +31,17 @@ import type {
   UpdateShareSlugResult,
 } from "@/lib/markx/shared-board"
 import {
-  hasStorageFor,
   reconcileAssetRows,
+  reserveAssets,
   streamPrivateAsset,
 } from "@/lib/server/assets.server"
 import { readPendingBoardViews } from "@/lib/server/board-views.server"
 import type { BoardViews } from "@/lib/server/board-views.server"
-import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
+import {
+  noteAssetPurgeDue,
+  publishWorkspaceVersion,
+} from "@/lib/server/edge-kv.server"
+import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
 import { forgetPublicBoards } from "@/lib/server/public-board-cache.server"
 import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
 import { mapWithConcurrency } from "@/lib/concurrency"
@@ -772,41 +776,51 @@ export async function duplicateSharedBoardToWorkspaceForUser(
       .where(
         and(
           eq(assets.userId, loaded.board.ownerUserId),
-          inArray(assets.id, sourceAssetIds)
+          inArray(assets.id, sourceAssetIds),
+          // The others are still uploading, or were removed.
+          isNull(assets.deletedAt)
         )
       )
-    const copySize = ownerAssetRows.reduce((sum, row) => sum + row.size, 0)
-    if (!(await hasStorageFor(db, userId, copySize))) {
-      return {
-        ok: false,
-        reason: "error",
-        message: "Not enough storage to copy this board",
+    const copies = ownerAssetRows.flatMap(({ id, objectKey, mime, size }) => {
+      const newId = newAssetIds.get(id)
+      return newId ? [{ id: newId, source: objectKey, mime, size }] : []
+    })
+    if (copies.length > 0) {
+      const reserved = await reserveAssets(
+        db,
+        userId,
+        copies.map(({ id, mime, size }) => ({ id, mime, size }))
+      )
+      if (!reserved.ok) {
+        return {
+          ok: false,
+          reason: "error",
+          message: "Not enough storage to copy this board",
+        }
       }
+      // For when this breaks off below.
+      await noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
     }
 
     const copied = await mapWithConcurrency(
-      ownerAssetRows,
+      copies,
       ASSET_COPY_CONCURRENCY,
-      async (source) => {
-        const id = newAssetIds.get(source.id)
-        if (!id) return null
-        const objectKey = assetKey(userId, id)
+      async ({ id, source, mime }) => {
         try {
-          const obj = await env.MARKX_BUCKET.get(source.objectKey)
+          const obj = await env.MARKX_BUCKET.get(source)
           if (!obj) return null
-          await env.MARKX_BUCKET.put(objectKey, obj.body, {
-            httpMetadata: { contentType: source.mime },
+          await env.MARKX_BUCKET.put(assetKey(userId, id), obj.body, {
+            httpMetadata: { contentType: mime },
           })
-          return { id, userId, objectKey, mime: source.mime, size: obj.size }
+          return id
         } catch {
           // Skip images that fail to copy.
           return null
         }
       }
     )
-    const newAssetRows = copied.filter((row) => row !== null)
+    const copiedIds = new Set(copied.filter((id) => id !== null))
     // A clip may still be uploading. Without it, the board plays the original.
-    const copiedIds = new Set(newAssetRows.map((row) => row.id))
     const copiedImages = newImages.map(({ clipId, ...image }) =>
       clipId && copiedIds.has(clipId) ? { ...image, clipId } : image
     )
@@ -839,8 +853,15 @@ export async function duplicateSharedBoardToWorkspaceForUser(
           updatedAt: workspaces.updatedAt,
         })
       if (rows.length === 0) return null
-      if (newAssetRows.length > 0) {
-        await tx.insert(assets).values(newAssetRows).onConflictDoNothing()
+      if (copies.length > 0) {
+        const own = (ids: string[]) =>
+          and(eq(assets.userId, userId), inArray(assets.id, ids))
+        await tx
+          .update(assets)
+          .set({ deletedAt: null })
+          .where(own([...copiedIds]))
+        const failed = copies.filter(({ id }) => !copiedIds.has(id))
+        await tx.delete(assets).where(own(failed.map(({ id }) => id)))
       }
       return rows[0]
     })

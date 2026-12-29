@@ -4,6 +4,7 @@ CREATE TABLE "feedback" (
 	"email" text NOT NULL,
 	"type" text NOT NULL,
 	"message" text NOT NULL,
+	"screenshot_key" text,
 	"page" text,
 	"user_agent" text,
 	"status" text DEFAULT 'new' NOT NULL,

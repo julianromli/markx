@@ -18,8 +18,25 @@ vi.mock("@tanstack/react-router", () => ({
   }),
 }))
 
-beforeEach(() => sendFeedback.mockReset())
+beforeEach(() => {
+  sendFeedback.mockReset()
+  URL.createObjectURL = () => "blob:preview"
+  URL.revokeObjectURL = () => undefined
+})
 afterEach(cleanup)
+
+function sentFields() {
+  const [{ data }] = sendFeedback.mock.calls[0] as [{ data: FormData }]
+  return Object.fromEntries(data)
+}
+
+const png = (name = "shot.png") => new File(["x"], name, { type: "image/png" })
+
+function paste(files: File[], text = "") {
+  fireEvent.paste(screen.getByLabelText("Message"), {
+    clipboardData: { files, getData: () => text },
+  })
+}
 
 function fillAndSend() {
   const onOpenChange = vi.fn()
@@ -37,8 +54,10 @@ it("sends the type, message, and route pattern, then closes", async () => {
   const onOpenChange = fillAndSend()
 
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-  expect(sendFeedback).toHaveBeenCalledWith({
-    data: { type: "idea", message: "Dark mode", page: "/s/$token" },
+  expect(sentFields()).toEqual({
+    type: "idea",
+    message: "Dark mode",
+    page: "/s/$token",
   })
 })
 
@@ -55,4 +74,43 @@ it("stays open with the message when the server refuses it", async () => {
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(
     " Dark mode "
   )
+})
+
+it("sends a pasted screenshot", async () => {
+  sendFeedback.mockResolvedValue({ ok: true })
+  render(<FeedbackDialog open onOpenChange={vi.fn()} />)
+  paste([png()])
+  expect(await screen.findByText("shot.png")).toBeTruthy()
+
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "Broken" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Send" }))
+  await waitFor(() => expect(sendFeedback).toHaveBeenCalled())
+  expect(sentFields().screenshot).toBeInstanceOf(File)
+})
+
+it("takes a file dropped anywhere, and lets you remove it", async () => {
+  render(<FeedbackDialog open onOpenChange={vi.fn()} />)
+  const dropped = fireEvent.drop(document.body, {
+    dataTransfer: { types: ["Files"], files: [png("dropped.png")] },
+  })
+  // False: the browser must not open the file instead of the page.
+  expect(dropped).toBe(false)
+  expect(await screen.findByText("dropped.png")).toBeTruthy()
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove screenshot" }))
+  expect(screen.queryByText("dropped.png")).toBeNull()
+})
+
+it("explains why a file is refused", async () => {
+  render(<FeedbackDialog open onOpenChange={vi.fn()} />)
+  paste([new File(["x"], "notes.pdf", { type: "application/pdf" })])
+  expect((await screen.findByRole("alert")).textContent).toContain("PNG")
+})
+
+it("leaves pasted text alone when it comes with a picture of itself", () => {
+  render(<FeedbackDialog open onOpenChange={vi.fn()} />)
+  paste([png()], "copied cells")
+  expect(screen.queryByText("shot.png")).toBeNull()
 })

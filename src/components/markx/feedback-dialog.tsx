@@ -3,6 +3,7 @@ import { Radio } from "@base-ui/react/radio"
 import { useRouter } from "@tanstack/react-router"
 import { toast } from "sonner"
 
+import { ScreenshotField } from "@/components/markx/screenshot-field"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -15,7 +16,11 @@ import {
 import { Label } from "@/components/ui/label"
 import { RadioGroup } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
-import { FEEDBACK_TYPES, MAX_FEEDBACK_LENGTH } from "@/lib/markx/feedback"
+import {
+  FEEDBACK_TYPES,
+  MAX_FEEDBACK_LENGTH,
+  feedbackToFormData,
+} from "@/lib/markx/feedback"
 import type { FeedbackType } from "@/lib/markx/feedback"
 import { sendFeedback } from "@/lib/server/feedback"
 
@@ -40,6 +45,7 @@ export function FeedbackDialog({
   const [type, setType] = useState<FeedbackType>("bug")
   // Kept when the dialog closes, so closing by accident loses nothing.
   const [message, setMessage] = useState("")
+  const [screenshot, setScreenshot] = useState<File | null>(null)
   const [sending, setSending] = useState(false)
 
   async function submit() {
@@ -50,10 +56,16 @@ export function FeedbackDialog({
       const page = router.state.matches.at(-1)?.routeId
       // A refused call (401, 429) arrives as a plain Response, not an error.
       const result: { ok: boolean } = await sendFeedback({
-        data: { type, message: text, page },
+        data: feedbackToFormData({
+          type,
+          message: text,
+          page,
+          screenshot: screenshot ?? undefined,
+        }),
       })
       if (!result.ok) throw new Error("Feedback was not saved")
       setMessage("")
+      setScreenshot(null)
       onOpenChange(false)
       toast.success("Thanks! Your feedback was sent.")
     } catch {
@@ -65,7 +77,7 @@ export function FeedbackDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
           <DialogDescription>
@@ -107,6 +119,11 @@ export function FeedbackDialog({
               onChange={(e) => setMessage(e.target.value)}
             />
           </div>
+          <ScreenshotField
+            file={screenshot}
+            onChange={setScreenshot}
+            disabled={sending}
+          />
           <DialogFooter>
             <Button
               type="button"

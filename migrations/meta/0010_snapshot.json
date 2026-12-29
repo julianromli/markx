@@ -1,5 +1,5 @@
 {
-  "id": "827f5f36-d497-4fe4-a33c-fc6c3daadbf5",
+  "id": "e5947128-d4f2-4448-a59c-ba9c30628b91",
   "prevId": "688f7240-b07d-4788-8653-20074f9f6040",
   "version": "7",
   "dialect": "postgresql",
@@ -118,6 +118,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "screenshot_key": {
+          "name": "screenshot_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "page": {
           "name": "page",

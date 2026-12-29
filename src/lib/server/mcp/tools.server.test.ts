@@ -552,18 +552,92 @@ describe("markx MCP server", () => {
       expect(copyVideoFromUrl).not.toHaveBeenCalled()
     })
 
-    it("gives each image its own link", async () => {
-      const answer = await call("create_image_upload", { count: 3 })
-      const { upload_urls: urls } = JSON.parse(text(answer)) as {
-        upload_urls: string[]
-      }
-      expect(new Set(urls).size).toBe(3)
-      expect(uploadClaims).toMatchObject({ kind: "image", folderId: null })
+    const web = (answers: Record<string, () => Response>) =>
+      vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input) => answers[String(input)]())
+    const png = () => new Response(pngBytes())
+    const page = () =>
+      new Response("<html>", { headers: { "content-type": "text/html" } })
 
-      const stacked = await call("create_image_upload", { count: 2, x: 1 })
-      expect(stacked.isError).toBe(true)
-      const lost = await call("create_image_upload", { folder_id: "nope" })
-      expect(lost.isError).toBe(true)
+    it("adds an image from the web", async () => {
+      web({ "https://cdn.test/a.png": png })
+      const added = await call("add_image", { url: "https://cdn.test/a.png" })
+      expect(JSON.parse(text(added))).toMatchObject({
+        kind: "image",
+        mime: "image/png",
+      })
+      expect(state.images).toHaveLength(1)
+    })
+
+    it("says what to do with the page of a post", async () => {
+      web({ "https://social.test/post/1": page })
+      const url = "https://social.test/post/1"
+      const refused = await call("add_image", { url })
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toMatch(/web page.*add_image without url/)
+    })
+
+    it("gives upload links, one for each image, and adds nothing yet", async () => {
+      const read = async (args: Record<string, unknown>) =>
+        (
+          JSON.parse(text(await call("add_image", args))) as {
+            upload_urls: string[]
+          }
+        ).upload_urls
+      expect(new Set(await read({ upload_count: 3 })).size).toBe(3)
+      expect(uploadClaims).toMatchObject({ kind: "image", folderId: null })
+      expect(await read({})).toHaveLength(1)
+      expect(state.images).toEqual([])
+    })
+
+    it("adds the images that ChatGPT passes from the chat", async () => {
+      const { tools } = await (await connect(true)).listTools()
+      const tool = tools.find((entry) => entry.name === "add_image")
+      expect(tool?._meta).toMatchObject({ "openai/fileParams": ["files"] })
+      // ChatGPT refuses the tool unless each file is declared like this.
+      expect(tool?.inputSchema.properties?.files).toMatchObject({
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            download_url: { type: "string" },
+            file_id: { type: "string" },
+            mime_type: { type: "string" },
+            file_name: { type: "string" },
+          },
+          required: ["download_url", "file_id"],
+        },
+      })
+
+      web({ "https://files.test/1": png, "https://files.test/2": page })
+      const files = [
+        { download_url: "https://files.test/1", file_id: "file_1" },
+        {
+          download_url: "https://files.test/2",
+          file_id: "file_2",
+          file_name: "notes.html",
+        },
+      ]
+      const mixed = JSON.parse(text(await call("add_image", { files }))) as {
+        added: unknown[]
+        failed: unknown[]
+      }
+      expect(mixed.added).toHaveLength(1)
+      expect(mixed.failed).toMatchObject([{ file: "notes.html" }])
+      expect(state.images).toHaveLength(1)
+
+      const none = await call("add_image", { files: files.slice(1) })
+      expect(none.isError).toBe(true)
+    })
+
+    it("refuses two sources, a shared position, and an unknown folder", async () => {
+      const refuse = async (args: Record<string, unknown>) =>
+        expect((await call("add_image", args)).isError).toBe(true)
+      await refuse({ url: "https://cdn.test/a.png", upload_count: 1 })
+      await refuse({ upload_count: 2, x: 1 })
+      await refuse({ folder_id: "nope" })
+      expect(state.images).toEqual([])
     })
 
     it("gives a link that uploads a file to the chosen place", async () => {

@@ -39,11 +39,13 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
 - **Uploads.** An MCP request is too small for most files, and a model would have
-  to write them out as text. `create_image_upload` and `create_video_upload`
+  to write them out as text. `add_image` and `create_video_upload`
   return `PUT /media/upload/<token>` links instead. The encrypted token holds the
   user, place, and asset id. The first upload takes that id for good, so a link
   adds one item at most. It works for an hour even if the user disconnects the
   app, but access to the board is checked again on upload.
+  ChatGPT cannot send files itself, but passes images from the chat as temporary
+  addresses in `files` (`openai/fileParams`). Its docs fix the shape of that field.
 - **Light copies.** The board shows a compressed copy of a heavy image, which the
   web app makes before uploading. Images from MCP have none, so the owner's
   browser makes it (`ensureStill`) when the card first comes into view. The same

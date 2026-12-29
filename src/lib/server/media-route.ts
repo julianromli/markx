@@ -27,7 +27,7 @@ function checkUploadSize(request: Request): Response | null {
 
 /**
  * `PUT /media/upload/:token` adds an image or a video to a board for an AI app,
- * which has no session here. The link, from `create_image_upload` or
+ * which has no session here. The link, from `add_image` or
  * `create_video_upload`, carries the permission.
  */
 async function handleLinkUpload(request: Request): Promise<Response> {

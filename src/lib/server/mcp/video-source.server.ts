@@ -3,6 +3,7 @@ import { CustomSource, Input, MP4, QTFF, WEBM } from "mediabunny"
 import { MAX_VIDEO_BYTES } from "@/lib/markx/image-limits"
 import { assetKey } from "@/lib/server/asset-helpers"
 import { streamVideoAssetForUser } from "@/lib/server/assets.server"
+import { isWebPage } from "@/lib/server/mcp/image-source.server"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
 
@@ -156,9 +157,7 @@ export async function copyVideoFromUrl(
   }
   const { body, headers, status } = response
   const size = Number(headers.get("content-length") ?? 0)
-  const isPage = /^(text\/html|application\/xhtml\+xml)/i.test(
-    headers.get("content-type") ?? ""
-  )
+  const isPage = isWebPage(headers)
   const problem = !response.ok
     ? `the site answered ${status}`
     : isPage || !body || !(size > 0)

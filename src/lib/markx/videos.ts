@@ -5,7 +5,6 @@ import { MAX_MEDIA_LINKS, MAX_VIDEO_BYTES } from "./image-limits"
 import { cacheImageUrl, getCachedImageUrl, sharedAssetUrl } from "./image-urls"
 import {
   OWN_IMAGES,
-  createGifStill,
   createPreview,
   createStillPreview,
   downloadBlob,
@@ -13,7 +12,6 @@ import {
 } from "./images"
 import type { ImageSource, PreparedImage } from "./images"
 import { store } from "./store"
-import type { MediaPatch } from "./store"
 import { getImageBlob, saveImageBlobs } from "./storage"
 import type { BoardImage } from "./types"
 import type { ClipFile, ClipRequest, ClipResult } from "./clip.worker"
@@ -242,8 +240,6 @@ export async function ensureClip(
   if (item.clipId || !imageId || !isPlayable(item)) return
   if (attempted.has(imageId)) return
   attempted.add(imageId)
-  // Cards ask for their still first, and it is usually ready before the clip.
-  const still = stillsInProgress.get(imageId)
 
   const file =
     original ??
@@ -255,22 +251,13 @@ export async function ensureClip(
 
   const clipId = nanoid()
   const assets = [{ imageId: clipId, blob: clip, mime: clip.type }]
-  const patch: MediaPatch = { clipId }
-  if (!item.thumbId && file && isGif(item) && !(await still)) {
-    const made = await createGifStill(file, {
-      width: item.naturalWidth,
-      height: item.naturalHeight,
-    }).catch(() => null)
-    if (made) {
-      patch.thumbId = nanoid()
-      assets.push({ imageId: patch.thumbId, blob: made, mime: made.type })
-      cacheImageUrl(patch.thumbId, made)
-    }
-  }
   await saveMadeAssets(assets)
   cacheImageUrl(clipId, clip)
   // Deleted meanwhile: nothing refers to the files, so the sweep takes them.
-  store.actions.completeMedia(item.id, patch)
+  store.actions.completeMedia(item.id, { clipId })
+  // By now the card may have asked for the still itself.
+  const current = store.getState().images.find(({ id }) => id === item.id)
+  if (current && isGif(current)) await ensureStill(current)
 }
 
 /** Loading can fail in passing, but some videos no browser here can decode. */
@@ -357,6 +344,7 @@ async function makeStill(item: BoardImage): Promise<boolean> {
   ])
   cacheImageUrl(thumbId, preview)
   store.actions.completeMedia(item.id, { thumbId })
+  stillAttempts.delete(item.imageId)
   return true
 }
 

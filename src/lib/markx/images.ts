@@ -160,10 +160,7 @@ export async function createStillPreview(
 }
 
 /** First frame of a GIF, without keeping the full-size frame in memory. */
-export async function createGifStill(
-  file: Blob,
-  natural: Size
-): Promise<Blob | null> {
+async function createGifStill(file: Blob, natural: Size): Promise<Blob | null> {
   const frame = await createImageBitmap(file)
   try {
     return await createStillPreview(frame, natural)

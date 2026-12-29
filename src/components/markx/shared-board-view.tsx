@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { nanoid } from "nanoid"
 import { toast } from "sonner"
+
+import { useNavigate } from "@tanstack/react-router"
 
 import { Board } from "@/components/markx/board"
 import type { BoardApi } from "@/components/markx/board"
@@ -7,6 +10,7 @@ import { AuthDialog } from "@/components/markx/auth-dialog"
 import { ImageViewer } from "@/components/markx/image-viewer-loader"
 import { VideoViewer } from "@/components/markx/video-viewer-loader"
 import { ImageSourceContext } from "@/components/markx/image-source-context"
+import { SharedBoardTools } from "@/components/markx/shared-board-tools"
 import { ShareCta } from "@/components/markx/share-cta"
 import { WorkspaceBoardItem } from "@/components/markx/workspace-board-item"
 import { ZoomDock } from "@/components/markx/zoom-dock"
@@ -14,13 +18,38 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
-import { imageAssetIds } from "@/lib/markx/board-items"
-import type { ImageSource } from "@/lib/markx/images"
-import { isVideo } from "@/lib/markx/video"
+import {
+  applyBookmarkMetadata,
+  buildOptimisticBookmark,
+} from "@/lib/markx/bookmark-meta"
+import { enrichLink } from "@/lib/markx/enrich"
+import {
+  BOOKMARK_SIZE,
+  NOTE_SIZE,
+  findEmptySlot,
+  fitImageToWidth,
+  getBoardItemRect,
+} from "@/lib/markx/geometry"
+import { prepareImage } from "@/lib/markx/images"
+import type { ImageSource, PreparedImage } from "@/lib/markx/images"
+import {
+  UploadRefused,
+  addToBoard,
+  storeForBoard,
+} from "@/lib/markx/shared-board-adds"
+import {
+  isVideoFile,
+  prepareLinkedVideo,
+  prepareVideo,
+} from "@/lib/markx/videos"
+import type { LinkedVideo } from "@/lib/markx/videos"
+import { useWorkspaceGlobalEvents } from "@/components/markx/use-workspace-global-events"
+import { isVideo, videoProvider } from "@/lib/markx/video"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { nextZ } from "@/lib/markx/state"
 import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
 import { sharedBoardEditsStore } from "@/lib/markx/storage"
+import { useMarkxStore } from "@/lib/markx/store"
 import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -57,12 +86,12 @@ const LOGIN_PROMPTS = {
 
 type SharedBoardViewProps = {
   snapshot: SharedBoardSnapshot
-  /** The token used to load this snapshot (for duplicate). */
+  /** The token used to load this snapshot . */
   token: string
   /** "view" = read-only public; "edit" = optimistic editable. */
   mode: "view" | "edit"
-  /** Show the "Duplicate to my workspace" button. Default true. */
-  showDuplicate?: boolean
+  /** Offer signed-in people who do not own the board a shortcut to it. */
+  showAdd?: boolean
   /**
    * When set, shows a "Log in to edit this board" button (top-right) that
    * calls this. Used for an anonymous visitor viewing an edit-enabled link.
@@ -72,7 +101,7 @@ type SharedBoardViewProps = {
   onBack?: () => void
   /**
    * Show the "Make your own" pill (top-right) to anonymous viewers. It opens
-   * the sign-in dialog, then offers to duplicate this board.
+   * the sign-in dialog, then offers a shortcut to this board.
    */
   showCreateCta?: boolean
 }
@@ -102,7 +131,7 @@ function SharedBoard({
   snapshot,
   token,
   mode,
-  showDuplicate = true,
+  showAdd = true,
   onRequestEdit,
   onBack,
   showCreateCta = false,
@@ -175,22 +204,25 @@ function SharedBoard({
     // Logging in to edit loads the board again, maybe with newer content.
     setState(syncEngine.getLoadedState())
     // Every save brings back what others changed meanwhile.
-    return syncEngine.subscribe((_status, authoritative) => {
+    return syncEngine.subscribe((status, authoritative) => {
       if (authoritative) setState(authoritative)
+      if (status === "error") {
+        toast.error("Your changes are not saved", {
+          id: "shared-board-save",
+          description: "You may no longer be able to edit this board.",
+        })
+      }
     })
   }, [syncEngine])
 
   // Edits start from the engine's board, not from the last render, which may
   // not have what the latest save brought in yet.
   const edit = useCallback(
-    (
-      change: (prev: MarkxState) => MarkxState,
-      deletedImageIds: string[] = []
-    ) => {
+    (change: (prev: MarkxState) => MarkxState) => {
       if (!syncEngine) return
       const next = change(syncEngine.getLoadedState())
       setState(next)
-      syncEngine.onStateChange(next, deletedImageIds)
+      syncEngine.onStateChange(next, [])
     },
     [syncEngine]
   )
@@ -215,19 +247,184 @@ function SharedBoard({
     [edit]
   )
 
-  const handleTrashDrop = useCallback(
-    (ids: string[]) => {
-      if (!syncEngine || ids.length === 0) return
-      const idSet = new Set(ids)
-      const deletedImageIds = syncEngine
-        .getLoadedState()
-        .images.filter((i) => idSet.has(i.id))
-        .flatMap(imageAssetIds)
-      edit((prev) => deleteItems(prev, idSet), deletedImageIds)
-      setSelectedIds(new Set())
+  /** A free spot for something the user did not point at. */
+  const findSpot = (size: { width: number; height: number }) => {
+    const bounds = boardApiRef.current?.getViewBounds()
+    if (!bounds || bounds.width === 0 || bounds.height === 0) {
+      return { x: 180, y: 160 }
+    }
+    return findEmptySlot(items.map(getBoardItemRect), bounds, size)
+  }
+
+  const addNote = () => {
+    const id = nanoid()
+    const data = {
+      id,
+      folderId,
+      content: "",
+      color: "yellow",
+      font: "sans",
+      fontSize: "m",
+      ...findSpot(NOTE_SIZE),
+    } as const
+    edit((prev) => addToBoard(prev, { kind: "notes", data }))
+    setSelectedIds(new Set([id]))
+    setEditingNoteId(id)
+  }
+
+  const addLink = async (url: string) => {
+    const id = nanoid()
+    const spot = findSpot(BOOKMARK_SIZE)
+    const bookmark = buildOptimisticBookmark({
+      id,
+      folderId,
+      url,
+      ...spot,
+      z: 0,
+    })
+    if (!bookmark) {
+      toast("That does not look like a link")
+      return
+    }
+    // Others see the card as it is now, so it does not wait for its details.
+    const data = { ...bookmark, enrichStatus: "done" as const }
+    edit((prev) => addToBoard(prev, { kind: "bookmarks", data }))
+    setSelectedIds(new Set([id]))
+    try {
+      const meta = await enrichLink({ data: { url: bookmark.url } })
+      edit((prev) => ({
+        ...prev,
+        bookmarks: prev.bookmarks.map((b) =>
+          b.id === id ? applyBookmarkMetadata(b, meta) : b
+        ),
+      }))
+    } catch {
+      // The link already works; only its title and picture are missing.
+    }
+  }
+
+  // Nothing reaches the board once it is closed, so do not claim that it did.
+  const leftRef = useRef(false)
+  useEffect(() => {
+    leftRef.current = false
+    return () => {
+      leftRef.current = true
+    }
+  }, [])
+
+  const addMedia = async (
+    prepared: PreparedImage | LinkedVideo,
+    spot: { x: number; y: number }
+  ) => {
+    const stored = await storeForBoard(snapshot.boardId, prepared)
+    if (leftRef.current) {
+      throw new UploadRefused(
+        "Some files were not added, because you left the board before they were uploaded"
+      )
+    }
+    const data = { ...stored, id: nanoid(), folderId, ...spot }
+    edit((prev) => addToBoard(prev, { kind: "images", data }))
+    return data.id
+  }
+
+  const addFiles = async (files: File[]) => {
+    const media = files.filter(
+      (file) => file.type.startsWith("image/") || isVideoFile(file)
+    )
+    if (media.length === 0) return
+    const center = boardApiRef.current?.getViewCenter() ?? { x: 200, y: 200 }
+    const progress = toast.loading(
+      media.length === 1 ? "Uploading…" : `Uploading ${media.length} files…`
+    )
+    let problem: string | null = null
+    for (const [index, file] of media.entries()) {
+      try {
+        const prepared = await (
+          isVideoFile(file) ? prepareVideo : prepareImage
+        )(file)
+        if (!prepared) {
+          problem = `Could not add ${file.name} (too large or unsupported)`
+          continue
+        }
+        const { width, height } = fitImageToWidth(
+          prepared.naturalWidth,
+          prepared.naturalHeight
+        )
+        await addMedia(prepared, {
+          x: center.x - width / 2 + index * 24,
+          y: center.y - height / 2 + index * 24,
+        })
+      } catch (error) {
+        const isRefused = error instanceof UploadRefused
+        problem = isRefused ? error.message : `Could not upload ${file.name}`
+        // The others would be refused too.
+        if (isRefused) break
+      }
+    }
+    if (problem) toast.error(problem, { id: progress })
+    else toast.dismiss(progress)
+  }
+
+  const addVideoUrl = async (url: string) => {
+    try {
+      const prepared = await prepareLinkedVideo(url)
+      const size = fitImageToWidth(
+        prepared.naturalWidth,
+        prepared.naturalHeight
+      )
+      const id = await addMedia(prepared, findSpot(size))
+      setSelectedIds(new Set([id]))
+      if (videoProvider(url) === "file") return
+      const meta = await enrichLink({ data: { url } }).catch(() => null)
+      if (!meta) return
+      edit((prev) => ({
+        ...prev,
+        images: prev.images.map((image) =>
+          image.id === id
+            ? {
+                ...image,
+                title: meta.title,
+                ...(meta.imageUrl ? { posterUrl: meta.imageUrl } : {}),
+              }
+            : image
+        ),
+      }))
+    } catch (error) {
+      toast.error(
+        error instanceof UploadRefused
+          ? error.message
+          : "Could not add this video"
+      )
+    }
+  }
+
+  useWorkspaceGlobalEvents({
+    blocked: !editable,
+    editing: editingNoteId != null,
+    mode: "folder",
+    selectedIds,
+    selectedRenamable: false,
+    onAddImages: addFiles,
+    onCreateBookmark: addLink,
+    onDeleteSelection: (ids) => {
+      if (ids.length === 0) return
+      toast(
+        snapshot.role === "owner"
+          ? "Delete this from the folder on your own board"
+          : "Only the owner can delete from this board"
+      )
     },
-    [edit, syncEngine]
-  )
+    onNewFolder: noop,
+    onNewFolderUnavailable: noop,
+    onPasteUrlAtHome: noop,
+    onRedo: noop,
+    onRename: noop,
+    onUndo: noop,
+    onResetInteraction: () => {
+      setSelectedIds(new Set())
+      setEditingNoteId(null)
+    },
+  })
 
   const handleCommitNote = useCallback(
     (id: string, content: string) =>
@@ -271,46 +468,47 @@ function SharedBoard({
     [askToLogIn, isGuest, items]
   )
 
-  // Duplicate into the logged-in viewer's own workspace.
-  const [duplicating, setDuplicating] = useState(false)
-  const handleDuplicate = useCallback(async () => {
-    if (!session.user) {
-      toast.message("Log in to duplicate this board to your workspace.")
-      return
-    }
-    setDuplicating(true)
+  const navigate = useNavigate()
+  const store = useMarkxStore()
+  const [adding, setAdding] = useState(false)
+  const addToMyBoard = async () => {
+    setAdding(true)
     try {
-      const { loadWorkspace } = await import("@/lib/server/workspace")
-      const ws = await loadWorkspace()
-      if (!ws) {
-        toast.error("Could not load your workspace.")
+      const { addBoardShortcut } = await import("@/lib/server/shared-board")
+      const { boardId } = snapshot
+      const result = await addBoardShortcut({
+        data: token ? { token } : { boardId },
+      })
+      if (!result.ok) {
+        toast.error(
+          result.reason === "own_board"
+            ? "This board is already yours."
+            : "This board is no longer shared."
+        )
         return
       }
-      const { duplicateSharedBoardToWorkspace } =
-        await import("@/lib/server/shared-board")
-      const result = await duplicateSharedBoardToWorkspace({
-        data: { token, baseVersion: ws.version },
-      })
-      if (result.ok) {
-        toast.success("Board duplicated to your workspace.")
-      } else if (result.reason === "conflict") {
-        toast.error("Your workspace changed. Try again.")
-      } else {
-        toast.error(result.message)
-      }
+      // Home would only notice at its next check for changes.
+      await store
+        .getSyncEngine()
+        ?.adoptNewerCloudIfClean()
+        .catch(() => false)
+      toast.success(
+        result.isNew ? "Added to your board." : "Already on your board.",
+        {
+          description: result.isNew
+            ? "Its owner can see that you added it."
+            : undefined,
+          action: { label: "Open", onClick: () => void navigate({ to: "/" }) },
+        }
+      )
     } catch {
-      toast.error("Could not duplicate.")
+      toast.error("Could not add this board.")
     } finally {
-      setDuplicating(false)
+      setAdding(false)
     }
-  }, [session.user, token])
+  }
 
-  // The toast action fires after the post-login re-render, so read the
-  // latest handleDuplicate (with the signed-in session) through a ref.
-  const duplicateRef = useRef(handleDuplicate)
-  useEffect(() => {
-    duplicateRef.current = handleDuplicate
-  }, [handleDuplicate])
+  const canAdd = showAdd && Boolean(session.user) && snapshot.role !== "owner"
   const showCta =
     showCreateCta && !onRequestEdit && !session.isPending && !session.user
 
@@ -367,7 +565,7 @@ function SharedBoard({
           "absolute top-3 left-3 z-30 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl bg-white/85 px-3 py-2 text-sm shadow-sm outline outline-1 outline-black/5 backdrop-blur",
           // Leave room for the top-right CTA (its width + an 8px gap) so a long
           // title truncates instead of sliding under it.
-          (showCta || onRequestEdit) &&
+          (showCta || onRequestEdit || canAdd) &&
             "max-w-[calc(100%-1.5rem-var(--share-cta-w)-0.5rem)] [--share-cta-w:10rem] sm:[--share-cta-w:15.5rem]"
         )}
       >
@@ -385,20 +583,26 @@ function SharedBoard({
         <span className="min-w-0 truncate text-base font-medium">
           {snapshot.title}
         </span>
-        <span className="shrink-0 whitespace-nowrap text-ink-muted">
+        <span
+          className={cn(
+            "shrink-0 whitespace-nowrap text-ink-muted",
+            // On a phone the title needs the room next to the button.
+            canAdd && "max-sm:hidden"
+          )}
+        >
           {editable ? "· shared board" : "· read-only"}
         </span>
       </div>
-      {showDuplicate && session.user ? (
+      {canAdd ? (
         <Button
           variant="outline"
           size="sm"
           className="absolute top-3 right-3 z-30"
-          onClick={handleDuplicate}
-          disabled={duplicating}
+          onClick={() => void addToMyBoard()}
+          disabled={adding}
         >
-          {duplicating ? <Spinner /> : null}
-          Duplicate to my workspace
+          {adding ? <Spinner /> : null}
+          Add to my board
         </Button>
       ) : null}
       {onRequestEdit ? (
@@ -421,10 +625,10 @@ function SharedBoard({
         {...LOGIN_PROMPTS[loginPrompt]}
         onLoggedIn={() => {
           if (loginPrompt !== "create") return
-          toast.success("You're in. Start from a copy of this board?", {
+          toast.success("You're in. Keep this board on yours?", {
             action: {
-              label: "Duplicate",
-              onClick: () => void duplicateRef.current(),
+              label: "Add",
+              onClick: () => void addToMyBoard(),
             },
           })
         }}
@@ -437,7 +641,6 @@ function SharedBoard({
         onMoveItems={handleMoveItems}
         onResizeItem={handleResizeItem}
         onOpenItem={handleOpenItem}
-        onTrashDrop={handleTrashDrop}
         renderItem={renderItem}
         trashRef={trashRef}
         editingId={editingNoteId ?? undefined}
@@ -454,6 +657,14 @@ function SharedBoard({
           zoomStore={zoomStore}
         />
       )}
+      {editable ? (
+        <SharedBoardTools
+          onAddNote={addNote}
+          onAddLink={(url) => void addLink(url)}
+          onAddFiles={(files) => void addFiles(files)}
+          onAddVideoUrl={(url) => void addVideoUrl(url)}
+        />
+      ) : null}
       <ImageViewer
         image={viewed && !isVideo(viewed) ? viewed : null}
         onClose={() => setViewedImageId(null)}
@@ -465,6 +676,8 @@ function SharedBoard({
     </div>
   )
 }
+
+function noop() {}
 
 /* ---------------- pure state transforms ---------------- */
 
@@ -518,18 +731,6 @@ function updateNote(
   return {
     ...state,
     notes: state.notes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-  }
-}
-
-function deleteItems(state: MarkxState, idSet: Set<string>): MarkxState {
-  const keep = <T extends { id: string }>(arr: T[]): T[] =>
-    arr.filter((it) => !idSet.has(it.id))
-  return {
-    ...state,
-    bookmarks: keep(state.bookmarks),
-    notes: keep(state.notes),
-    images: keep(state.images),
-    folders: keep(state.folders),
   }
 }
 

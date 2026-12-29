@@ -7,6 +7,7 @@ import {
   generateShareToken,
   isUniqueViolation,
   mergeBoardSave,
+  restoreForEditor,
   withFreshShareToken,
 } from "@/lib/server/shared-board.server"
 import { parseSharedBoardAssetPath } from "@/lib/server/shared-board-asset"
@@ -107,6 +108,47 @@ describe("mergeBoardSave", () => {
     expect(mergeBoardSave({ state, baseVersion: 1 }, board({ a: 0 }), 1)).toBe(
       state
     )
+  })
+})
+
+describe("restoreForEditor", () => {
+  const note = (id: string, folderId: string | null, content = "") => ({
+    id,
+    folderId,
+    content,
+    color: "yellow" as const,
+    font: "sans" as const,
+    fontSize: "m" as const,
+    x: 0,
+    y: 0,
+    z: 1,
+  })
+  const folder = { id: "f", name: "Board", x: 0, y: 0, z: 1 }
+  const cloud = {
+    ...createEmptyState(),
+    folders: [folder],
+    notes: [note("a", "f"), note("b", "f"), note("c", "f")],
+  }
+
+  it("keeps edits and new items, but not deletes or moves elsewhere", () => {
+    const edited = {
+      ...cloud,
+      // "b" is deleted, "c" moved to Home, "new" added.
+      notes: [note("a", "f", "edited"), note("c", null), note("new", "f")],
+    }
+    expect(restoreForEditor(edited, cloud, "f").notes).toEqual([
+      note("a", "f", "edited"),
+      note("new", "f"),
+      note("b", "f"),
+      note("c", "f"),
+    ])
+  })
+
+  it("leaves the owner's folder as it is", () => {
+    const edited = { ...cloud, folders: [{ ...folder, shortcutTo: "/s/x" }] }
+    expect(restoreForEditor(edited, cloud, "f").folders).toEqual([folder])
+    const deleted = { ...cloud, folders: [] }
+    expect(restoreForEditor(deleted, cloud, "f").folders).toEqual([folder])
   })
 })
 

@@ -104,7 +104,7 @@ export async function loadSharedBoardSnapshotForGuest(
   token: string
 ): Promise<SharedBoardSnapshot | null> {
   const board = await loadPublicBoard(token)
-  if (!board) return null
+  if (!board || board.slice.folders.length === 0) return null
   return {
     boardId: board.boardId,
     title: board.title,

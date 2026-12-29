@@ -8,10 +8,14 @@ export async function uploadLargeVideo(input: {
   imageId: string
   mime: string
   blob: Blob
+  boardId?: string
 }): Promise<UploadResult> {
   const token = await getAuthToken()
+  const board = input.boardId
+    ? `?board=${encodeURIComponent(input.boardId)}`
+    : ""
   const response = await fetch(
-    `${VIDEO_UPLOAD_PATH}${encodeURIComponent(input.imageId)}`,
+    `${VIDEO_UPLOAD_PATH}${encodeURIComponent(input.imageId)}${board}`,
     {
       method: "PUT",
       headers: {

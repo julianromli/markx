@@ -65,7 +65,8 @@ export function usePreviewUrl({
     assetId === undefined
       ? undefined
       : source.kind === "link"
-        ? sharedAssetUrl(source.token, assetId)
+        ? // The link has no file added in this tab until the board is saved.
+          (getCachedImageUrl(assetId) ?? sharedAssetUrl(source.token, assetId))
         : getCachedImageUrl(assetId)
   const pending = assetId !== undefined && readyUrl === undefined
 

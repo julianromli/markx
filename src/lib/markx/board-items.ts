@@ -84,7 +84,9 @@ export function moveTargets(
     current.mode === "folder" &&
     (bookmarkIds.length === 0 || canLiveIn("bookmark", { mode: "home" }))
   const folders = state.folders.filter(
-    (folder) => current.mode === "home" || folder.id !== current.folderId
+    (folder) =>
+      !folder.shortcutTo &&
+      (current.mode === "home" || folder.id !== current.folderId)
   )
   return { home, folders }
 }
@@ -284,6 +286,7 @@ export function describeContentsSentence(counts: ContentCounts): string {
 export type OpenIntent =
   | { type: "edit-note"; id: string }
   | { type: "open-folder"; folderId: string }
+  | { type: "open-shortcut"; boardId: string }
   | { type: "open-url"; url: string }
   | { type: "view-image"; id: string }
   | { type: "none" }
@@ -294,7 +297,9 @@ export function openIntent(state: MarkxState, id: string): OpenIntent {
     case "note":
       return { type: "edit-note", id }
     case "folder":
-      return { type: "open-folder", folderId: id }
+      return item.data.shortcutTo
+        ? { type: "open-shortcut", boardId: item.data.shortcutTo }
+        : { type: "open-folder", folderId: id }
     case "bookmark":
       return { type: "open-url", url: item.data.url }
     case "image":

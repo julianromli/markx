@@ -90,6 +90,7 @@ async function openDevice(
       },
     },
     assets: {
+      reportStorage: vi.fn(),
       upload: async () => ({ ok: true }),
       fetch: async () => undefined,
     },

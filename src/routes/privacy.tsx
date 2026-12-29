@@ -110,9 +110,9 @@ function PrivacyPage() {
           <li>
             <Term>Feedback.</Term> If you send feedback while signed in, we
             store your message, any screenshot you attach, your account ID,
-            email address, browser version, and the type of page you sent it
-            from. We use it to improve markx and to reply to you, and may use AI
-            tools to read and sort it.
+            email address, browser and device type, and the type of page you
+            sent it from. We use it to improve markx and to reply to you, and
+            may use AI tools to read and sort it.
           </li>
           <li>
             <Term>Technical data.</Term> Our servers process IP addresses and

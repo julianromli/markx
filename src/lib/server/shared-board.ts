@@ -1,3 +1,7 @@
+import {
+  addBoardShortcutForUser,
+  leaveBoardForUser,
+} from "@/lib/server/board-shortcut.server"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { z } from "zod"
@@ -6,6 +10,7 @@ import { authMiddleware, requireUser } from "@/lib/auth/middleware"
 import { markxStateSchema } from "@/lib/markx/schema"
 import { SHARE_COVER_STYLES } from "@/lib/markx/share-cover"
 import type {
+  AddShortcutResult,
   SharedBoardAccessView,
   SharedBoardMeta,
   SharedBoardSaveResult,
@@ -18,7 +23,6 @@ import {
   createSharedBoardForUser,
   deleteSharedBoardForUser,
   fetchSharedBoardImageForUser,
-  duplicateSharedBoardToWorkspaceForUser,
   getSharedBoardAccessForUser,
   listMySharedBoardsForUser,
   listSharedWithMeForUser,
@@ -41,7 +45,6 @@ import {
   recordSharedBoardView,
 } from "@/lib/server/public-board.server"
 import type { CreateSharedBoardResult } from "@/lib/server/shared-board.server"
-import type { SaveResult } from "@/lib/server/workspace-helpers"
 
 export type { CreateSharedBoardResult }
 
@@ -140,27 +143,29 @@ export const acceptEditorLink = createServerFn({ method: "POST" })
     return acceptEditorLinkForUser(user.id, user.email, data.token)
   })
 
-const duplicateSchema = z.object({
-  token: z.string(),
-  baseVersion: z.number().int().positive(),
-})
+const shortcutSchema = z.union([
+  z.object({ token: z.string() }),
+  z.object({ boardId: z.string() }),
+])
 
-/** Duplicate a shared board into the caller's workspace as a new folder. */
-export const duplicateSharedBoardToWorkspace = createServerFn({
-  method: "POST",
-})
+/** Put a shortcut to someone else's board on the caller's Home. */
+export const addBoardShortcut = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(duplicateSchema)
-  .handler(async ({ data, context }): Promise<SaveResult> => {
+  .validator(shortcutSchema)
+  .handler(async ({ data, context }): Promise<AddShortcutResult> => {
     const user = requireUser(context)
-    return duplicateSharedBoardToWorkspaceForUser(
-      user.id,
-      data.token,
-      data.baseVersion
-    )
+    return addBoardShortcutForUser(user, data)
   })
 
 const boardIdSchema = z.object({ boardId: z.string() })
+
+/** Leave a board that someone else shared with the caller. */
+export const leaveSharedBoard = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(boardIdSchema)
+  .handler(async ({ data, context }): Promise<void> => {
+    await leaveBoardForUser(requireUser(context).id, data.boardId)
+  })
 
 /** Manage-access view for the owner: the single link + members. */
 export const getSharedBoardAccess = createServerFn({ method: "GET" })
@@ -276,14 +281,18 @@ export const listSharedWithMe = createServerFn({ method: "GET" })
     return listSharedWithMeForUser(user.id)
   })
 
-/** Boards owned by the caller (folderId → boardId, for "shared" folder badges). */
-export const listMySharedBoards = createServerFn({ method: "GET" })
+/** What Home shows about sharing: the caller's shared folders, and the names of
+ * the boards that shortcuts open. */
+export const listBoardsForHome = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(
-    async ({
-      context,
-    }): Promise<{ folderId: string; boardId: string; title: string }[]> => {
-      const user = requireUser(context)
-      return listMySharedBoardsForUser(user.id)
+  .handler(async ({ context }) => {
+    const user = requireUser(context)
+    const [mine, withMe] = await Promise.all([
+      listMySharedBoardsForUser(user.id),
+      listSharedWithMeForUser(user.id),
+    ])
+    return {
+      mine: mine.map(({ folderId, boardId }) => ({ folderId, boardId })),
+      titles: withMe.map(({ boardId, title }) => ({ boardId, title })),
     }
-  )
+  })

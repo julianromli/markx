@@ -28,11 +28,11 @@ vi.mock("@/lib/server/shared-board", () => ({
 vi.mock("@/components/markx/shared-board-view", () => ({
   SharedBoardView: (props: {
     mode: string
-    showDuplicate?: boolean
+    showAdd?: boolean
     onRequestEdit?: () => void
   }) => (
     <div data-testid="board" data-mode={props.mode}>
-      {props.showDuplicate ? "duplicate" : null}
+      {props.showAdd ? "add" : null}
       {props.onRequestEdit ? (
         <button onClick={props.onRequestEdit}>Log in to edit</button>
       ) : null}
@@ -65,7 +65,7 @@ it("lets a guest view an edit link, and asks to log in only on request", async (
   render(<Page />)
   const board = await screen.findByTestId("board")
   expect(board.dataset.mode).toBe("view")
-  expect(board.textContent).not.toContain("duplicate")
+  expect(board.textContent).not.toContain("add")
   expect(screen.queryByRole("dialog")).toBeNull()
 
   fireEvent.click(screen.getByRole("button", { name: "Log in to edit" }))

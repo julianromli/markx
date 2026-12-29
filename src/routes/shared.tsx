@@ -1,11 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import type { CSSProperties } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import type { SharedWithMeBoard } from "@/lib/markx/shared-board"
-import { listSharedWithMe } from "@/lib/server/shared-board"
+import { useMarkxStore } from "@/lib/markx/store"
+import { leaveSharedBoard, listSharedWithMe } from "@/lib/server/shared-board"
 import { privateHead } from "@/lib/site-meta"
 
 export const Route = createFileRoute("/shared")({
@@ -33,6 +35,26 @@ function SharedWithMeRoute() {
     }
   }, [])
 
+  const store = useMarkxStore()
+  const [leaving, setLeaving] = useState<string | null>(null)
+  const leave = async ({ boardId, title }: SharedWithMeBoard) => {
+    setLeaving(boardId)
+    try {
+      await leaveSharedBoard({ data: { boardId } })
+      setBoards((rows) => rows?.filter((row) => row.boardId !== boardId))
+      toast.success(`You left “${title}”.`)
+      // Its shortcut is gone from Home too.
+      await store
+        .getSyncEngine()
+        ?.adoptNewerCloudIfClean()
+        .catch(() => false)
+    } catch {
+      toast.error("Could not leave this board.")
+    } finally {
+      setLeaving(null)
+    }
+  }
+
   if (boards === undefined) {
     return (
       <div className="flex h-svh items-center justify-center bg-white">
@@ -58,7 +80,7 @@ function SharedWithMeRoute() {
       ) : boards.length === 0 ? (
         <p className="text-sm text-ink-muted">
           No one has shared a board with you yet. When someone shares a board
-          and you accept an edit link, the board appears here.
+          and you open an edit link or add it to your board, it appears here.
         </p>
       ) : (
         <ul className="space-y-2">
@@ -78,6 +100,15 @@ function SharedWithMeRoute() {
                   Shared by {b.ownerEmail}
                 </p>
               </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="ml-auto"
+                disabled={leaving !== null}
+                onClick={() => void leave(b)}
+              >
+                Leave
+              </Button>
               <Button
                 size="sm"
                 onClick={() =>

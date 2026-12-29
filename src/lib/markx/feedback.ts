@@ -36,17 +36,17 @@ export function screenshotError(file: File): string | null {
 const feedbackSchema = z.object({
   type: z.enum(FEEDBACK_TYPES),
   message: z.string().trim().min(1).max(MAX_FEEDBACK_LENGTH),
-  /**
-   * Route pattern, such as `/folder/$folderId`. Never the real address, which
-   * can hold a share token.
-   */
-  page: z.string().max(100).optional(),
+  // Route pattern of a page that has the form. Anything else is left out: a
+  // real address can hold a share token.
+  page: z.enum(["/", "/folder/$folderId"]).optional().catch(undefined),
   screenshot: screenshotSchema.optional(),
 })
 export type FeedbackInput = z.infer<typeof feedbackSchema>
 
 /** Feedback travels as `FormData`, so the screenshot is sent as it is. */
-export function feedbackToFormData(input: FeedbackInput): FormData {
+export function feedbackToFormData(
+  input: Omit<FeedbackInput, "page"> & { page?: string }
+): FormData {
   const data = new FormData()
   data.set("type", input.type)
   data.set("message", input.message)

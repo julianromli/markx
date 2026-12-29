@@ -58,6 +58,7 @@ function makeEngineDeps(
       overwrite: vi.fn(),
     },
     assets: {
+      reportStorage: vi.fn(),
       upload: vi.fn(async () => ({ ok: true })),
       fetch: vi.fn(async () => undefined),
     },

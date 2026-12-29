@@ -200,8 +200,7 @@ export function VideoCard({
   const needsOriginal = !clipId || (hasSource && !playsClip)
 
   // Only once it is in view: a large board mounts many cards at once.
-  const needsStill =
-    source.kind === "own" && isVideo(media) && !media.thumbId && !!imageId
+  const needsStill = source.kind === "own" && !media.thumbId && !!imageId
   useEffect(preloadPlayer, [])
   const isOwnFile = source.kind === "own" && !!imageId
   useEffect(() => {
@@ -256,7 +255,7 @@ export function VideoCard({
       }}
       {...hoverHandlers}
     >
-      {needsStill && !noStill ? (
+      {needsStill && !gif && !noStill ? (
         <div aria-hidden className="media-placeholder absolute inset-0" />
       ) : null}
       <Still media={media} moving={movingGif} noStill={noStill} />

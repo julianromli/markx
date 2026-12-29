@@ -10,10 +10,15 @@ import {
   uploadImageAssetForUser,
 } from "@/lib/server/assets.server"
 import { VIEW_LINK_TTL_S, createMediaPath } from "@/lib/server/media.server"
-import { findSharedBoardImageForUser } from "@/lib/server/shared-board.server"
+import {
+  findOwnerForEditor,
+  findSharedBoardImageForUser,
+} from "@/lib/server/shared-board.server"
 
 const uploadSchema = z.object({
   imageId: z.string().min(1),
+  /** The shared board it is for; its owner then stores the file. */
+  boardId: z.string().min(1).nullable(),
   file: z
     .file()
     .max(MAX_IMAGE_BYTES, "Image exceeds the 20 MB upload limit")
@@ -34,11 +39,19 @@ const uploadSchema = z.object({
 export const uploadImageAsset = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((data: FormData) =>
-    uploadSchema.parse({ imageId: data.get("imageId"), file: data.get("file") })
+    uploadSchema.parse({
+      imageId: data.get("imageId"),
+      boardId: data.get("boardId"),
+      file: data.get("file"),
+    })
   )
   .handler(async ({ data, context }) => {
     const user = requireUser(context)
-    return uploadImageAssetForUser(user.id, data)
+    const { imageId, boardId, file } = data
+    if (!boardId) return uploadImageAssetForUser(user.id, { imageId, file })
+    const owner = await findOwnerForEditor(user.id, boardId)
+    if (!owner) return { ok: false as const, reason: "not_editor" as const }
+    return uploadImageAssetForUser(owner, { imageId, file, onlyNew: true })
   })
 
 const mediaLinkSchema = z.object({

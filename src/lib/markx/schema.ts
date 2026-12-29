@@ -23,6 +23,11 @@ const folderSchema = z.object({
   // A color this version does not know must not lock anyone out of their
   // workspace, so it counts as no color.
   color: folderColorSchema.optional().catch(undefined),
+  shortcutTo: z
+    .string()
+    .regex(/^[\w-]{1,64}$/)
+    .optional()
+    .catch(undefined),
   x: z.number(),
   y: z.number(),
   z: z.number(),

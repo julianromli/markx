@@ -38,14 +38,7 @@ import { readPendingBoardViews } from "@/lib/server/board-views.server"
 import type { BoardViews } from "@/lib/server/board-views.server"
 import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
 import { forgetPublicBoards } from "@/lib/server/public-board-cache.server"
-import { ASSET_COPY_CONCURRENCY, assetKey } from "@/lib/server/asset-helpers"
-import { mapWithConcurrency } from "@/lib/concurrency"
-import { imageAssetIds } from "@/lib/markx/board-items"
-import {
-  parseWorkspaceState,
-  toConflictResult,
-} from "@/lib/server/workspace-helpers"
-import type { SaveResult } from "@/lib/server/workspace-helpers"
+import { parseWorkspaceState } from "@/lib/server/workspace-helpers"
 
 /** Avatars the share dialog shows. */
 const MAX_VIEWER_SEEDS = 6
@@ -140,6 +133,32 @@ export function applySliceToOwner(
     ],
     hasOnboarded: ownerState.hasOnboarded,
     zCounter: Math.max(ownerState.zCounter, slice.zCounter),
+  }
+}
+
+/**
+ * Only the owner deletes from a board, or changes the folder itself. Bring
+ * back what an editor's version of it left out or moved elsewhere.
+ */
+export function restoreForEditor(
+  edited: MarkxState,
+  cloud: MarkxState,
+  folderId: string
+): MarkxState {
+  const restore = <T extends { id: string; folderId: string | null }>(
+    items: T[],
+    before: T[]
+  ): T[] => {
+    const kept = items.filter((item) => item.folderId === folderId)
+    const ids = new Set(kept.map((item) => item.id))
+    return [...kept, ...before.filter((item) => !ids.has(item.id))]
+  }
+  return {
+    ...edited,
+    folders: cloud.folders,
+    bookmarks: restore(edited.bookmarks, cloud.bookmarks),
+    notes: restore(edited.notes, cloud.notes),
+    images: restore(edited.images, cloud.images),
   }
 }
 
@@ -283,7 +302,8 @@ export async function createSharedBoardForUser(
       return { ok: false, reason: "error", message: "Workspace not found" }
     }
     const state = parseWorkspaceState(workspace.state)
-    if (!state.folders.some((f) => f.id === input.folderId)) {
+    const folder = state.folders.find((f) => f.id === input.folderId)
+    if (!folder || folder.shortcutTo) {
       return { ok: false, reason: "folder_not_found" }
     }
     const existing = await db
@@ -321,6 +341,86 @@ export async function createSharedBoardForUser(
   })
 }
 
+const isLinkOn = or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
+
+/**
+ * What `userId` may do on a board without its link. An editor stays one until
+ * the owner removes them. A viewer also needs the link to be on.
+ */
+export async function roleOnBoard(
+  db: Pick<Database, "select">,
+  board: { id: string; ownerUserId: string },
+  userId: string
+): Promise<SharedBoardRole | null> {
+  if (board.ownerUserId === userId) return "owner"
+  const rows = await db
+    .select({
+      role: sharedBoardMembers.role,
+      isLinkOn: sql<boolean>`coalesce(${isLinkOn}, false)`,
+    })
+    .from(sharedBoardMembers)
+    .leftJoin(
+      sharedBoardLinks,
+      eq(sharedBoardLinks.boardId, sharedBoardMembers.boardId)
+    )
+    .where(
+      and(
+        eq(sharedBoardMembers.boardId, board.id),
+        eq(sharedBoardMembers.userId, userId)
+      )
+    )
+    .limit(1)
+  const member = rows.at(0)
+  if (member?.role === "editor") return "editor"
+  return member?.isLinkOn ? "viewer" : null
+}
+
+/** Who owns the board, if `userId` may add files to it. */
+export async function findOwnerForEditor(
+  userId: string,
+  boardId: string
+): Promise<string | null> {
+  return withDb(async ({ db }) => {
+    const rows = await db
+      .select({ id: sharedBoards.id, ownerUserId: sharedBoards.ownerUserId })
+      .from(sharedBoards)
+      .where(eq(sharedBoards.id, boardId))
+      .limit(1)
+    const board = rows.at(0)
+    const role = board && (await roleOnBoard(db, board, userId))
+    return role === "owner" || role === "editor" ? board!.ownerUserId : null
+  })
+}
+
+/** Remember someone who put the board on their Home. Editors stay editors. */
+export async function addViewerForUser(
+  user: { id: string; email: string },
+  boardId: string
+): Promise<void> {
+  await withDb(({ db }) =>
+    db
+      .insert(sharedBoardMembers)
+      .values({ boardId, userId: user.id, email: user.email, role: "viewer" })
+      .onConflictDoNothing()
+  )
+}
+
+export async function removeMembership(
+  userId: string,
+  boardId: string
+): Promise<void> {
+  await withDb(({ db }) =>
+    db
+      .delete(sharedBoardMembers)
+      .where(
+        and(
+          eq(sharedBoardMembers.boardId, boardId),
+          eq(sharedBoardMembers.userId, userId)
+        )
+      )
+  )
+}
+
 export async function loadSharedBoardSnapshotForCaller(
   token: string,
   callerUserId: string | null
@@ -329,29 +429,12 @@ export async function loadSharedBoardSnapshotForCaller(
   if (!loaded) return null
   const { board, link } = loaded
   const slice = await loadBoardSlice(board.id)
-  if (!slice) return null
+  // The owner can delete the folder without ending the share.
+  if (!slice || slice.slice.folders.length === 0) return null
 
-  let role: SharedBoardRole | null = null
-  if (callerUserId) {
-    if (callerUserId === board.ownerUserId) {
-      role = "owner"
-    } else {
-      const memberRows = await withDb(async ({ db }) =>
-        db
-          .select({ role: sharedBoardMembers.role })
-          .from(sharedBoardMembers)
-          .where(
-            and(
-              eq(sharedBoardMembers.boardId, board.id),
-              eq(sharedBoardMembers.userId, callerUserId)
-            )
-          )
-          .limit(1)
-      )
-      if (memberRows.length > 0) role = "editor"
-    }
-  }
-
+  const role = callerUserId
+    ? await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
+    : null
   const access: SharedBoardAccess = link.allowEdit ? "edit" : "view"
 
   return {
@@ -361,7 +444,8 @@ export async function loadSharedBoardSnapshotForCaller(
     version: board.version,
     updatedAt: slice.updatedAt,
     access,
-    requiresLogin: access === "edit" && role === null,
+    requiresLogin:
+      access === "edit" && !(role === "owner" || role === "editor"),
     role,
     callerUserId: callerUserId ?? undefined,
   }
@@ -372,27 +456,11 @@ export async function loadSharedBoardByIdForCaller(
   boardId: string
 ): Promise<SharedBoardSnapshot | null> {
   const slice = await loadBoardSlice(boardId)
-  if (!slice) return null
+  // The owner can delete the folder without ending the share.
+  if (!slice || slice.slice.folders.length === 0) return null
   const board = slice.board
 
-  let role: SharedBoardRole | null = null
-  if (callerUserId === board.ownerUserId) {
-    role = "owner"
-  } else {
-    const memberRows = await withDb(async ({ db }) =>
-      db
-        .select({ role: sharedBoardMembers.role })
-        .from(sharedBoardMembers)
-        .where(
-          and(
-            eq(sharedBoardMembers.boardId, boardId),
-            eq(sharedBoardMembers.userId, callerUserId)
-          )
-        )
-        .limit(1)
-    )
-    if (memberRows.length > 0) role = "editor"
-  }
+  const role = await withDb(({ db }) => roleOnBoard(db, board, callerUserId))
   if (!role) return null
 
   return {
@@ -401,7 +469,7 @@ export async function loadSharedBoardByIdForCaller(
     state: slice.slice,
     version: board.version,
     updatedAt: slice.updatedAt,
-    access: "edit",
+    access: role === "viewer" ? "view" : "edit",
     requiresLogin: false,
     role,
     callerUserId,
@@ -463,12 +531,7 @@ export function findSharedBoardImageByToken(token: string, imageId: string) {
       db
         .select({ boardId: sharedBoardLinks.boardId })
         .from(sharedBoardLinks)
-        .where(
-          and(
-            eq(sharedBoardLinks.token, token),
-            or(sharedBoardLinks.allowRead, sharedBoardLinks.allowEdit)
-          )
-        )
+        .where(and(eq(sharedBoardLinks.token, token), isLinkOn))
     )
   )
 }
@@ -481,7 +544,7 @@ export async function fetchSharedBoardImageByToken(
   return streamPrivateAsset(await findSharedBoardImageByToken(token, imageId))
 }
 
-/** Image of a shared board, for its owner or an editor. */
+/** Image of a shared board, for its owner or a member (`roleOnBoard`). */
 export function findSharedBoardImageForUser(
   callerUserId: string,
   boardId: string,
@@ -497,14 +560,23 @@ export function findSharedBoardImageForUser(
           db
             .select({ boardId: sharedBoardMembers.boardId })
             .from(sharedBoardMembers)
-            .where(eq(sharedBoardMembers.userId, callerUserId))
+            .leftJoin(
+              sharedBoardLinks,
+              eq(sharedBoardLinks.boardId, sharedBoardMembers.boardId)
+            )
+            .where(
+              and(
+                eq(sharedBoardMembers.userId, callerUserId),
+                or(eq(sharedBoardMembers.role, "editor"), isLinkOn)
+              )
+            )
         )
       )
     )
   )
 }
 
-/** Serve an image of a shared board to its owner or an editor. */
+/** Serve an image of a shared board to its owner or a member. */
 export async function fetchSharedBoardImageForUser(
   callerUserId: string,
   boardId: string,
@@ -554,22 +626,11 @@ export async function saveSharedBoardForUser(
       return { ok: false, reason: "error", message: "Board not found" }
     }
 
-    const isOwner = board.ownerUserId === userId
-    if (!isOwner) {
-      const memberRows = await db
-        .select()
-        .from(sharedBoardMembers)
-        .where(
-          and(
-            eq(sharedBoardMembers.boardId, input.boardId),
-            eq(sharedBoardMembers.userId, userId)
-          )
-        )
-        .limit(1)
-      if (memberRows.length === 0) {
-        return { ok: false, reason: "error", message: "Not an editor" }
-      }
+    const role = await roleOnBoard(db, board, userId)
+    if (role !== "owner" && role !== "editor") {
+      return { ok: false, reason: "error", message: "Not an editor" }
     }
+    const isOwner = role === "owner"
 
     const outcome = await db.transaction(async (tx) => {
       const lockedBoardRows = await tx
@@ -593,11 +654,12 @@ export async function saveSharedBoardForUser(
       const ownerState = parseWorkspaceState(workspace.state)
       const folderId = lockedBoard.folderId
       const cloudSlice = extractSlice(ownerState, folderId)
-      const sliceToWrite = mergeBoardSave(
-        input,
-        cloudSlice,
-        lockedBoard.version
-      )
+      // Deleted by its owner. Items added now would be out of anyone's sight.
+      if (cloudSlice.folders.length === 0) return { kind: "not_found" as const }
+      const merged = mergeBoardSave(input, cloudSlice, lockedBoard.version)
+      const sliceToWrite = isOwner
+        ? merged
+        : restoreForEditor(merged, cloudSlice, folderId)
 
       const newState = applySliceToOwner(ownerState, folderId, sliceToWrite)
 
@@ -641,7 +703,7 @@ export async function saveSharedBoardForUser(
         tx,
         lockedBoard.ownerUserId,
         newState,
-        input.deletedImageIds
+        isOwner ? input.deletedImageIds : undefined
       )
 
       return {
@@ -700,160 +762,6 @@ export async function acceptEditorLinkForUser(
         set: { role: "editor", email },
       })
     return { boardId: link.boardId }
-  })
-}
-
-export async function duplicateSharedBoardToWorkspaceForUser(
-  userId: string,
-  token: string,
-  baseVersion: number
-): Promise<SaveResult> {
-  const loaded = await loadBoardByToken(token)
-  if (!loaded) {
-    return { ok: false, reason: "error", message: "Board not found" }
-  }
-  const slice = await loadBoardSlice(loaded.board.id)
-  if (!slice) {
-    return { ok: false, reason: "error", message: "Board not found" }
-  }
-  const sourceFolder = slice.slice.folders.at(0)
-
-  return withDb(async ({ db }) => {
-    const wsRows = await db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.userId, userId))
-      .limit(1)
-    const workspace = wsRows.at(0)
-    if (!workspace) {
-      return { ok: false, reason: "error", message: "Workspace not found" }
-    }
-    const state = parseWorkspaceState(workspace.state)
-
-    const newFolderId = crypto.randomUUID()
-    const nextZ = state.zCounter + 1
-    const newFolder = {
-      id: newFolderId,
-      name: sourceFolder?.name ?? loaded.board.title,
-      ...(sourceFolder?.color && { color: sourceFolder.color }),
-      x: 0,
-      y: 0,
-      z: nextZ,
-    }
-    const newBookmarks = slice.slice.bookmarks.map((b) => ({
-      ...b,
-      id: crypto.randomUUID(),
-      folderId: newFolderId,
-    }))
-    const newNotes = slice.slice.notes.map((n) => ({
-      ...n,
-      id: crypto.randomUUID(),
-      folderId: newFolderId,
-    }))
-    const sourceAssetIds = slice.slice.images.flatMap(imageAssetIds)
-    const newAssetIds = new Map(
-      sourceAssetIds.map((id) => [id, crypto.randomUUID() as string])
-    )
-    const newImages = slice.slice.images.map((i) => ({
-      ...i,
-      id: crypto.randomUUID(),
-      folderId: newFolderId,
-      imageId: newAssetIds.get(i.imageId) ?? i.imageId,
-      ...(i.thumbId ? { thumbId: newAssetIds.get(i.thumbId) } : {}),
-      ...(i.clipId ? { clipId: newAssetIds.get(i.clipId) } : {}),
-    }))
-
-    // Copy image blobs from the owner's R2 keys into the caller's namespace.
-    const { env } = await import("cloudflare:workers")
-    const ownerAssetRows = await db
-      .select()
-      .from(assets)
-      .where(
-        and(
-          eq(assets.userId, loaded.board.ownerUserId),
-          inArray(assets.id, sourceAssetIds)
-        )
-      )
-
-    const copied = await mapWithConcurrency(
-      ownerAssetRows,
-      ASSET_COPY_CONCURRENCY,
-      async (source) => {
-        const id = newAssetIds.get(source.id)
-        if (!id) return null
-        const objectKey = assetKey(userId, id)
-        try {
-          const obj = await env.MARKX_BUCKET.get(source.objectKey)
-          if (!obj) return null
-          await env.MARKX_BUCKET.put(objectKey, obj.body, {
-            httpMetadata: { contentType: source.mime },
-          })
-          return { id, userId, objectKey, mime: source.mime }
-        } catch {
-          // Skip images that fail to copy.
-          return null
-        }
-      }
-    )
-    const newAssetRows = copied.filter((row) => row !== null)
-    // A clip may still be uploading. Without it, the board plays the original.
-    const copiedIds = new Set(newAssetRows.map((row) => row.id))
-    const copiedImages = newImages.map(({ clipId, ...image }) =>
-      clipId && copiedIds.has(clipId) ? { ...image, clipId } : image
-    )
-
-    const newState: MarkxState = {
-      folders: [...state.folders, newFolder],
-      bookmarks: [...state.bookmarks, ...newBookmarks],
-      notes: [...state.notes, ...newNotes],
-      images: [...state.images, ...copiedImages],
-      hasOnboarded: state.hasOnboarded,
-      zCounter: nextZ,
-    }
-
-    const updated = await db.transaction(async (tx) => {
-      const rows = await tx
-        .update(workspaces)
-        .set({
-          state: newState,
-          version: baseVersion + 1,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(workspaces.userId, userId),
-            eq(workspaces.version, baseVersion)
-          )
-        )
-        .returning({
-          version: workspaces.version,
-          updatedAt: workspaces.updatedAt,
-        })
-      if (rows.length === 0) return null
-      if (newAssetRows.length > 0) {
-        await tx.insert(assets).values(newAssetRows).onConflictDoNothing()
-      }
-      return rows[0]
-    })
-
-    if (!updated) {
-      const cloudRows = await db
-        .select()
-        .from(workspaces)
-        .where(eq(workspaces.userId, userId))
-        .limit(1)
-      return cloudRows.length > 0
-        ? toConflictResult(cloudRows[0])
-        : { ok: false, reason: "error", message: "Workspace not found" }
-    }
-
-    await publishWorkspaceVersion(userId, updated.version)
-    return {
-      ok: true,
-      version: updated.version,
-      updatedAt: updated.updatedAt.toISOString(),
-      state: newState,
-    }
   })
 }
 
@@ -1012,7 +920,13 @@ export async function listSharedWithMeForUser(
       })
       .from(sharedBoardMembers)
       .innerJoin(sharedBoards, eq(sharedBoards.id, sharedBoardMembers.boardId))
-      .where(eq(sharedBoardMembers.userId, userId))
+      .leftJoin(sharedBoardLinks, eq(sharedBoardLinks.boardId, sharedBoards.id))
+      .where(
+        and(
+          eq(sharedBoardMembers.userId, userId),
+          or(eq(sharedBoardMembers.role, "editor"), isLinkOn)
+        )
+      )
     return rows.map((r) => ({
       boardId: r.boardId,
       title: r.title,

@@ -25,6 +25,15 @@ describe("parseFeedback", () => {
     })
   })
 
+  it("keeps a route pattern but never a real address", () => {
+    const page = (value: string) =>
+      parseFeedback(
+        feedbackToFormData({ type: "bug", message: "hi", page: value })
+      ).page
+    expect(page("/folder/$folderId")).toBe("/folder/$folderId")
+    expect(page("/s/secret-token")).toBeUndefined()
+  })
+
   it("keeps the screenshot", () => {
     expect(parse({ screenshot: image(5) }).screenshot?.size).toBe(5)
   })

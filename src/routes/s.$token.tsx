@@ -62,6 +62,7 @@ function shareHead({ title, description, url, imageUrl }: SharedBoardMeta) {
 
 function SharedBoardRoute() {
   const { token } = Route.useParams()
+  const navigate = useNavigate()
   const session = useAuthSession()
   const [snapshot, setSnapshot] = useState<
     SharedBoardSnapshot | null | undefined
@@ -120,8 +121,7 @@ function SharedBoardRoute() {
   // Resolve whether the caller can edit and whether they need to log in first.
   const role = snapshot?.role ?? null
   const canEdit = snapshot != null && (role === "owner" || role === "editor")
-  const needsAccept =
-    snapshot != null && snapshot.access === "edit" && role === null
+  const needsAccept = snapshot != null && snapshot.access === "edit" && !canEdit
 
   // When the edit link is held by a logged-in non-member, accept automatically.
   // This also runs right after a login through the dialog below.
@@ -147,8 +147,9 @@ function SharedBoardRoute() {
         snapshot={snapshot}
         token={token}
         mode={canEdit ? "edit" : "view"}
+        onBack={session.user ? () => void navigate({ to: "/" }) : undefined}
         // A signed-in visitor of an edit link is about to join the board.
-        showDuplicate={!needsAccept}
+        showAdd={!needsAccept}
         onRequestEdit={
           needsAccept && !session.isPending && !session.user
             ? () => setAuthOpen(true)

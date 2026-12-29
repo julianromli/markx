@@ -11,6 +11,7 @@ import { ToolError } from "@/lib/server/mcp/tool-error"
 import {
   applySliceToOwner,
   extractSlice,
+  roleOnBoard,
 } from "@/lib/server/shared-board.server"
 import { parseWorkspaceState } from "@/lib/server/workspace-helpers"
 
@@ -28,7 +29,7 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0]
 const NO_BOARD_ACCESS =
   "That shared board does not exist or you are not an editor of it. Call list_shared_boards to see the boards you can edit."
 
-/** Resolve a board the user owns or was added to as an editor. */
+/** Resolve a board the user can change: their own, or as an editor. */
 async function requireBoardAccess(
   db: Pick<Database, "select">,
   userId: string,
@@ -52,7 +53,8 @@ async function requireBoardAccess(
     .where(
       and(
         eq(sharedBoardMembers.boardId, boardId),
-        eq(sharedBoardMembers.userId, userId)
+        eq(sharedBoardMembers.userId, userId),
+        eq(sharedBoardMembers.role, "editor")
       )
     )
     .limit(1)
@@ -61,14 +63,40 @@ async function requireBoardAccess(
   return board
 }
 
-export async function loadBoard(target: BoardTarget): Promise<{
+/** Resolve a board the user can open, also as a viewer. */
+async function requireBoardToRead(
+  db: Pick<Database, "select">,
+  userId: string,
+  boardId: string
+): Promise<typeof sharedBoards.$inferSelect> {
+  const rows = await db
+    .select()
+    .from(sharedBoards)
+    .where(eq(sharedBoards.id, boardId))
+    .limit(1)
+  const board = rows.at(0)
+  if (!board || !(await roleOnBoard(db, board, userId))) {
+    throw new ToolError(NO_BOARD_ACCESS)
+  }
+  return board
+}
+
+export async function loadBoard(
+  target: BoardTarget,
+  /** Set when nothing will be changed, so that viewers can use it too. */
+  options?: { readOnly: true }
+): Promise<{
   state: MarkxState
   /** Who the board, its items, and its image files belong to. */
   ownerUserId: string
 }> {
   return withDb(async ({ db }) => {
     const board = target.boardId
-      ? await requireBoardAccess(db, target.userId, target.boardId)
+      ? await (options?.readOnly ? requireBoardToRead : requireBoardAccess)(
+          db,
+          target.userId,
+          target.boardId
+        )
       : null
     const ownerUserId = board?.ownerUserId ?? target.userId
     const row = (
@@ -84,6 +112,11 @@ export async function loadBoard(target: BoardTarget): Promise<{
       state: board ? extractSlice(state, board.folderId) : state,
     }
   })
+}
+
+function itemIds(state: MarkxState): string[] {
+  const { folders, bookmarks, notes, images } = state
+  return [...folders, ...bookmarks, ...notes, ...images].map(({ id }) => id)
 }
 
 async function lockWorkspace(tx: Transaction, userId: string) {
@@ -139,6 +172,19 @@ export async function mutateBoard<T>(
       const visible = board ? extractSlice(before, board.folderId) : before
       const { state, result, removedImageIds } = mutate(visible)
       if (state === visible) return { result, version: null }
+      if (board && board.ownerUserId !== target.userId) {
+        const kept = new Set(itemIds(state))
+        if (itemIds(visible).some((id) => !kept.has(id))) {
+          throw new ToolError(
+            "Nothing was deleted: only the owner of a shared board can delete from it."
+          )
+        }
+        if (JSON.stringify(state.folders) !== JSON.stringify(visible.folders)) {
+          throw new ToolError(
+            "Nothing was changed: only the owner can change the folder of a shared board."
+          )
+        }
+      }
 
       const after = board
         ? applySliceToOwner(before, board.folderId, state)

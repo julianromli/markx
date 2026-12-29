@@ -14,7 +14,7 @@ async function requestObject(key: string, init: RequestInit): Promise<void> {
     accessKeyId,
     secretAccessKey,
     service: "s3",
-    region: "ap-southeast-1",
+    region: /([a-z]+-[a-z]+-\d)\.aws/.exec(env.FEEDBACK_STORAGE_URL)?.[1],
     retries: 2,
   })
   const response = await client.fetch(

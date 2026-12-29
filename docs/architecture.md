@@ -38,6 +38,18 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
   work on the host that issued them.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
+- **Uploads.** An MCP request is too small for most files, and a model would have
+  to write them out as text. For files, `add_image` and `add_video` return
+  `PUT /media/upload/<token>` links instead. The encrypted token holds the user,
+  place, and asset id. The first upload takes that id for good, so a link adds
+  one item at most. It works for an hour even if the user disconnects the app,
+  but access to the board is checked again on upload. ChatGPT cannot send files
+  itself, but passes files from the chat as temporary addresses in `files`
+  (`openai/fileParams`). Its docs fix the shape of that field.
+- **Light copies.** The board shows a compressed copy of a heavy image, which the
+  web app makes before uploading. Images from MCP have none, so the owner's
+  browser makes it (`ensureStill`) when the card first comes into view. The same
+  goes for images from before these copies existed.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
 
@@ -71,6 +83,24 @@ their saves can still overwrite other people's changes.
 The result is sent back, so an editor sees other people's changes after each
 save or on reopening the board. There is no polling.
 
+Editors cannot delete. The server puts back whatever an editor's save leaves out
+(`restoreForEditor`), and refuses deletes through MCP. Only the owner deletes.
+
+Files that an editor adds go to the owner's storage. They are uploaded before the
+item goes on the board, because there is no upload queue for someone else's files.
+
+"Add to my board" puts a shortcut on someone's Home: a folder with `shortcutTo`,
+the board's id. It has no content, so nothing is copied and no storage is used.
+The person also becomes a member with the role `viewer`, which the owner sees in
+the share dialog. A viewer can open the board while its link is on, also after
+the link got a new address (`roleOnBoard`). An editor can until they are removed.
+People leave a board under "Shared with me", which also removes the shortcut.
+Home gives shortcuts the board's current name (`nameShortcuts`), in the same
+request that loads which folders are shared.
+
+Several `assets` rows can have the same `object_key`: boards used to be copied,
+and equal files are stored once. The cleanup deletes a file with its last row.
+
 Edits are also kept in IndexedDB, per user, until the server confirms them. If
 the tab closes before that, the next visit to the board merges and sends them.
 
@@ -93,6 +123,22 @@ needs 1. Without pictures, or if drawing fails, the site's default image is used
   unshared.
 - The Wrangler version in this repo cannot draw covers locally yet, so
   development shows the default image.
+
+## Stored files
+
+Images and videos live in R2, with a row in `assets` for each.
+
+- **Uploading** claims the id with a soft-deleted row, sends the file to R2, and
+  then marks the row as in use. No database connection is held meanwhile. A
+  failed upload leaves its row to the cleanup, which takes files a week after
+  they were removed or abandoned. Never delete the file on failure: a retry may
+  have stored it by then.
+- **Storage limit.** An account can store `STORAGE_LIMIT_BYTES` (2 GB), counted
+  from `assets.size`. A file stored before migration `0011_asset_size` counts as
+  empty until its size is filled in from R2. The browser warns from 90% on. Removed files stop counting
+  at once, but they may only take the same amount again. When the limit is
+  reached, boards still save and new files stay on the device. Files that others
+  add to a shared board through MCP count for its owner.
 
 ## Videos
 
@@ -126,13 +172,9 @@ compare them one by one.
   links redirect here for videos, so one can play for up to an hour after its
   link is turned off.
 - **MCP** offers `get_video`, which gives a stored file a download link for an
-  hour, and two ways to add a video. `add_video` links to a video service, or
-  copies a public file to R2; a file it cannot copy plays from its own address.
-  `create_video_upload` returns a `PUT /media/upload/<token>` link for a file on
-  the user's computer, because an MCP request is too small for one. The token
-  holds the user, place, and asset id. The first upload takes that id for good,
-  so a link adds one video at most. It works for an hour even if the user
-  disconnects the app, but access to the board is checked again on upload.
+  hour, and `add_video`. That links to a video service, or copies a public file
+  to R2; a file it cannot copy plays from its own address. For files, see
+  **Uploads** under [MCP server](#mcp-server).
 - **Videos from MCP** arrive as a bare file. The server reads their dimensions
   with Mediabunny; the owner's browser makes the stills of cards that come
   into view, four at a time, and the clip when it first plays. Until then the
@@ -183,6 +225,10 @@ Some settings are not in the code. Production and preview must have the same:
 - Migration `0010_connection_limits` sets the time limits of queries on the role
   that runs it. The app must use that role, or its own role needs the same `ALTER ROLE`
   statements, as `markx_preview` does.
+- Requests for a sign-in code are limited per email address and per network by
+  the Worker (`otp-send-rate-limit.ts`), counted in `code_requests`. Neon Auth also answers directly, without
+  the Worker, so these limits do not stop a determined attacker. Each code is an
+  email, and the email service has a daily limit.
 - Neon Auth has email and password turned off. People sign in with email codes.
 
 ## Branch previews

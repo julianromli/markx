@@ -14,6 +14,7 @@ vi.mock("@/lib/db/client", () => ({
 vi.mock("cloudflare:workers", () => ({ env: fake.env }))
 
 const queries: string[] = []
+const updated: unknown[][] = []
 let rows: unknown[][] = []
 let dbDown = false
 const requests: Request[] = []
@@ -21,18 +22,21 @@ let answer: (request: Request) => Response
 
 beforeEach(() => {
   queries.length = 0
+  updated.length = 0
   requests.length = 0
   rows = []
   dbDown = false
   answer = () => new Response(null, { status: 204 })
   Object.assign(fake.env, {
-    FEEDBACK_STORAGE_URL: "https://storage.test/feedback",
+    FEEDBACK_STORAGE_URL:
+      "https://br-x.storage.c-1.us-east-2.aws.test/feedback",
     FEEDBACK_STORAGE_KEY_NAME: "THE_KEY",
     THE_KEY: "id:secret",
   })
-  fake.db = drizzle((sql) => {
+  fake.db = drizzle((sql, params) => {
     if (dbDown) return Promise.reject(new Error("down"))
     queries.push(sql)
+    if (sql.startsWith("update")) updated.push(params)
     return Promise.resolve({ rows: sql.startsWith("select") ? rows : [] })
   })
   vi.stubGlobal("fetch", (request: Request) => {
@@ -56,11 +60,11 @@ describe("saveFeedbackForUser", () => {
     await save(screenshot)
     expect(requests).toHaveLength(1)
     expect(requests[0].method).toBe("PUT")
-    expect(requests[0].url).toMatch(
-      /^https:\/\/storage\.test\/feedback\/[\w-]{21}\.png$/
-    )
+    expect(requests[0].url).toMatch(/\.test\/feedback\/[\w-]{21}\.png$/)
     expect(requests[0].headers.get("content-type")).toBe("image/png")
-    expect(requests[0].headers.get("authorization")).toContain("Credential=id/")
+    expect(requests[0].headers.get("authorization")).toMatch(
+      /Credential=id\/\d+\/us-east-2\/s3\//
+    )
     expect(queries).toHaveLength(1)
   })
 
@@ -103,7 +107,7 @@ describe("cleanupSolvedScreenshotsIfDue", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {})
     await cleanupSolvedScreenshotsIfDue(sunday)
     expect(requests).toHaveLength(2)
-    expect(queries.filter((sql) => sql.startsWith("update"))).toHaveLength(1)
+    expect(updated).toEqual([[null, "b"]])
     expect(logged).toHaveBeenCalledOnce()
     logged.mockRestore()
   })

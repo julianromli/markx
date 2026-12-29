@@ -1,19 +1,15 @@
-import { describe, expect, it } from "vitest"
+import { PgDialect } from "drizzle-orm/pg-core"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   checkOtpSendRateLimit,
   clientIpFromHeaders,
 } from "./otp-send-rate-limit"
 
-function otpSendRequest(ipHeader: Record<string, string>): Request {
-  return new Request(
-    "https://markx.app/api/auth/email-otp/send-verification-otp",
-    {
-      method: "POST",
-      headers: ipHeader,
-    }
-  )
-}
+const db = vi.hoisted(() => ({ execute: vi.fn() }))
+vi.mock("@/lib/db/client", () => ({
+  withDb: (run: (connection: unknown) => unknown) => run({ db }),
+}))
 
 describe("clientIpFromHeaders", () => {
   it("prefers cf-connecting-ip, then x-forwarded-for, then x-real-ip", () => {
@@ -44,38 +40,53 @@ describe("clientIpFromHeaders", () => {
 })
 
 describe("checkOtpSendRateLimit", () => {
-  it("allows the first OTP send per IP, then returns 429", async () => {
-    const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`
-    const first = checkOtpSendRateLimit(
-      otpSendRequest({ "cf-connecting-ip": ip })
-    )
-    expect(first).toBeNull()
+  /** The keys a request is counted under. */
+  async function keysFor(ip: string, body: string): Promise<string[]> {
+    await checkOtpSendRateLimit(new Headers({ "cf-connecting-ip": ip }), body)
+    const query = new PgDialect().sqlToQuery(db.execute.mock.lastCall?.[0])
+    return query.params[0] as string[]
+  }
+  const askFor = (email: string) => JSON.stringify({ email, type: "sign-in" })
 
-    const second = checkOtpSendRateLimit(
-      otpSendRequest({ "cf-connecting-ip": ip })
-    )
-    expect(second).not.toBeNull()
-    expect(second?.status).toBe(429)
-    expect(second?.headers.get("Retry-After")).toMatch(/^\d+$/)
-
-    const body: { message: string; code: string } = await second!.json()
-    expect(body.code).toBe("TOO_MANY_REQUESTS")
-    expect(body.message).toMatch(/wait/i)
+  beforeEach(() => {
+    db.execute.mockReset().mockResolvedValue({ rows: [] })
   })
 
-  it("rate-limits IPs independently", () => {
-    const a = `198.51.100.${Math.floor(Math.random() * 200) + 1}`
-    const b = `198.51.100.${Math.floor(Math.random() * 200) + 1}`
-    if (a === b) return
+  it("counts an address the same from any network, however it is written", async () => {
+    const first = await keysFor("203.0.113.1", askFor("a@example.com"))
+    const second = await keysFor("203.0.113.2", askFor(" A@Example.com "))
+    expect(first).toHaveLength(4)
+    expect(second.slice(2)).toEqual(first.slice(2))
+    expect(second.slice(0, 2)).not.toEqual(first.slice(0, 2))
+    expect(JSON.stringify(first)).not.toMatch(/example|203/)
+  })
 
-    expect(
-      checkOtpSendRateLimit(otpSendRequest({ "cf-connecting-ip": a }))
-    ).toBeNull()
-    expect(
-      checkOtpSendRateLimit(otpSendRequest({ "cf-connecting-ip": b }))
-    ).toBeNull()
-    expect(
-      checkOtpSendRateLimit(otpSendRequest({ "cf-connecting-ip": a }))?.status
-    ).toBe(429)
+  it("counts an IPv6 /64 as one network", async () => {
+    const one = await keysFor("2001:db8:0:7::1", "")
+    expect(await keysFor("2001:0db8:0000:0007:a:b:c:d", "")).toEqual(one)
+    expect(await keysFor("2001:db8::7:0:0:0:1", "")).toEqual(one)
+    expect(await keysFor("2001:db8::8:0:0:0:1", "")).not.toEqual(one)
+    expect(await keysFor("2001:db8::1", "")).not.toEqual(one)
+  })
+
+  it("says how long to wait", async () => {
+    db.execute.mockImplementation(async (query) => {
+      const keys = new PgDialect().sqlToQuery(query).params[0] as string[]
+      return { rows: keys.map((key) => ({ key, count: 9, wait: 1800 })) }
+    })
+    const response = await checkOtpSendRateLimit(
+      new Headers(),
+      askFor("a@example.com")
+    )
+    expect(response?.status).toBe(429)
+    expect(response?.headers.get("Retry-After")).toBe("1800")
+    expect(await response?.json()).toMatchObject({
+      message: "Please wait 30 minutes before requesting another code.",
+    })
+  })
+
+  it("still sends a code when the count fails", async () => {
+    db.execute.mockRejectedValue(new Error("unavailable"))
+    expect(await checkOtpSendRateLimit(new Headers(), "not json")).toBeNull()
   })
 })

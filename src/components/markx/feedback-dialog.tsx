@@ -115,6 +115,8 @@ export function FeedbackDialog({
               id="feedback-message"
               className="max-h-60 min-h-28"
               value={message}
+              // Edits made now would be lost once it is sent.
+              readOnly={sending}
               maxLength={MAX_FEEDBACK_LENGTH}
               placeholder={TYPES[type].placeholder}
               onChange={(e) => setMessage(e.target.value)}

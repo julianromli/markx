@@ -7,6 +7,11 @@ export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
  */
 export const MAX_VIDEO_BYTES = 95 * 1000 * 1000
 
+/** Images and videos an account can store. */
+export const STORAGE_LIMIT_BYTES = 2_000_000_000
+/** Warn from here on. */
+export const STORAGE_WARNING_BYTES = 0.9 * STORAGE_LIMIT_BYTES
+
 /** Most temporary links one request may ask for. */
 export const MAX_MEDIA_LINKS = 50
 

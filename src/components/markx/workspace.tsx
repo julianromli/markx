@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router"
+import { Navigate, useNavigate } from "@tanstack/react-router"
 import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple"
 import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -247,38 +247,6 @@ export function Workspace(props: WorkspaceProps) {
     return () => window.clearTimeout(timer)
   }, [actions, props, state.bookmarks])
 
-  const handleSearchSelect = useCallback(
-    (result: SearchResult) => {
-      if (result.kind === "folder") {
-        void navigate({
-          to: "/folder/$folderId",
-          params: { folderId: result.id },
-        })
-        return
-      }
-      requestItemFocus(result.id)
-      const here =
-        result.location.mode === props.mode &&
-        (result.location.mode === "home" ||
-          (props.mode === "folder" &&
-            result.location.folderId === props.folderId))
-      if (here) {
-        const id = takeItemFocusRequest(() => true)
-        if (!id) return
-        setSelectedIds(new Set([id]))
-        boardApiRef.current?.centerOn(id)
-        return
-      }
-      if (result.location.mode === "home") void navigate({ to: "/" })
-      else
-        void navigate({
-          to: "/folder/$folderId",
-          params: { folderId: result.location.folderId },
-        })
-    },
-    [navigate, props]
-  )
-
   useEffect(() => {
     if (emptyStateTimerRef.current != null) {
       clearTimeout(emptyStateTimerRef.current)
@@ -316,6 +284,9 @@ export function Workspace(props: WorkspaceProps) {
     if (mode === "home") {
       for (const [id, counts] of allFolderContents(state)) {
         labels.set(id, describeContents(counts))
+      }
+      for (const { id, shortcutTo } of state.folders) {
+        if (shortcutTo) labels.set(id, "Shared board")
       }
     }
     const previous = folderLabelsRef.current
@@ -378,6 +349,9 @@ export function Workspace(props: WorkspaceProps) {
             params: { folderId: intent.folderId },
           })
           return
+        case "open-shortcut":
+          void navigate({ to: intent.path })
+          return
         case "open-url":
           window.open(intent.url, "_blank", "noopener,noreferrer")
           return
@@ -390,6 +364,35 @@ export function Workspace(props: WorkspaceProps) {
       }
     },
     [actions, navigate, rememberFocus, state]
+  )
+
+  const handleSearchSelect = useCallback(
+    (result: SearchResult) => {
+      if (result.kind === "folder") {
+        openItem(result.id)
+        return
+      }
+      requestItemFocus(result.id)
+      const here =
+        result.location.mode === props.mode &&
+        (result.location.mode === "home" ||
+          (props.mode === "folder" &&
+            result.location.folderId === props.folderId))
+      if (here) {
+        const id = takeItemFocusRequest(() => true)
+        if (!id) return
+        setSelectedIds(new Set([id]))
+        boardApiRef.current?.centerOn(id)
+        return
+      }
+      if (result.location.mode === "home") void navigate({ to: "/" })
+      else
+        void navigate({
+          to: "/folder/$folderId",
+          params: { folderId: result.location.folderId },
+        })
+    },
+    [navigate, openItem, props]
   )
 
   /** Toast with an Undo that reverts exactly this step, if still latest. */
@@ -748,7 +751,10 @@ export function Workspace(props: WorkspaceProps) {
         simple={simple}
         interacting={dragging}
         editing={editingNoteId === item.id}
-        shared={item.kind === "folder" && sharedBoardByFolder.has(item.id)}
+        shared={
+          item.kind === "folder" &&
+          (Boolean(item.data.shortcutTo) || sharedBoardByFolder.has(item.id))
+        }
         folderContentsLabel={
           item.kind === "folder" ? folderContentLabels.get(item.id) : undefined
         }
@@ -855,6 +861,7 @@ export function Workspace(props: WorkspaceProps) {
   if (props.mode === "folder" && !folder && !initialSyncBlocked) {
     return <MissingFolder key={props.folderId} />
   }
+  if (folder?.shortcutTo) return <Navigate to={folder.shortcutTo} replace />
 
   return (
     <AppShell
@@ -933,6 +940,11 @@ export function Workspace(props: WorkspaceProps) {
           selectedOpenable={selectedOpenable}
           selectedRenamable={selectedRenamable}
           canMove={canMoveSelection}
+          canShare={
+            selectedIds.size === 1 &&
+            selectedItem?.kind === "folder" &&
+            !selectedItem.data.shortcutTo
+          }
           onCreateFolder={(point) =>
             openNewFolderDialog(pointInView(point, FOLDER_SIZE))
           }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { useNavigate } from "@tanstack/react-router"
+
 import { Board } from "@/components/markx/board"
 import type { BoardApi } from "@/components/markx/board"
 import { AuthDialog } from "@/components/markx/auth-dialog"
@@ -14,7 +16,6 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SignInIcon } from "@phosphor-icons/react/dist/csr/SignIn"
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft"
-import { imageAssetIds } from "@/lib/markx/board-items"
 import type { ImageSource } from "@/lib/markx/images"
 import { isVideo } from "@/lib/markx/video"
 import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
@@ -57,12 +58,12 @@ const LOGIN_PROMPTS = {
 
 type SharedBoardViewProps = {
   snapshot: SharedBoardSnapshot
-  /** The token used to load this snapshot (for duplicate). */
+  /** The token used to load this snapshot . */
   token: string
   /** "view" = read-only public; "edit" = optimistic editable. */
   mode: "view" | "edit"
-  /** Show the "Duplicate to my workspace" button. Default true. */
-  showDuplicate?: boolean
+  /** Offer signed-in people who do not own the board a shortcut to it. */
+  showAdd?: boolean
   /**
    * When set, shows a "Log in to edit this board" button (top-right) that
    * calls this. Used for an anonymous visitor viewing an edit-enabled link.
@@ -72,7 +73,7 @@ type SharedBoardViewProps = {
   onBack?: () => void
   /**
    * Show the "Make your own" pill (top-right) to anonymous viewers. It opens
-   * the sign-in dialog, then offers to duplicate this board.
+   * the sign-in dialog, then offers a shortcut to this board.
    */
   showCreateCta?: boolean
 }
@@ -102,7 +103,7 @@ function SharedBoard({
   snapshot,
   token,
   mode,
-  showDuplicate = true,
+  showAdd = true,
   onRequestEdit,
   onBack,
   showCreateCta = false,
@@ -183,14 +184,11 @@ function SharedBoard({
   // Edits start from the engine's board, not from the last render, which may
   // not have what the latest save brought in yet.
   const edit = useCallback(
-    (
-      change: (prev: MarkxState) => MarkxState,
-      deletedImageIds: string[] = []
-    ) => {
+    (change: (prev: MarkxState) => MarkxState) => {
       if (!syncEngine) return
       const next = change(syncEngine.getLoadedState())
       setState(next)
-      syncEngine.onStateChange(next, deletedImageIds)
+      syncEngine.onStateChange(next, [])
     },
     [syncEngine]
   )
@@ -213,20 +211,6 @@ function SharedBoard({
     (id: string, rect: { x: number; width: number; height: number }) =>
       edit((prev) => resizeItem(prev, id, rect)),
     [edit]
-  )
-
-  const handleTrashDrop = useCallback(
-    (ids: string[]) => {
-      if (!syncEngine || ids.length === 0) return
-      const idSet = new Set(ids)
-      const deletedImageIds = syncEngine
-        .getLoadedState()
-        .images.filter((i) => idSet.has(i.id))
-        .flatMap(imageAssetIds)
-      edit((prev) => deleteItems(prev, idSet), deletedImageIds)
-      setSelectedIds(new Set())
-    },
-    [edit, syncEngine]
   )
 
   const handleCommitNote = useCallback(
@@ -271,46 +255,35 @@ function SharedBoard({
     [askToLogIn, isGuest, items]
   )
 
-  // Duplicate into the logged-in viewer's own workspace.
-  const [duplicating, setDuplicating] = useState(false)
-  const handleDuplicate = useCallback(async () => {
-    if (!session.user) {
-      toast.message("Log in to duplicate this board to your workspace.")
-      return
-    }
-    setDuplicating(true)
+  const navigate = useNavigate()
+  const [adding, setAdding] = useState(false)
+  const addToMyBoard = async () => {
+    setAdding(true)
     try {
-      const { loadWorkspace } = await import("@/lib/server/workspace")
-      const ws = await loadWorkspace()
-      if (!ws) {
-        toast.error("Could not load your workspace.")
+      const { addBoardShortcut } = await import("@/lib/server/shared-board")
+      const { boardId } = snapshot
+      const result = await addBoardShortcut({
+        data: token ? { token } : { boardId },
+      })
+      if (!result.ok) {
+        toast.error(
+          result.reason === "own_board"
+            ? "This board is already yours."
+            : "This board is no longer shared."
+        )
         return
       }
-      const { duplicateSharedBoardToWorkspace } =
-        await import("@/lib/server/shared-board")
-      const result = await duplicateSharedBoardToWorkspace({
-        data: { token, baseVersion: ws.version },
-      })
-      if (result.ok) {
-        toast.success("Board duplicated to your workspace.")
-      } else if (result.reason === "conflict") {
-        toast.error("Your workspace changed. Try again.")
-      } else {
-        toast.error(result.message)
-      }
+      toast.success(
+        result.isNew ? "Added to your board." : "Already on your board.",
+        { action: { label: "Open", onClick: () => void navigate({ to: "/" }) } }
+      )
     } catch {
-      toast.error("Could not duplicate.")
+      toast.error("Could not add this board.")
     } finally {
-      setDuplicating(false)
+      setAdding(false)
     }
-  }, [session.user, token])
+  }
 
-  // The toast action fires after the post-login re-render, so read the
-  // latest handleDuplicate (with the signed-in session) through a ref.
-  const duplicateRef = useRef(handleDuplicate)
-  useEffect(() => {
-    duplicateRef.current = handleDuplicate
-  }, [handleDuplicate])
   const showCta =
     showCreateCta && !onRequestEdit && !session.isPending && !session.user
 
@@ -389,16 +362,16 @@ function SharedBoard({
           {editable ? "· shared board" : "· read-only"}
         </span>
       </div>
-      {showDuplicate && session.user ? (
+      {showAdd && session.user && snapshot.role !== "owner" ? (
         <Button
           variant="outline"
           size="sm"
           className="absolute top-3 right-3 z-30"
-          onClick={handleDuplicate}
-          disabled={duplicating}
+          onClick={() => void addToMyBoard()}
+          disabled={adding}
         >
-          {duplicating ? <Spinner /> : null}
-          Duplicate to my workspace
+          {adding ? <Spinner /> : null}
+          Add to my board
         </Button>
       ) : null}
       {onRequestEdit ? (
@@ -421,10 +394,10 @@ function SharedBoard({
         {...LOGIN_PROMPTS[loginPrompt]}
         onLoggedIn={() => {
           if (loginPrompt !== "create") return
-          toast.success("You're in. Start from a copy of this board?", {
+          toast.success("You're in. Keep this board on yours?", {
             action: {
-              label: "Duplicate",
-              onClick: () => void duplicateRef.current(),
+              label: "Add",
+              onClick: () => void addToMyBoard(),
             },
           })
         }}
@@ -437,7 +410,8 @@ function SharedBoard({
         onMoveItems={handleMoveItems}
         onResizeItem={handleResizeItem}
         onOpenItem={handleOpenItem}
-        onTrashDrop={handleTrashDrop}
+        // There is no trash here. The owner deletes on their own board.
+        onTrashDrop={noop}
         renderItem={renderItem}
         trashRef={trashRef}
         editingId={editingNoteId ?? undefined}
@@ -465,6 +439,8 @@ function SharedBoard({
     </div>
   )
 }
+
+function noop() {}
 
 /* ---------------- pure state transforms ---------------- */
 
@@ -518,18 +494,6 @@ function updateNote(
   return {
     ...state,
     notes: state.notes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-  }
-}
-
-function deleteItems(state: MarkxState, idSet: Set<string>): MarkxState {
-  const keep = <T extends { id: string }>(arr: T[]): T[] =>
-    arr.filter((it) => !idSet.has(it.id))
-  return {
-    ...state,
-    bookmarks: keep(state.bookmarks),
-    notes: keep(state.notes),
-    images: keep(state.images),
-    folders: keep(state.folders),
   }
 }
 

@@ -32,29 +32,13 @@ import type {
 } from "@/lib/markx/shared-board"
 import {
   reconcileAssetRows,
-  reserveAssets,
   streamPrivateAsset,
 } from "@/lib/server/assets.server"
 import { readPendingBoardViews } from "@/lib/server/board-views.server"
 import type { BoardViews } from "@/lib/server/board-views.server"
-import {
-  noteAssetPurgeDue,
-  publishWorkspaceVersion,
-} from "@/lib/server/edge-kv.server"
-import { ASSET_RETENTION_MS } from "@/lib/markx/image-limits"
+import { publishWorkspaceVersion } from "@/lib/server/edge-kv.server"
 import { forgetPublicBoards } from "@/lib/server/public-board-cache.server"
-import {
-  ASSET_COPY_CONCURRENCY,
-  R2_DELETE_LIMIT,
-  assetKey,
-} from "@/lib/server/asset-helpers"
-import { mapWithConcurrency } from "@/lib/concurrency"
-import { imageAssetIds } from "@/lib/markx/board-items"
-import {
-  parseWorkspaceState,
-  toConflictResult,
-} from "@/lib/server/workspace-helpers"
-import type { SaveResult } from "@/lib/server/workspace-helpers"
+import { parseWorkspaceState } from "@/lib/server/workspace-helpers"
 
 /** Avatars the share dialog shows. */
 const MAX_VIEWER_SEEDS = 6
@@ -149,6 +133,32 @@ export function applySliceToOwner(
     ],
     hasOnboarded: ownerState.hasOnboarded,
     zCounter: Math.max(ownerState.zCounter, slice.zCounter),
+  }
+}
+
+/**
+ * Only the owner deletes from a board, or changes the folder itself. Bring
+ * back what an editor's version of it left out or moved elsewhere.
+ */
+export function restoreForEditor(
+  edited: MarkxState,
+  cloud: MarkxState,
+  folderId: string
+): MarkxState {
+  const restore = <T extends { id: string; folderId: string | null }>(
+    items: T[],
+    before: T[]
+  ): T[] => {
+    const kept = items.filter((item) => item.folderId === folderId)
+    const ids = new Set(kept.map((item) => item.id))
+    return [...kept, ...before.filter((item) => !ids.has(item.id))]
+  }
+  return {
+    ...edited,
+    folders: cloud.folders,
+    bookmarks: restore(edited.bookmarks, cloud.bookmarks),
+    notes: restore(edited.notes, cloud.notes),
+    images: restore(edited.images, cloud.images),
   }
 }
 
@@ -292,7 +302,8 @@ export async function createSharedBoardForUser(
       return { ok: false, reason: "error", message: "Workspace not found" }
     }
     const state = parseWorkspaceState(workspace.state)
-    if (!state.folders.some((f) => f.id === input.folderId)) {
+    const folder = state.folders.find((f) => f.id === input.folderId)
+    if (!folder || folder.shortcutTo) {
       return { ok: false, reason: "folder_not_found" }
     }
     const existing = await db
@@ -602,11 +613,10 @@ export async function saveSharedBoardForUser(
       const ownerState = parseWorkspaceState(workspace.state)
       const folderId = lockedBoard.folderId
       const cloudSlice = extractSlice(ownerState, folderId)
-      const sliceToWrite = mergeBoardSave(
-        input,
-        cloudSlice,
-        lockedBoard.version
-      )
+      const merged = mergeBoardSave(input, cloudSlice, lockedBoard.version)
+      const sliceToWrite = isOwner
+        ? merged
+        : restoreForEditor(merged, cloudSlice, folderId)
 
       const newState = applySliceToOwner(ownerState, folderId, sliceToWrite)
 
@@ -650,7 +660,7 @@ export async function saveSharedBoardForUser(
         tx,
         lockedBoard.ownerUserId,
         newState,
-        input.deletedImageIds
+        isOwner ? input.deletedImageIds : undefined
       )
 
       return {
@@ -709,211 +719,6 @@ export async function acceptEditorLinkForUser(
         set: { role: "editor", email },
       })
     return { boardId: link.boardId }
-  })
-}
-
-export async function duplicateSharedBoardToWorkspaceForUser(
-  userId: string,
-  token: string,
-  baseVersion: number
-): Promise<SaveResult> {
-  const loaded = await loadBoardByToken(token)
-  if (!loaded) {
-    return { ok: false, reason: "error", message: "Board not found" }
-  }
-  const slice = await loadBoardSlice(loaded.board.id)
-  if (!slice) {
-    return { ok: false, reason: "error", message: "Board not found" }
-  }
-  const sourceFolder = slice.slice.folders.at(0)
-
-  return withDb(async ({ db }) => {
-    const wsRows = await db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.userId, userId))
-      .limit(1)
-    const workspace = wsRows.at(0)
-    if (!workspace) {
-      return { ok: false, reason: "error", message: "Workspace not found" }
-    }
-    const state = parseWorkspaceState(workspace.state)
-
-    const newFolderId = crypto.randomUUID()
-    const nextZ = state.zCounter + 1
-    const newFolder = {
-      id: newFolderId,
-      name: sourceFolder?.name ?? loaded.board.title,
-      ...(sourceFolder?.color && { color: sourceFolder.color }),
-      x: 0,
-      y: 0,
-      z: nextZ,
-    }
-    const newBookmarks = slice.slice.bookmarks.map((b) => ({
-      ...b,
-      id: crypto.randomUUID(),
-      folderId: newFolderId,
-    }))
-    const newNotes = slice.slice.notes.map((n) => ({
-      ...n,
-      id: crypto.randomUUID(),
-      folderId: newFolderId,
-    }))
-    const sourceAssetIds = slice.slice.images.flatMap(imageAssetIds)
-    const newAssetIds = new Map(
-      sourceAssetIds.map((id) => [id, crypto.randomUUID() as string])
-    )
-    const newImages = slice.slice.images.map((i) => ({
-      ...i,
-      id: crypto.randomUUID(),
-      folderId: newFolderId,
-      imageId: newAssetIds.get(i.imageId) ?? i.imageId,
-      ...(i.thumbId ? { thumbId: newAssetIds.get(i.thumbId) } : {}),
-      ...(i.clipId ? { clipId: newAssetIds.get(i.clipId) } : {}),
-    }))
-
-    // Copy image blobs from the owner's R2 keys into the caller's namespace.
-    const { env } = await import("cloudflare:workers")
-    const ownerAssetRows = await db
-      .select()
-      .from(assets)
-      .where(
-        and(
-          eq(assets.userId, loaded.board.ownerUserId),
-          inArray(assets.id, sourceAssetIds),
-          // The others are still uploading, or were removed.
-          isNull(assets.deletedAt)
-        )
-      )
-    const copies = ownerAssetRows.flatMap(({ id, objectKey, mime, size }) => {
-      const newId = newAssetIds.get(id)
-      return newId ? [{ id: newId, source: objectKey, mime, size }] : []
-    })
-    if (copies.length > 0) {
-      const reserved = await reserveAssets(
-        db,
-        userId,
-        copies.map(({ id, mime, size }) => ({ id, mime, size }))
-      )
-      if (!reserved.ok) {
-        return {
-          ok: false,
-          reason: "error",
-          message: "Not enough storage to copy this board",
-        }
-      }
-      // For when this breaks off below.
-      await noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
-    }
-
-    const copied = await mapWithConcurrency(
-      copies,
-      ASSET_COPY_CONCURRENCY,
-      async ({ id, source, mime }) => {
-        try {
-          const obj = await env.MARKX_BUCKET.get(source)
-          if (!obj) return null
-          await env.MARKX_BUCKET.put(assetKey(userId, id), obj.body, {
-            httpMetadata: { contentType: mime },
-          })
-          return id
-        } catch {
-          // Skip images that fail to copy.
-          return null
-        }
-      }
-    )
-    const copiedIds = new Set(copied.filter((id) => id !== null))
-    // Files may still be uploading, or fail to copy. Without its preview or clip
-    // a card shows the original. With none of its files it would stay broken.
-    const isCopied = (id: string | undefined) =>
-      id !== undefined && copiedIds.has(id)
-    const copiedImages = newImages
-      .filter((image) => {
-        // A linked video plays from its own site.
-        return image.videoUrl || imageAssetIds(image).some(isCopied)
-      })
-      .map(({ thumbId, clipId, ...image }) => ({
-        ...image,
-        ...(isCopied(thumbId) ? { thumbId } : {}),
-        ...(isCopied(clipId) ? { clipId } : {}),
-      }))
-
-    const newState: MarkxState = {
-      folders: [...state.folders, newFolder],
-      bookmarks: [...state.bookmarks, ...newBookmarks],
-      notes: [...state.notes, ...newNotes],
-      images: [...state.images, ...copiedImages],
-      hasOnboarded: state.hasOnboarded,
-      zCounter: nextZ,
-    }
-
-    const updated = await db.transaction(async (tx) => {
-      const rows = await tx
-        .update(workspaces)
-        .set({
-          state: newState,
-          version: baseVersion + 1,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(workspaces.userId, userId),
-            eq(workspaces.version, baseVersion)
-          )
-        )
-        .returning({
-          version: workspaces.version,
-          updatedAt: workspaces.updatedAt,
-        })
-      if (rows.length === 0) return null
-      if (copies.length > 0) {
-        const own = (ids: string[]) =>
-          and(eq(assets.userId, userId), inArray(assets.id, ids))
-        await tx
-          .update(assets)
-          .set({ deletedAt: null })
-          .where(own([...copiedIds]))
-        const failed = copies.filter(({ id }) => !copiedIds.has(id))
-        await tx.delete(assets).where(own(failed.map(({ id }) => id)))
-      }
-      return rows[0]
-    })
-
-    if (!updated) {
-      // Another try uses new ids, so give this room back. If that fails, the
-      // cleanup takes the files later.
-      if (copies.length > 0) {
-        const ids = copies.map(({ id }) => id)
-        try {
-          const keys = ids.map((id) => assetKey(userId, id))
-          for (let i = 0; i < keys.length; i += R2_DELETE_LIMIT) {
-            await env.MARKX_BUCKET.delete(keys.slice(i, i + R2_DELETE_LIMIT))
-          }
-          await db
-            .delete(assets)
-            .where(and(eq(assets.userId, userId), inArray(assets.id, ids)))
-        } catch (err) {
-          console.error("[markx] could not remove an unused copy", err)
-        }
-      }
-      const cloudRows = await db
-        .select()
-        .from(workspaces)
-        .where(eq(workspaces.userId, userId))
-        .limit(1)
-      return cloudRows.length > 0
-        ? toConflictResult(cloudRows[0])
-        : { ok: false, reason: "error", message: "Workspace not found" }
-    }
-
-    await publishWorkspaceVersion(userId, updated.version)
-    return {
-      ok: true,
-      version: updated.version,
-      updatedAt: updated.updatedAt.toISOString(),
-      state: newState,
-    }
   })
 }
 

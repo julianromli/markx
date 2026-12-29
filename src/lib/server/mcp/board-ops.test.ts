@@ -251,3 +251,25 @@ describe("parseShareToken", () => {
     )
   })
 })
+
+describe("a shortcut to someone else's board", () => {
+  const { state, folder } = addFolder(createEmptyState(), {
+    name: "Theirs",
+    shortcutTo: "/s/design",
+  })
+
+  it("takes no items, and says how to reach the board", () => {
+    expect(() =>
+      addNote(state, {
+        folderId: folder.id,
+        content: "",
+        style: { color: "yellow", font: "sans", fontSize: "m" },
+      })
+    ).toThrow("/s/design")
+    expect(
+      describeItem(state, requireItem(state, folder.id), {
+        origin: "https://markx.app",
+      })
+    ).toMatchObject({ url: "https://markx.app/s/design" })
+  })
+})

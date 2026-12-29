@@ -86,6 +86,11 @@ export async function loadBoard(target: BoardTarget): Promise<{
   })
 }
 
+function itemIds(state: MarkxState): string[] {
+  const { folders, bookmarks, notes, images } = state
+  return [...folders, ...bookmarks, ...notes, ...images].map(({ id }) => id)
+}
+
 async function lockWorkspace(tx: Transaction, userId: string) {
   const row = (
     await tx
@@ -139,6 +144,14 @@ export async function mutateBoard<T>(
       const visible = board ? extractSlice(before, board.folderId) : before
       const { state, result, removedImageIds } = mutate(visible)
       if (state === visible) return { result, version: null }
+      if (board && board.ownerUserId !== target.userId) {
+        const kept = new Set(itemIds(state))
+        if (itemIds(visible).some((id) => !kept.has(id))) {
+          throw new ToolError(
+            "Nothing was deleted: only the owner of a shared board can delete from it."
+          )
+        }
+      }
 
       const after = board
         ? applySliceToOwner(before, board.folderId, state)

@@ -62,6 +62,7 @@ function shareHead({ title, description, url, imageUrl }: SharedBoardMeta) {
 
 function SharedBoardRoute() {
   const { token } = Route.useParams()
+  const navigate = useNavigate()
   const session = useAuthSession()
   const [snapshot, setSnapshot] = useState<
     SharedBoardSnapshot | null | undefined
@@ -147,8 +148,9 @@ function SharedBoardRoute() {
         snapshot={snapshot}
         token={token}
         mode={canEdit ? "edit" : "view"}
+        onBack={session.user ? () => void navigate({ to: "/" }) : undefined}
         // A signed-in visitor of an edit link is about to join the board.
-        showDuplicate={!needsAccept}
+        showAdd={!needsAccept}
         onRequestEdit={
           needsAccept && !session.isPending && !session.user
             ? () => setAuthOpen(true)

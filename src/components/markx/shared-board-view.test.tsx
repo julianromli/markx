@@ -62,8 +62,7 @@ const cta = () =>
   screen.queryByRole("button", {
     name: "Make yours: make your own board on markx",
   })
-const duplicate = () =>
-  screen.queryByRole("button", { name: /duplicate to my workspace/i })
+const add = () => screen.queryByRole("button", { name: "Add to my board" })
 
 describe("SharedBoardView share CTA", () => {
   beforeEach(() => {
@@ -110,14 +109,14 @@ describe("SharedBoardView share CTA", () => {
       />
     )
     expect(cta()).not.toBeNull()
-    expect(duplicate()).toBeNull()
+    expect(add()).toBeNull()
     fireEvent.click(cta()!)
     expect(screen.getByRole("dialog").textContent).toBe(
       "Create your free board"
     )
   })
 
-  it("shows Duplicate instead of the CTA to signed-in viewers", () => {
+  it("shows Add instead of the CTA to signed-in viewers", () => {
     session.current = { user: { id: "u1" }, isPending: false }
     render(
       <SharedBoardView
@@ -128,7 +127,7 @@ describe("SharedBoardView share CTA", () => {
       />
     )
     expect(cta()).toBeNull()
-    expect(duplicate()).not.toBeNull()
+    expect(add()).not.toBeNull()
   })
 
   it("hides the CTA while the session is resolving", () => {

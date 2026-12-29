@@ -52,11 +52,22 @@ export function toLocation(folderId: string | null): WorkspaceLocation {
   return folderId == null ? { mode: "home" } : { mode: "folder", folderId }
 }
 
-export function requireFolder(state: MarkxState, folderId: string): Folder {
+function findFolder(state: MarkxState, folderId: string): Folder {
   const folder = state.folders.find((item) => item.id === folderId)
   if (!folder) {
     throw new ToolError(
       `No folder with id "${folderId}". Call list_folders to get valid ids.`
+    )
+  }
+  return folder
+}
+
+/** A folder with its own canvas, so not a shortcut to someone else's board. */
+export function requireFolder(state: MarkxState, folderId: string): Folder {
+  const folder = findFolder(state, folderId)
+  if (folder.shortcutTo) {
+    throw new ToolError(
+      `Folder "${folder.name}" is a shortcut to someone else's board (${folder.shortcutTo}). For /b/<id>, use that id as board_id. For /s/<name>, use view_shared_link.`
     )
   }
   return folder
@@ -124,13 +135,14 @@ function place(
 
 export function addFolder(
   state: MarkxState,
-  input: { name: string; color?: FolderColor } & Point
+  input: { name: string; color?: FolderColor; shortcutTo?: string } & Point
 ): { state: MarkxState; folder: Folder } {
   const { z, zCounter } = nextZ(state)
   const folder: Folder = {
     id: nanoid(),
     name: input.name,
     ...(input.color && { color: input.color }),
+    ...(input.shortcutTo && { shortcutTo: input.shortcutTo }),
     ...place(state, { mode: "home" }, FOLDER_SIZE, input),
     z,
   }
@@ -327,7 +339,7 @@ export function setFolderColor(
   ids: readonly string[],
   color: FolderColor
 ): MarkxState {
-  for (const id of ids) requireFolder(state, id)
+  for (const id of ids) findFolder(state, id)
   const chosen = new Set(ids)
   return {
     ...state,
@@ -434,8 +446,10 @@ export function describeItem(
         kind: "folder",
         name: item.data.name,
         color: item.data.color ?? DEFAULT_FOLDER_COLOR,
-        contents: describeContents(folderContents(state, item.id)),
-        url: `${options.origin}/folder/${item.id}`,
+        contents: item.data.shortcutTo
+          ? "Shortcut to someone else's board"
+          : describeContents(folderContents(state, item.id)),
+        url: `${options.origin}${item.data.shortcutTo ?? `/folder/${item.id}`}`,
         x,
         y,
       }

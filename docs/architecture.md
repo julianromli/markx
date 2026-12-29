@@ -83,6 +83,15 @@ their saves can still overwrite other people's changes.
 The result is sent back, so an editor sees other people's changes after each
 save or on reopening the board. There is no polling.
 
+Editors cannot delete. The server puts back whatever an editor's save leaves out
+(`restoreForEditor`), and refuses deletes through MCP. Only the owner deletes.
+
+"Add to my board" puts a shortcut on someone's Home: a folder with `shortcutTo`,
+the path that opens the board. It has no content, so nothing is copied and no
+storage is used. It gives no access either. A viewer's shortcut follows the link,
+so it stops working when the owner replaces or turns off the link. An editor's
+shortcut works for as long as they are an editor.
+
 Edits are also kept in IndexedDB, per user, until the server confirms them. If
 the tab closes before that, the next visit to the board merges and sends them.
 

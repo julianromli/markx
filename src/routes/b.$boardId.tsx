@@ -52,7 +52,6 @@ function SharedBoardByIdRoute() {
       snapshot={snapshot}
       token=""
       mode="edit"
-      showDuplicate={false}
       onBack={() => void navigate({ to: "/" })}
     />
   )

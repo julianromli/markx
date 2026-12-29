@@ -34,6 +34,8 @@ type WorkspaceContextMenuProps = {
   selectedRenamable: boolean
   /** The selection has somewhere to move to (see board-items.ts). */
   canMove: boolean
+  /** One folder of the user's own is selected. */
+  canShare: boolean
   onCreateFolder: (point: { x: number; y: number }) => void
   onCreateBookmark: (point: { x: number; y: number }) => void
   onCreateNote: (point: { x: number; y: number }) => void
@@ -62,6 +64,7 @@ export function WorkspaceContextMenu({
   selectedOpenable,
   selectedRenamable,
   canMove,
+  canShare,
   onCreateFolder,
   onCreateBookmark,
   onCreateNote,
@@ -164,7 +167,7 @@ export function WorkspaceContextMenu({
       </ContextMenuItem>
       {mode === "home" ? (
         <ContextMenuItem
-          disabled={ids.length !== 1}
+          disabled={!canShare}
           onClick={() => {
             const id = ids[0]
             if (id) onShare(id)

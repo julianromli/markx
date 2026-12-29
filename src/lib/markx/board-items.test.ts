@@ -224,3 +224,28 @@ describe("board items", () => {
     ).toEqual({ x: 100, y: 100 })
   })
 })
+
+describe("a shortcut to someone else's board", () => {
+  const shortcut = {
+    id: "s",
+    name: "Theirs",
+    shortcutTo: "/s/design",
+    x: 0,
+    y: 0,
+    z: 1,
+  }
+  const own = { id: "o", name: "Mine", x: 0, y: 0, z: 1 }
+  const state: MarkxState = {
+    ...createDemoState(),
+    folders: [shortcut, own],
+    notes: [note("n", null)],
+  }
+
+  it("opens the board, and holds nothing itself", () => {
+    expect(openIntent(state, "s")).toEqual({
+      type: "open-shortcut",
+      path: "/s/design",
+    })
+    expect(moveTargets(state, ["n"], { mode: "home" }).folders).toEqual([own])
+  })
+})

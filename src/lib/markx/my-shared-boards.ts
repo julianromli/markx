@@ -11,7 +11,8 @@ const NONE: SharedBoards = new Map()
 let boards = NONE
 let owner: string | null = null
 let loadedAt = 0
-let loading = false
+/** The running load. A load that is no longer this one was replaced. */
+let running: symbol | null = null
 /** Shared (id) or unshared (null) here since the running load started. */
 let changes = new Map<string, string | null>()
 const listeners = new Set<() => void>()
@@ -38,31 +39,37 @@ export async function loadMySharedBoards(userId: string | null): Promise<void> {
   if (userId !== owner) {
     owner = userId
     loadedAt = 0
-    loading = false
+    running = null
     changes = new Map()
     if (boards.size > 0) publish(NONE)
   }
-  if (!userId || loading || Date.now() - loadedAt < NEON_IDLE_POLL_MS) return
+  if (!userId || running || Date.now() - loadedAt < NEON_IDLE_POLL_MS) return
 
-  loading = true
+  const load = Symbol("load")
+  running = load
   changes = new Map()
   try {
     const rows = await listMySharedBoards()
-    if (owner !== userId) return
+    if (running !== load) return
     loadedAt = Date.now()
     publish(withChanges(new Map(rows.map((r) => [r.folderId, r.boardId]))))
   } catch {
     // The badges are decorative. The next board that opens tries again.
   } finally {
-    if (owner === userId) loading = false
+    if (running === load) running = null
   }
 }
 
-/** Note that a folder was shared, or with null that it no longer is. */
+/**
+ * Note that `userId` shared a folder, or with null that they no longer do. Does
+ * nothing when someone else is signed in by now.
+ */
 export function setMySharedBoard(
+  userId: string | null,
   folderId: string,
   boardId: string | null
 ): void {
+  if (!userId || userId !== owner) return
   changes.set(folderId, boardId)
   publish(withChanges(boards))
 }

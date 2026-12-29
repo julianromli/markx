@@ -82,10 +82,32 @@ describe("useMySharedBoards", () => {
     list.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
     const { result } = show("user")
     act(() => {
-      setMySharedBoard("new", "board-new")
-      setMySharedBoard("a", null)
+      setMySharedBoard("user", "new", "board-new")
+      setMySharedBoard("user", "a", null)
     })
     await act(async () => answer([row("a"), row("b")]))
     expect([...result.current.keys()].sort()).toEqual(["b", "new"])
+  })
+
+  it("ignores an old load after signing out and in again", async () => {
+    let answer = (_rows: unknown) => {}
+    list.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const { result, rerender } = show("user")
+    rerender(null)
+    list.mockResolvedValueOnce([row("new")])
+    rerender("user")
+    await settle()
+    await act(async () => answer([row("old")]))
+    expect([...result.current.keys()]).toEqual(["new"])
+  })
+
+  it("ignores a share that finishes after its user left", async () => {
+    const { result, rerender } = show("first")
+    await settle()
+    list.mockResolvedValueOnce([])
+    rerender("second")
+    await settle()
+    act(() => setMySharedBoard("first", "a", "board-a"))
+    expect(result.current.size).toBe(0)
   })
 })

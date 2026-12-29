@@ -1,5 +1,9 @@
 import type { StoredAsset } from "@/lib/server/assets.server"
-import { readEdgeCache, writeEdgeCache } from "@/lib/server/edge-cache.server"
+import {
+  edgeCacheKey,
+  readEdgeCache,
+  writeEdgeCache,
+} from "@/lib/server/edge-cache.server"
 import { createMediaPath, serveStoredObject } from "@/lib/server/media.server"
 import { findPublicBoardImage } from "@/lib/server/public-board.server"
 
@@ -55,7 +59,7 @@ async function serveImage(
     })
   if (request.method !== "GET" || request.headers.has("range")) return fromR2()
 
-  const key = `${origin}/edge-cache/file/${image.objectKey}`
+  const key = edgeCacheKey(origin, "image", image.objectKey)
   const copy = await readEdgeCache(key)
   if (copy) {
     const headers = new Headers(copy.headers)

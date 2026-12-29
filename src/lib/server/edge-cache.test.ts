@@ -33,9 +33,9 @@ beforeEach(() => {
   }))
   vi.stubGlobal("caches", {
     open: async () => ({
-      match: async (url: string) => store.get(url)?.clone(),
+      match: async (url: string) => store.get(new URL(url).href)?.clone(),
       put: async (url: string, response: Response) =>
-        void store.set(url, response),
+        void store.set(new URL(url).href, response),
     }),
   })
 })
@@ -62,13 +62,37 @@ describe("images of a public board", () => {
     await ask()
     await settle()
     // The list of files is only kept for seconds.
-    const lookup = "https://markx.test/edge-cache/files/tok"
+    const lookup = "https://markx.test/edge-cache/board-files?id=tok"
     expect(store.get(lookup)?.headers.get("Cache-Control")).toBe(
       "public, max-age=30"
     )
     store.delete(lookup)
     board.load.mockResolvedValue(null)
     expect((await ask())?.status).toBe(404)
+  })
+
+  it("cannot replace the list of files of another board", async () => {
+    // Ids come from users, and storage keys contain them.
+    const id = "../../../../files/victim"
+    const evil = [id, "../../../../board-files?id=victim"]
+    for (const name of evil) {
+      board.load.mockResolvedValueOnce({
+        files: {
+          [name]: { objectKey: `users/a/images/${name}`, mime: "image/png" },
+        },
+      })
+      const response = await serveSharedBoardAsset(
+        new Request(
+          `https://markx.test/s/evil${name.length}/asset/${encodeURIComponent(name)}`
+        ),
+        env
+      )
+      expect(response?.status).toBe(200)
+    }
+    await settle()
+    const lists = [...store.keys()].filter((key) => !key.includes("/image?"))
+    expect(lists).toHaveLength(2)
+    expect(lists.every((key) => key.includes("?id=evil"))).toBe(true)
   })
 
   it("keeps no part of a file, and no large file", async () => {
@@ -81,7 +105,7 @@ describe("images of a public board", () => {
     })
     await ask()
     await settle()
-    expect([...store.keys()].filter((key) => key.includes("/file/"))).toEqual(
+    expect([...store.keys()].filter((key) => key.includes("/image?"))).toEqual(
       []
     )
   })

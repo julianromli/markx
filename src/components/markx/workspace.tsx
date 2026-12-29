@@ -168,7 +168,8 @@ export function Workspace(props: WorkspaceProps) {
   const emptyStateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Drives the "shared" badges and the dialog's mode.
   const { user } = useAuthSession()
-  const sharedBoardByFolder = useMySharedBoards(user?.id ?? null)
+  const userId = user?.id ?? null
+  const sharedBoardByFolder = useMySharedBoards(userId)
   const pendingCreateRef = useRef<{
     x: number
     y: number
@@ -1223,8 +1224,10 @@ export function Workspace(props: WorkspaceProps) {
           onOpenChange={setShareOpen}
           folder={shareFolder}
           initialBoardId={sharedBoardByFolder.get(shareFolder.id) ?? null}
-          onShared={({ boardId }) => setMySharedBoard(shareFolder.id, boardId)}
-          onUnshared={() => setMySharedBoard(shareFolder.id, null)}
+          onShared={({ boardId }) =>
+            setMySharedBoard(userId, shareFolder.id, boardId)
+          }
+          onUnshared={() => setMySharedBoard(userId, shareFolder.id, null)}
         />
       ) : null}
 

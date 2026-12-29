@@ -41,7 +41,12 @@ export async function getDb() {
     )
   }
 
-  const client = new Client({ connectionString })
+  const client = new Client({
+    connectionString,
+    // Without this, a database that accepts the connection but never answers
+    // would keep the request waiting forever.
+    connectionTimeoutMillis: 30_000,
+  })
   // Without a listener, a connection lost between queries would be an uncaught
   // error. The next query rejects anyway.
   client.on("error", (error) => {

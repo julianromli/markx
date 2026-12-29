@@ -222,6 +222,11 @@ export function ShareDialog({
   const [allowEdit, setAllowEdit] = useState(false)
   const toggleQueue = useRef<Promise<unknown>>(Promise.resolve())
 
+  const onUnsharedRef = useRef(onUnshared)
+  useEffect(() => {
+    onUnsharedRef.current = onUnshared
+  }, [onUnshared])
+
   // Load the manage-access view when the folder is already shared.
   useEffect(() => {
     setEditingLink(false)
@@ -235,13 +240,17 @@ export function ShareDialog({
     getSharedBoardAccess({ data: { boardId } })
       .then((view) => {
         if (cancelled) return
+        if (!view) {
+          // Unshared on another device, so offer to share it again.
+          setBoardId(null)
+          onUnsharedRef.current()
+          return
+        }
         const token = renamedToken.current
         setAccess(
-          view?.link && token
-            ? { ...view, link: { ...view.link, token } }
-            : view
+          view.link && token ? { ...view, link: { ...view.link, token } } : view
         )
-        if (view?.link) {
+        if (view.link) {
           setAllowRead(view.link.allowRead)
           setAllowEdit(view.link.allowEdit)
         }

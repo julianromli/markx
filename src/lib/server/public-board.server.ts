@@ -11,7 +11,11 @@ import { imageAssetIds } from "@/lib/markx/board-items"
 import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import type { StoredAsset } from "@/lib/server/assets.server"
 import { noteBoardView } from "@/lib/server/board-views.server"
-import { readEdgeCache, writeEdgeCache } from "@/lib/server/edge-cache.server"
+import {
+  edgeCacheKey,
+  readEdgeCache,
+  writeEdgeCache,
+} from "@/lib/server/edge-cache.server"
 import { cachedPublicBoard } from "@/lib/server/public-board-cache.server"
 import type { PublicBoard } from "@/lib/server/public-board-cache.server"
 import {
@@ -121,14 +125,14 @@ const FILES_TTL_S = 30
 
 /**
  * Image of a board opened through its link, while the link grants anything.
- * `origin` is the app's own, see {@link readEdgeCache}.
+ * `origin` is the app's own, see {@link edgeCacheKey}.
  */
 export async function findPublicBoardImage(
   origin: string,
   token: string,
   imageId: string
 ): Promise<StoredAsset | undefined> {
-  const key = `${origin}/edge-cache/files/${encodeURIComponent(token)}`
+  const key = edgeCacheKey(origin, "board-files", token)
   const known = await (await readEdgeCache(key))?.json<PublicBoard["files"]>()
   if (known && Object.hasOwn(known, imageId)) return known[imageId]
 

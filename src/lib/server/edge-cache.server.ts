@@ -8,7 +8,19 @@
  */
 const CACHE_NAME = "markx"
 
-/** `url` must be on the app's own origin. It is a name, not a real address. */
+/**
+ * The key of an entry. It has to be a URL on the app's own origin, but nothing
+ * is served there. `id` can come from users, so it is a query value: in a path,
+ * `..` would turn it into the key of another entry.
+ */
+export function edgeCacheKey(
+  origin: string,
+  kind: "board-files" | "image",
+  id: string
+): string {
+  return `${origin}/edge-cache/${kind}?id=${encodeURIComponent(id)}`
+}
+
 export async function readEdgeCache(
   url: string
 ): Promise<Response | undefined> {

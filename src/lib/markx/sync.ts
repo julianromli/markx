@@ -844,7 +844,8 @@ export class SyncEngine {
             assets.reportStorage("full")
           }
           const isAlmostFull = (result.usedBytes ?? 0) >= STORAGE_WARNING_BYTES
-          if (isAlmostFull && !this.warnedAlmostFull) {
+          // Both use the same notice, and "full" matters more.
+          if (isAlmostFull && !this.warnedAlmostFull && !this.isStorageFull()) {
             assets.reportStorage("almost_full")
           }
           if (result.usedBytes !== undefined) {

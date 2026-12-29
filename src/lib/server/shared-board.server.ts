@@ -877,6 +877,19 @@ export async function duplicateSharedBoardToWorkspaceForUser(
     })
 
     if (!updated) {
+      // Another try uses new ids, so give this room back. If that fails, the
+      // cleanup takes the files later.
+      if (copies.length > 0) {
+        const ids = copies.map(({ id }) => id)
+        try {
+          await env.MARKX_BUCKET.delete(ids.map((id) => assetKey(userId, id)))
+          await db
+            .delete(assets)
+            .where(and(eq(assets.userId, userId), inArray(assets.id, ids)))
+        } catch (err) {
+          console.error("[markx] could not remove an unused copy", err)
+        }
+      }
       const cloudRows = await db
         .select()
         .from(workspaces)

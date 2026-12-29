@@ -730,6 +730,29 @@ describe("SyncEngine image uploads", () => {
     expect(await report(0.9 * STORAGE_LIMIT_BYTES)).toEqual([["almost_full"]])
   })
 
+  it("does not replace the full notice with the warning", async () => {
+    vi.useFakeTimers()
+    const { dependencies } = setup()
+    // Both are on their way when the storage turns out to be full.
+    const answer = async (delay: number, result: UploadResult) => {
+      await new Promise((resolve) => setTimeout(resolve, delay))
+      return result
+    }
+    dependencies.assets.upload = vi
+      .fn(() => answer(60, { ok: true, usedBytes: 0.95 * STORAGE_LIMIT_BYTES }))
+      .mockImplementationOnce(() =>
+        answer(30, { ok: false, reason: "storage_full" })
+      )
+    const engine = await SyncEngine.create("user-1", dependencies)
+    engine.onStateChange(stateWithImage())
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(dependencies.assets.upload).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(dependencies.assets.reportStorage).mock.calls).toEqual([
+      ["full"],
+    ])
+    engine.destroy()
+  })
+
   it("resumes uploads when the connection returns", async () => {
     const { dependencies, getQueue } = setup()
     dependencies.assets.upload = vi.fn(async () => ({ ok: false }))

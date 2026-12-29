@@ -64,6 +64,8 @@ describe("checkOtpSendRateLimit", () => {
   it("counts an IPv6 /64 as one network", async () => {
     const one = await keysFor("2001:db8:0:7::1", "")
     expect(await keysFor("2001:0db8:0000:0007:a:b:c:d", "")).toEqual(one)
+    expect(await keysFor("2001:db8::7:0:0:0:1", "")).toEqual(one)
+    expect(await keysFor("2001:db8::8:0:0:0:1", "")).not.toEqual(one)
     expect(await keysFor("2001:db8::1", "")).not.toEqual(one)
   })
 

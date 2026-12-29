@@ -44,8 +44,9 @@ function networkOf(ip: string): string {
   const groups = start ? start.split(":") : []
   // "::" stands for as many zeros as are missing.
   if (end !== undefined) {
-    const tail = end ? end.split(":").length : 0
-    while (groups.length < 8 - tail) groups.push("0")
+    const tail = end ? end.split(":") : []
+    while (groups.length < 8 - tail.length) groups.push("0")
+    groups.push(...tail)
   }
   return groups
     .slice(0, 4)

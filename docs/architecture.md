@@ -181,7 +181,8 @@ Some settings are not in the code. Production and preview must have the same:
 - Hyperdrive connects to Neon's direct address, without `-pooler`, because it is
   a pooler itself. Its query cache is off.
 - Migration `0010_connection_limits` sets the time limits on the role that runs
-  it. Set them again when the app gets another role.
+  it. The app must use that role, or its own role needs the same `ALTER ROLE`
+  statements, as `markx_preview` does.
 - Neon Auth has email and password turned off. People sign in with email codes.
 
 ## Branch previews

@@ -215,7 +215,13 @@ export async function cleanupExpiredAssets(): Promise<void> {
  */
 export async function uploadImageAssetForUser(
   userId: string,
-  input: { imageId: string; file: Blob; pending?: boolean }
+  input: {
+    imageId: string
+    file: Blob
+    pending?: boolean
+    /** Refuse an id that is already in use, instead of storing over it. */
+    onlyNew?: boolean
+  }
 ) {
   const mime = input.file.type
   const deletedAt = input.pending ? new Date() : null
@@ -240,6 +246,9 @@ export async function uploadImageAssetForUser(
         .returning({ id: assets.id })
 
       if (inserted.length === 0) {
+        if (input.onlyNew) {
+          return { ok: false as const, reason: "image_id_conflict" as const }
+        }
         const existingRows = await tx
           .select({
             userId: assets.userId,

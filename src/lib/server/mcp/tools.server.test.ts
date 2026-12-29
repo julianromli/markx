@@ -41,9 +41,9 @@ vi.mock("@/lib/server/media.server", () => ({
     ttl: number,
     name: string
   ) => `/media/${asset.objectKey.split("/").at(-1)}-${ttl}-${name}`,
-  createUploadPath: async (claims: object) => {
+  createUploadPath: async (claims: { assetId: string }) => {
     uploadClaims = claims
-    return "/media/upload/token"
+    return `/media/upload/${claims.assetId}`
   },
 }))
 
@@ -484,7 +484,7 @@ describe("markx MCP server", () => {
     })
   })
 
-  describe("adding videos", () => {
+  describe("adding media", () => {
     async function call(name: string, args: Record<string, unknown>) {
       return (await connect(true)).callTool({ name, arguments: args })
     }
@@ -552,21 +552,176 @@ describe("markx MCP server", () => {
       expect(copyVideoFromUrl).not.toHaveBeenCalled()
     })
 
-    it("gives a link that uploads a file to the chosen place", async () => {
+    const web = (answers: Record<string, () => Response>) =>
+      vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input) => answers[String(input)]())
+    const png = () => new Response(pngBytes())
+    const page = () =>
+      new Response("<html>", { headers: { "content-type": "text/html" } })
+
+    it("adds an image from the web", async () => {
+      web({ "https://cdn.test/a.png": png })
+      const added = await call("add_image", { url: "https://cdn.test/a.png" })
+      expect(JSON.parse(text(added))).toMatchObject({
+        kind: "image",
+        mime: "image/png",
+      })
+      expect(state.images).toHaveLength(1)
+    })
+
+    it("says what to do with the page of a post", async () => {
+      web({ "https://social.test/post/1": page })
+      const url = "https://social.test/post/1"
+      const refused = await call("add_image", { url })
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toMatch(/web page.*add_image without url/)
+    })
+
+    it("gives upload links, one for each image, and adds nothing yet", async () => {
+      const read = async (args: Record<string, unknown>) =>
+        (
+          JSON.parse(text(await call("add_image", args))) as {
+            upload_urls: string[]
+          }
+        ).upload_urls
+      expect(new Set(await read({ upload_count: 3 })).size).toBe(3)
+      expect(uploadClaims).toMatchObject({ kind: "image", folderId: null })
+      expect(await read({})).toHaveLength(1)
+      expect(state.images).toEqual([])
+    })
+
+    it("adds the images that ChatGPT passes from the chat", async () => {
+      const { tools } = await (await connect(true)).listTools()
+      const tool = tools.find((entry) => entry.name === "add_image")
+      expect(tool?._meta).toMatchObject({ "openai/fileParams": ["files"] })
+      // ChatGPT refuses the tool unless each file is declared like this.
+      expect(tool?.inputSchema.properties?.files).toMatchObject({
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            download_url: { type: "string" },
+            file_id: { type: "string" },
+            mime_type: { type: "string" },
+            file_name: { type: "string" },
+          },
+          required: ["download_url", "file_id"],
+        },
+      })
+
+      web({ "https://files.test/1": png, "https://files.test/2": page })
+      const files = [
+        { download_url: "https://files.test/1", file_id: "file_1" },
+        {
+          download_url: "https://files.test/2",
+          file_id: "file_2",
+          file_name: "notes.html",
+        },
+      ]
+      const mixed = JSON.parse(text(await call("add_image", { files }))) as {
+        added: unknown[]
+        failed: unknown[]
+      }
+      expect(mixed.added).toHaveLength(1)
+      expect(mixed.failed).toMatchObject([{ file: "notes.html" }])
+      expect(state.images).toHaveLength(1)
+
+      web({
+        "https://files.test/1": () =>
+          new Response(
+            new ReadableStream({
+              start: (body) => body.error(new TypeError("Network lost")),
+            })
+          ),
+        "https://files.test/2": png,
+      })
+      const cut = JSON.parse(text(await call("add_image", { files })))
+      expect(cut).toMatchObject({
+        added: [{ kind: "image" }],
+        failed: [{ file: "file 1", error: expect.stringContaining("broke") }],
+      })
+      expect(state.images).toHaveLength(2)
+
+      web({ "https://files.test/2": page })
+      const none = await call("add_image", { files: files.slice(1) })
+      expect(none.isError).toBe(true)
+    })
+
+    it("refuses two sources, a shared position, and an unknown folder", async () => {
+      const refuse = async (args: Record<string, unknown>) =>
+        expect((await call("add_image", args)).isError).toBe(true)
+      await refuse({ url: "https://cdn.test/a.png", upload_count: 1 })
+      await refuse({ upload_count: 2, x: 1 })
+      await refuse({ folder_id: "nope" })
+      await refuse({ data: "" })
+      expect(state.images).toEqual([])
+    })
+
+    it("gives links that upload videos to the chosen place", async () => {
       state.folders = [{ id: "shared", name: "Shared", x: 0, y: 0, z: 1 }]
-      const link = JSON.parse(
+      const answer = JSON.parse(
         text(
-          await call("create_video_upload", { board_id: "b", title: "Demo" })
+          await call("add_video", {
+            upload_count: 1,
+            board_id: "b",
+            title: "Demo",
+          })
         )
-      ) as { upload_url: string; example: string }
-      expect(link.upload_url).toBe("https://markx.app/media/upload/token")
-      expect(link.example).toContain("curl")
+      ) as { upload_urls: string[]; example: string; max_bytes: number }
+      expect(answer.upload_urls[0]).toMatch(
+        /^https:\/\/markx\.app\/media\/upload\/[\w-]+$/
+      )
+      expect(answer.example).toContain("curl")
+      expect(answer.max_bytes).toBe(95_000_000)
       expect(uploadClaims).toMatchObject({
+        kind: "video",
         userId: "u1",
         boardId: "b",
         folderId: "shared",
         title: "Demo",
       })
+      const several = await call("add_video", { upload_count: 3 })
+      const { upload_urls: urls } = JSON.parse(text(several)) as typeof answer
+      expect(new Set(urls).size).toBe(3)
+      expect(state.images).toEqual([])
+    })
+
+    it("adds the videos that ChatGPT passes, and reports one that fails", async () => {
+      const { tools } = await (await connect(true)).listTools()
+      const tool = tools.find((entry) => entry.name === "add_video")
+      expect(tool?._meta).toMatchObject({ "openai/fileParams": ["files"] })
+      expect(tools.map(({ name }) => name)).not.toContain("create_video_upload")
+
+      const { CannotCopyError } = await import("./video-source.server")
+      copyVideoFromUrl
+        .mockResolvedValueOnce({ mime: "video/mp4", width: 1920, height: 1080 })
+        .mockRejectedValueOnce(new CannotCopyError("it is too large"))
+      const answer = await call("add_video", {
+        files: [1, 2].map((n) => ({
+          download_url: `https://files.test/${n}.mp4`,
+          file_id: `file_${n}`,
+          file_name: `${n}.mp4`,
+        })),
+      })
+      expect(JSON.parse(text(answer))).toMatchObject({
+        added: [{ kind: "video", mime: "video/mp4" }],
+        failed: [
+          { file: "2.mp4", error: expect.stringContaining("too large") },
+        ],
+      })
+      expect(
+        copyVideoFromUrl.mock.calls.map((args: unknown[]) => args[2])
+      ).toEqual(["https://files.test/1.mp4", "https://files.test/2.mp4"])
+      // The address of a chat file expires, so no card may link to it.
+      expect(state.images.map(({ videoUrl }) => videoUrl)).toEqual([undefined])
+    })
+
+    it("refuses two video sources, and one title for several", async () => {
+      const refuse = async (args: Record<string, unknown>) =>
+        expect((await call("add_video", args)).isError).toBe(true)
+      await refuse({ url: "https://youtu.be/dQw4w9WgXcQ", upload_count: 1 })
+      await refuse({ upload_count: 2, title: "Demo" })
     })
   })
 

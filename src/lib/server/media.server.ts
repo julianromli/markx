@@ -6,7 +6,7 @@ import type { StoredAsset } from "@/lib/server/assets.server"
  */
 
 export const MEDIA_PATH = "/media/"
-/** Followed by a token that lets its holder add one video to a board. */
+/** Followed by a token that lets its holder add one file to a board. */
 export const MEDIA_UPLOAD_PATH = "/media/upload/"
 /** Long enough to watch a video with breaks. */
 export const VIEW_LINK_TTL_S = 6 * 60 * 60
@@ -146,12 +146,13 @@ export async function readMediaPath(
   return unseal<LinkClaims>(pathname.slice(MEDIA_PATH.length))
 }
 
-/** Where a video goes once it is uploaded, and on whose behalf. */
+/** Where a file goes once it is uploaded, and on whose behalf. */
 export type UploadClaims = {
+  kind: "image" | "video"
   userId: string
   boardId?: string
   folderId: string | null
-  /** Chosen up front, so that a link adds one video at most. */
+  /** Chosen up front, so that a link adds one item at most. */
   assetId: string
   title?: string
   x?: number
@@ -159,7 +160,7 @@ export type UploadClaims = {
   exp: number
 }
 
-const UPLOAD_PURPOSE = "video-upload"
+const UPLOAD_PURPOSE = "upload"
 
 export async function createUploadPath(
   claims: Omit<UploadClaims, "exp">,

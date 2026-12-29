@@ -36,7 +36,18 @@ vi.mock("@/components/markx/zoom-dock", () => ({
 const mobile = vi.hoisted(() => ({ current: false }))
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mobile.current }))
 const saveSharedBoard = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/server/shared-board", () => ({ saveSharedBoard }))
+const addBoardShortcut = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/server/shared-board", () => ({
+  saveSharedBoard,
+  addBoardShortcut,
+}))
+const adopt = vi.hoisted(() => vi.fn(async () => true))
+vi.mock("@/lib/markx/store", () => ({
+  useMarkxStore: () => ({
+    getSyncEngine: () => ({ adoptNewerCloudIfClean: adopt }),
+  }),
+}))
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("@/components/markx/image-viewer-loader", () => ({
   ImageViewer: ({ image }: { image: { id: string } | null }) =>
     image ? <div data-testid="viewer">{image.id}</div> : null,
@@ -128,6 +139,22 @@ describe("SharedBoardView share CTA", () => {
     )
     expect(cta()).toBeNull()
     expect(add()).not.toBeNull()
+  })
+
+  it("adds a shortcut and shows it on Home right away", async () => {
+    session.current = { user: { id: "u1" }, isPending: false }
+    addBoardShortcut.mockResolvedValue({ ok: true, folderId: "s", isNew: true })
+    render(<SharedBoardView snapshot={makeSnapshot()} token="t" mode="view" />)
+    fireEvent.click(add()!)
+    await waitFor(() => expect(adopt).toHaveBeenCalledOnce())
+    expect(addBoardShortcut).toHaveBeenCalledWith({ data: { token: "t" } })
+  })
+
+  it("does not offer owners a shortcut to their own board", () => {
+    session.current = { user: { id: "u1" }, isPending: false }
+    const snapshot = { ...makeSnapshot(), role: "owner" as const }
+    render(<SharedBoardView snapshot={snapshot} token="" mode="edit" />)
+    expect(add()).toBeNull()
   })
 
   it("hides the CTA while the session is resolving", () => {

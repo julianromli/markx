@@ -22,6 +22,7 @@ import { selectWorkspaceItems } from "@/lib/markx/workspace-items"
 import { nextZ } from "@/lib/markx/state"
 import { SharedBoardSyncEngine } from "@/lib/markx/shared-board-sync"
 import { sharedBoardEditsStore } from "@/lib/markx/storage"
+import { useMarkxStore } from "@/lib/markx/store"
 import type { SharedBoardSnapshot } from "@/lib/markx/shared-board"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -256,6 +257,7 @@ function SharedBoard({
   )
 
   const navigate = useNavigate()
+  const store = useMarkxStore()
   const [adding, setAdding] = useState(false)
   const addToMyBoard = async () => {
     setAdding(true)
@@ -273,6 +275,11 @@ function SharedBoard({
         )
         return
       }
+      // Home would only notice at its next check for changes.
+      await store
+        .getSyncEngine()
+        ?.adoptNewerCloudIfClean()
+        .catch(() => false)
       toast.success(
         result.isNew ? "Added to your board." : "Already on your board.",
         { action: { label: "Open", onClick: () => void navigate({ to: "/" }) } }

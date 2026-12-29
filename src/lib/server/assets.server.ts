@@ -9,6 +9,7 @@ import {
   min,
   sql,
 } from "drizzle-orm"
+import type { SQL } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import type { Database } from "@/lib/db/client"
@@ -28,14 +29,35 @@ type AssetMutationDb = Pick<Database, "update">
 
 const purgeCutoff = () => new Date(Date.now() - ASSET_RETENTION_MS)
 
+/** The caller's assets among `ids` that are not marked as deleted yet. */
+function liveAssets(userId: string, ids: string[]): SQL | undefined {
+  return and(
+    eq(assets.userId, userId),
+    // Marking again would make an expired row look restorable.
+    isNull(assets.deletedAt),
+    inArray(assets.id, ids)
+  )
+}
+
+/**
+ * The caller's soft-deleted assets among `ids` that can still be restored.
+ *
+ * Rows past the retention period cannot: the cron may already have deleted
+ * their objects. The client uploads those images again.
+ */
+function restorableAssets(userId: string, ids: string[]): SQL | undefined {
+  return and(
+    eq(assets.userId, userId),
+    gte(assets.deletedAt, purgeCutoff()),
+    inArray(assets.id, ids)
+  )
+}
+
 /**
  * Match asset rows to the workspace state being written, in the same
  * transaction: soft-delete the removed images, and restore any the state
  * still refers to. Undoing a delete brings an image back after its assets
  * were marked, and without the restore the cleanup cron would remove them.
- *
- * Rows past the retention period are never restored: the cron may already
- * have deleted their objects. The client uploads those images again.
  */
 export async function reconcileAssetRows(
   db: AssetMutationDb,
@@ -48,14 +70,7 @@ export async function reconcileAssetRows(
     await db
       .update(assets)
       .set({ deletedAt: new Date() })
-      .where(
-        and(
-          eq(assets.userId, userId),
-          // Marking again would make an expired row look restorable.
-          isNull(assets.deletedAt),
-          inArray(assets.id, removed)
-        )
-      )
+      .where(liveAssets(userId, removed))
     await noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
   }
 
@@ -64,14 +79,74 @@ export async function reconcileAssetRows(
     await db
       .update(assets)
       .set({ deletedAt: null })
-      .where(
-        and(
-          eq(assets.userId, userId),
-          gte(assets.deletedAt, purgeCutoff()),
-          inArray(assets.id, referenced)
-        )
-      )
+      .where(restorableAssets(userId, referenced))
   }
+}
+
+/**
+ * Replace a workspace that is still at `baseVersion`, and match its asset rows
+ * like {@link reconcileAssetRows}. Returns undefined when the version moved on,
+ * and then changes nothing.
+ *
+ * This is what every autosave runs, so it is a single statement: one round
+ * trip, and Postgres commits or undoes all of it.
+ */
+export async function writeWorkspaceAt(
+  db: Database,
+  userId: string,
+  input: { state: MarkxState; baseVersion: number; deletedImageIds?: string[] }
+): Promise<{ version: number; updatedAt: Date } | undefined> {
+  const { state, baseVersion } = input
+  const saved = db.$with("saved").as(
+    db
+      .update(workspaces)
+      .set({ state, version: baseVersion + 1, updatedAt: new Date() })
+      .where(
+        and(eq(workspaces.userId, userId), eq(workspaces.version, baseVersion))
+      )
+      .returning({
+        version: workspaces.version,
+        updatedAt: workspaces.updatedAt,
+      })
+  )
+  const isSaved = sql`exists (select 1 from ${saved})`
+  const removed = filterDeletedImageIdsForState(input.deletedImageIds, state)
+  const referenced = state.images.flatMap(imageAssetIds)
+
+  // Postgres runs these updates although nothing selects from them. They never
+  // touch the same row: an image that the state refers to is not removed.
+  const assetUpdates = []
+  if (removed.length > 0) {
+    assetUpdates.push(
+      db.$with("removed").as(
+        db
+          .update(assets)
+          .set({ deletedAt: new Date() })
+          .where(and(isSaved, liveAssets(userId, removed)))
+          .returning({ id: assets.id })
+      )
+    )
+  }
+  if (referenced.length > 0) {
+    assetUpdates.push(
+      db.$with("restored").as(
+        db
+          .update(assets)
+          .set({ deletedAt: null })
+          .where(and(isSaved, restorableAssets(userId, referenced)))
+          .returning({ id: assets.id })
+      )
+    )
+  }
+  const rows = await db
+    .with(saved, ...assetUpdates)
+    .select()
+    .from(saved)
+  const row = rows.at(0)
+  if (row && removed.length > 0) {
+    await noteAssetPurgeDue(Date.now() + ASSET_RETENTION_MS)
+  }
+  return row
 }
 
 /**

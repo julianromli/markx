@@ -28,7 +28,11 @@ import {
   RenameDialog,
 } from "@/components/markx/dialogs"
 import { ShareDialog } from "@/components/markx/share-dialog"
-import { listMySharedBoards } from "@/lib/server/shared-board"
+import { useAuthSession } from "@/lib/markx/hooks"
+import {
+  setMySharedBoard,
+  useMySharedBoards,
+} from "@/lib/markx/my-shared-boards"
 import { useWorkspaceGlobalEvents } from "@/components/markx/use-workspace-global-events"
 import { copyImage, downloadImage } from "@/components/markx/image-actions"
 import { AddVideoDialog } from "@/components/markx/add-video-dialog"
@@ -162,27 +166,13 @@ export function Workspace(props: WorkspaceProps) {
   )
   const [emptyStateLeaving, setEmptyStateLeaving] = useState(false)
   const emptyStateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // folderId → boardId for the owner's shared boards (drives "shared" badges + dialog mode).
-  const [sharedBoardByFolder, setSharedBoardByFolder] = useState<
-    Map<string, string>
-  >(new Map())
-
-  useEffect(() => {
-    let cancelled = false
-    listMySharedBoards()
-      .then((rows) => {
-        if (cancelled) return
-        setSharedBoardByFolder(
-          new Map(rows.map((r) => [r.folderId, r.boardId]))
-        )
-      })
-      .catch(() => {
-        // Ignore — badges are decorative.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  // Drives the "shared" badges and the dialog's mode.
+  const { user } = useAuthSession()
+  const userId = user?.id ?? null
+  const sharedBoardByFolder = useMySharedBoards(
+    userId,
+    props.mode === "folder" ? props.folderId : null
+  )
   const pendingCreateRef = useRef<{
     x: number
     y: number
@@ -1237,18 +1227,10 @@ export function Workspace(props: WorkspaceProps) {
           onOpenChange={setShareOpen}
           folder={shareFolder}
           initialBoardId={sharedBoardByFolder.get(shareFolder.id) ?? null}
-          onShared={(result) => {
-            setSharedBoardByFolder((prev) =>
-              new Map(prev).set(shareFolder.id, result.boardId)
-            )
-          }}
-          onUnshared={() => {
-            setSharedBoardByFolder((prev) => {
-              const next = new Map(prev)
-              next.delete(shareFolder.id)
-              return next
-            })
-          }}
+          onShared={({ boardId }) =>
+            setMySharedBoard(userId, shareFolder.id, boardId)
+          }
+          onUnshared={() => setMySharedBoard(userId, shareFolder.id, null)}
         />
       ) : null}
 

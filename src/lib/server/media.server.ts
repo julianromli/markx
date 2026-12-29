@@ -251,9 +251,9 @@ export async function serveStoredObject(
 
   const range = wantsRange ? object.range : undefined
   if (range) headers.set("Content-Range", contentRange(range, object.size))
+  else headers.set("Content-Length", String(object.size))
   if (request.method === "HEAD") {
     void object.body.cancel()
-    headers.set("Content-Length", String(object.size))
     return new Response(null, { headers })
   }
   return new Response(object.body, { status: range ? 206 : 200, headers })

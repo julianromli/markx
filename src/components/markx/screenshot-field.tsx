@@ -113,7 +113,7 @@ export function ScreenshotField({
               className="h-14 w-20 shrink-0 rounded-lg bg-muted object-cover"
             />
           ) : null}
-          <span className="min-w-0 flex-1 truncate text-sm">{file.name}</span>
+          <FileName name={file.name} />
           <Button
             type="button"
             variant="ghost"
@@ -159,5 +159,17 @@ export function ScreenshotField({
         </p>
       ) : null}
     </div>
+  )
+}
+
+/** Shortens a long name in the middle, so the extension stays visible. */
+function FileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf(".")
+  const split = dot > 0 ? dot : name.length
+  return (
+    <span className="flex min-w-0 flex-1 text-sm" title={name}>
+      <span className="truncate">{name.slice(0, split)}</span>
+      <span className="shrink-0">{name.slice(split)}</span>
+    </span>
   )
 }

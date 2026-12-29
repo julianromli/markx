@@ -80,7 +80,7 @@ it("sends a pasted screenshot", async () => {
   sendFeedback.mockResolvedValue({ ok: true })
   render(<FeedbackDialog open onOpenChange={vi.fn()} />)
   paste([png()])
-  expect(await screen.findByText("shot.png")).toBeTruthy()
+  expect(await screen.findByTitle("shot.png")).toBeTruthy()
 
   fireEvent.change(screen.getByLabelText("Message"), {
     target: { value: "Broken" },
@@ -97,10 +97,10 @@ it("takes a file dropped anywhere, and lets you remove it", async () => {
   })
   // False: the browser must not open the file instead of the page.
   expect(dropped).toBe(false)
-  expect(await screen.findByText("dropped.png")).toBeTruthy()
+  expect(await screen.findByTitle("dropped.png")).toBeTruthy()
 
   fireEvent.click(screen.getByRole("button", { name: "Remove screenshot" }))
-  expect(screen.queryByText("dropped.png")).toBeNull()
+  expect(screen.queryByTitle("dropped.png")).toBeNull()
 })
 
 it("explains why a file is refused", async () => {
@@ -112,5 +112,5 @@ it("explains why a file is refused", async () => {
 it("leaves pasted text alone when it comes with a picture of itself", () => {
   render(<FeedbackDialog open onOpenChange={vi.fn()} />)
   paste([png()], "copied cells")
-  expect(screen.queryByText("shot.png")).toBeNull()
+  expect(screen.queryByTitle("shot.png")).toBeNull()
 })

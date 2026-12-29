@@ -4,3 +4,6 @@
  * logged and replaced with a generic message.
  */
 export class ToolError extends Error {}
+
+export const STORAGE_FULL =
+  "The storage of this markx account is full. Delete images or videos to make room, or add a link instead."

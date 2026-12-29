@@ -78,6 +78,13 @@
       "when": 1798501755036,
       "tag": "0010_connection_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798505748324,
+      "tag": "0011_asset_size",
+      "breakpoints": true
     }
   ]
 }

@@ -70,7 +70,7 @@ import {
   loadImageFromUrl,
 } from "@/lib/server/mcp/image-source.server"
 import { markdownToNoteHtml } from "@/lib/server/mcp/note-content"
-import { ToolError } from "@/lib/server/mcp/tool-error"
+import { STORAGE_FULL, ToolError } from "@/lib/server/mcp/tool-error"
 import {
   CannotCopyError,
   copyVideoFromUrl,
@@ -1029,7 +1029,13 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
         file: new Blob([source.bytes], { type: source.mime }),
         pending: true,
       })
-      if (!stored.ok) throw new ToolError("Could not store the image.")
+      if (!stored.ok) {
+        throw new ToolError(
+          stored.reason === "storage_full"
+            ? STORAGE_FULL
+            : "Could not store the image."
+        )
+      }
       return json(
         await mutateBoard(target, (state) => {
           const added = addImage(state, {

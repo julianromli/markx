@@ -5,16 +5,6 @@ import {
   clientIpFromHeaders,
 } from "./otp-send-rate-limit"
 
-function otpSendRequest(ipHeader: Record<string, string>): Request {
-  return new Request(
-    "https://markx.app/api/auth/email-otp/send-verification-otp",
-    {
-      method: "POST",
-      headers: ipHeader,
-    }
-  )
-}
-
 describe("clientIpFromHeaders", () => {
   it("prefers cf-connecting-ip, then x-forwarded-for, then x-real-ip", () => {
     expect(
@@ -43,39 +33,69 @@ describe("clientIpFromHeaders", () => {
   })
 })
 
+/** Counts like Cloudflare's binding, without the passing of time. */
+function limiter(limit: number) {
+  const counts = new Map<string, number>()
+  return {
+    counts,
+    limit: ({ key }: { key: string }) => {
+      const count = counts.get(key) ?? 0
+      if (count < limit) counts.set(key, count + 1)
+      return Promise.resolve({ success: count < limit })
+    },
+  }
+}
+
 describe("checkOtpSendRateLimit", () => {
-  it("allows the first OTP send per IP, then returns 429", async () => {
-    const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`
-    const first = checkOtpSendRateLimit(
-      otpSendRequest({ "cf-connecting-ip": ip })
-    )
-    expect(first).toBeNull()
+  const setup = () => {
+    const env = {
+      OTP_EMAIL_LIMITER: limiter(2),
+      OTP_NETWORK_LIMITER: limiter(5),
+    }
+    const ask = async (ip: string, email: string) =>
+      (
+        await checkOtpSendRateLimit(
+          new Headers({ "cf-connecting-ip": ip }),
+          JSON.stringify({ email, type: "sign-in" }),
+          env
+        )
+      )?.status ?? 200
+    return { env, ask }
+  }
 
-    const second = checkOtpSendRateLimit(
-      otpSendRequest({ "cf-connecting-ip": ip })
-    )
-    expect(second).not.toBeNull()
-    expect(second?.status).toBe(429)
-    expect(second?.headers.get("Retry-After")).toMatch(/^\d+$/)
-
-    const body: { message: string; code: string } = await second!.json()
-    expect(body.code).toBe("TOO_MANY_REQUESTS")
-    expect(body.message).toMatch(/wait/i)
+  it("lets people behind one IP address sign in together", async () => {
+    const { ask } = setup()
+    for (const name of ["a", "b", "c", "d", "e"]) {
+      expect(await ask("203.0.113.1", `${name}@example.com`)).toBe(200)
+    }
+    expect(await ask("203.0.113.1", "f@example.com")).toBe(429)
+    expect(await ask("203.0.113.2", "f@example.com")).toBe(200)
   })
 
-  it("rate-limits IPs independently", () => {
-    const a = `198.51.100.${Math.floor(Math.random() * 200) + 1}`
-    const b = `198.51.100.${Math.floor(Math.random() * 200) + 1}`
-    if (a === b) return
+  it("limits one address from any network, however it is written", async () => {
+    const { ask } = setup()
+    expect(await ask("203.0.113.1", "a@example.com")).toBe(200)
+    expect(await ask("203.0.113.2", " A@Example.com ")).toBe(200)
+    expect(await ask("203.0.113.3", "a@example.com")).toBe(429)
+  })
 
-    expect(
-      checkOtpSendRateLimit(otpSendRequest({ "cf-connecting-ip": a }))
-    ).toBeNull()
-    expect(
-      checkOtpSendRateLimit(otpSendRequest({ "cf-connecting-ip": b }))
-    ).toBeNull()
-    expect(
-      checkOtpSendRateLimit(otpSendRequest({ "cf-connecting-ip": a }))?.status
-    ).toBe(429)
+  it("counts an IPv6 /64 as one network", async () => {
+    const { ask, env } = setup()
+    await ask("2001:db8:0:7::1", "a@example.com")
+    await ask("2001:0db8:0000:0007:aaaa:bbbb:cccc:dddd", "b@example.com")
+    await ask("2001:db8::1", "c@example.com")
+    expect([...env.OTP_NETWORK_LIMITER.counts]).toEqual([
+      ["2001:db8:0:7", 2],
+      ["2001:db8:0:0", 1],
+    ])
+  })
+
+  it("still sends a code when the limiter is missing or fails", async () => {
+    const failing = { limit: () => Promise.reject(new Error("unavailable")) }
+    for (const env of [{}, { OTP_NETWORK_LIMITER: failing }]) {
+      expect(
+        await checkOtpSendRateLimit(new Headers(), "not json", env)
+      ).toBeNull()
+    }
   })
 })

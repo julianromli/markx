@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
 import {
+  bigint,
   boolean,
   jsonb,
   pgTable,
@@ -51,6 +52,8 @@ export const assets = pgTable(
     userId: text("user_id").notNull(),
     objectKey: text("object_key").notNull(),
     mime: text("mime").notNull(),
+    /** Bytes. Counts toward `STORAGE_LIMIT_BYTES` of the account. */
+    size: bigint("size", { mode: "number" }).notNull().default(0),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

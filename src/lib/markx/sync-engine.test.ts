@@ -1,8 +1,9 @@
+import { STORAGE_LIMIT_BYTES } from "@/lib/markx/image-limits"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { createDemoState, createEmptyState } from "@/lib/markx/seed"
 import { SyncEngine } from "@/lib/markx/sync"
-import type { SyncEngineDependencies } from "@/lib/markx/sync"
+import type { SyncEngineDependencies, UploadResult } from "@/lib/markx/sync"
 import { SYNC_VERSION_POLL_MS } from "@/lib/markx/sync-timings"
 import type { PendingBase } from "@/lib/markx/storage"
 import type { MarkxState } from "@/lib/markx/types"
@@ -88,6 +89,7 @@ function createDependencies(opts?: {
       overwrite,
     },
     assets: {
+      reportStorage: vi.fn(),
       upload: vi.fn(async () => ({ ok: true })),
       fetch: vi.fn(async () => undefined),
     },
@@ -689,6 +691,43 @@ describe("SyncEngine image uploads", () => {
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(upload.mock.calls.length).toBe(attempts)
     engine.destroy()
+  })
+
+  it("stops sending files when the storage is full, until a delete", async () => {
+    vi.useFakeTimers()
+    const { dependencies, getQueue } = setup()
+    const upload = vi.fn(async (): Promise<UploadResult> => ({
+      ok: false,
+      reason: "storage_full",
+    }))
+    dependencies.assets.upload = upload
+    const engine = await SyncEngine.create("user-1", dependencies)
+    engine.onStateChange(stateWithImage())
+    await vi.advanceTimersByTimeAsync(60_000)
+    // Both were on their way before the first answer. Neither is sent again.
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(dependencies.assets.reportStorage).toHaveBeenCalledWith("full")
+    expect(getQueue()).toHaveLength(2)
+
+    upload.mockResolvedValue({ ok: true, usedBytes: 1 })
+    dependencies.storage.getDeletedImageIds = vi.fn(async () => ["removed"])
+    engine.onStateChange(stateWithImage())
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getQueue()).toEqual([])
+    engine.destroy()
+  })
+
+  it("warns once from 90% of the storage on", async () => {
+    const report = async (usedBytes: number) => {
+      const { dependencies } = setup()
+      dependencies.assets.upload = vi.fn(async () => ({ ok: true, usedBytes }))
+      const engine = await SyncEngine.createFromCache("user-1", dependencies)
+      engine.onStateChange(stateWithImage())
+      await engine.flushAndDestroy()
+      return vi.mocked(dependencies.assets.reportStorage).mock.calls
+    }
+    expect(await report(0.9 * STORAGE_LIMIT_BYTES - 1)).toEqual([])
+    expect(await report(0.9 * STORAGE_LIMIT_BYTES)).toEqual([["almost_full"]])
   })
 
   it("resumes uploads when the connection returns", async () => {

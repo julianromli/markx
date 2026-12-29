@@ -47,6 +47,19 @@
       "id": "e350ce8b19b44756ad877e79b4c0675f"
     }
   ],
+  // Codes requested per email address and per network (otp-send-rate-limit.ts).
+  "ratelimits": [
+    {
+      "name": "OTP_EMAIL_LIMITER",
+      "namespace_id": "5901",
+      "simple": { "limit": 2, "period": 60 }
+    },
+    {
+      "name": "OTP_NETWORK_LIMITER",
+      "namespace_id": "5902",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
   // Draws the link preview of shared boards (share-cover.server.ts).
   "browser": { "binding": "BROWSER" },
   "triggers": {
@@ -75,6 +88,18 @@
       ],
       "hyperdrive": [
         { "binding": "HYPERDRIVE", "id": "4cd54e42a2b34ccc8de5269df683cba9" }
+      ],
+      "ratelimits": [
+        {
+          "name": "OTP_EMAIL_LIMITER",
+          "namespace_id": "5903",
+          "simple": { "limit": 2, "period": 60 }
+        },
+        {
+          "name": "OTP_NETWORK_LIMITER",
+          "namespace_id": "5904",
+          "simple": { "limit": 10, "period": 60 }
+        }
       ],
       "browser": { "binding": "BROWSER" }
     }

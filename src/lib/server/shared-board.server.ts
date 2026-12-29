@@ -31,6 +31,7 @@ import type {
   UpdateShareSlugResult,
 } from "@/lib/markx/shared-board"
 import {
+  hasStorageFor,
   reconcileAssetRows,
   streamPrivateAsset,
 } from "@/lib/server/assets.server"
@@ -774,6 +775,14 @@ export async function duplicateSharedBoardToWorkspaceForUser(
           inArray(assets.id, sourceAssetIds)
         )
       )
+    const copySize = ownerAssetRows.reduce((sum, row) => sum + row.size, 0)
+    if (!(await hasStorageFor(db, userId, copySize))) {
+      return {
+        ok: false,
+        reason: "error",
+        message: "Not enough storage to copy this board",
+      }
+    }
 
     const copied = await mapWithConcurrency(
       ownerAssetRows,
@@ -788,7 +797,7 @@ export async function duplicateSharedBoardToWorkspaceForUser(
           await env.MARKX_BUCKET.put(objectKey, obj.body, {
             httpMetadata: { contentType: source.mime },
           })
-          return { id, userId, objectKey, mime: source.mime }
+          return { id, userId, objectKey, mime: source.mime, size: obj.size }
         } catch {
           // Skip images that fail to copy.
           return null

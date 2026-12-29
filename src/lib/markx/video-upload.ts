@@ -1,5 +1,6 @@
 import { getAuthToken } from "@/lib/auth/session"
 
+import type { UploadResult } from "./sync"
 import { VIDEO_UPLOAD_PATH } from "./video"
 
 /** Send a large video as the raw request body; see `media-route.ts`. */
@@ -7,7 +8,7 @@ export async function uploadLargeVideo(input: {
   imageId: string
   mime: string
   blob: Blob
-}): Promise<{ ok: boolean }> {
+}): Promise<UploadResult> {
   const token = await getAuthToken()
   const response = await fetch(
     `${VIDEO_UPLOAD_PATH}${encodeURIComponent(input.imageId)}`,
@@ -20,5 +21,6 @@ export async function uploadLargeVideo(input: {
       body: input.blob,
     }
   )
-  return { ok: response.ok }
+  // Errors before the upload starts are plain text.
+  return response.json<UploadResult>().catch(() => ({ ok: response.ok }))
 }

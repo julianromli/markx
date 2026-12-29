@@ -38,6 +38,11 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
     return Response.json(null, { headers: { "Cache-Control": "no-store" } })
   }
 
+  let body: BodyInit | null | undefined =
+    request.method === "GET" || request.method === "HEAD"
+      ? undefined
+      : request.body
+
   // Throttle OTP email sends before they hit Neon Auth / SMTP.
   if (request.method === "POST" && isEmailOtpSendPath(url.pathname)) {
     if (import.meta.env.VITE_GUEST_MODE === "true") {
@@ -50,7 +55,8 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
         { status: 503 }
       )
     }
-    const limited = checkOtpSendRateLimit(request)
+    body = await request.text()
+    const limited = await checkOtpSendRateLimit(request.headers, body, env)
     if (limited) return limited
   }
 
@@ -65,10 +71,7 @@ async function proxyAuth(request: Request, env: Env): Promise<Response | null> {
   const upstream = await fetch(target, {
     method: request.method,
     headers,
-    body:
-      request.method === "GET" || request.method === "HEAD"
-        ? undefined
-        : request.body,
+    body,
     redirect: "manual",
   })
 

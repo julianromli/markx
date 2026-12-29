@@ -577,7 +577,13 @@ function SharedBoard({
         <span className="min-w-0 truncate text-base font-medium">
           {snapshot.title}
         </span>
-        <span className="shrink-0 whitespace-nowrap text-ink-muted">
+        <span
+          className={cn(
+            "shrink-0 whitespace-nowrap text-ink-muted",
+            // On a phone the title needs the room next to the button.
+            canAdd && "max-sm:hidden"
+          )}
+        >
           {editable ? "· shared board" : "· read-only"}
         </span>
       </div>

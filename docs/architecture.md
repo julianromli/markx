@@ -38,6 +38,12 @@ example `http://localhost:3000/mcp`. `src/lib/mcp-paths.ts` decides which.
   work on the host that issued them.
 - **Notes.** Note HTML is rendered as is, so tools accept Markdown only and
   `note-content.ts` escapes any raw HTML. Keep it that way for new tools.
+- **Uploads.** An MCP request is too small for most files, and a model would have
+  to write them out as text. `create_image_upload` and `create_video_upload`
+  return `PUT /media/upload/<token>` links instead. The encrypted token holds the
+  user, place, and asset id. The first upload takes that id for good, so a link
+  adds one item at most. It works for an hour even if the user disconnects the
+  app, but access to the board is checked again on upload.
 - **Errors.** Throw `ToolError` for messages the model should read. Anything
   else is logged and replaced with a generic message.
 
@@ -128,11 +134,8 @@ compare them one by one.
 - **MCP** offers `get_video`, which gives a stored file a download link for an
   hour, and two ways to add a video. `add_video` links to a video service, or
   copies a public file to R2; a file it cannot copy plays from its own address.
-  `create_video_upload` returns a `PUT /media/upload/<token>` link for a file on
-  the user's computer, because an MCP request is too small for one. The token
-  holds the user, place, and asset id. The first upload takes that id for good,
-  so a link adds one video at most. It works for an hour even if the user
-  disconnects the app, but access to the board is checked again on upload.
+  `create_video_upload` returns an upload link, see
+  [MCP server](#mcp-server).
 - **Videos from MCP** arrive as a bare file. The server reads their dimensions
   with Mediabunny; the owner's browser makes the stills of cards that come
   into view, four at a time, and the clip when it first plays. Until then the

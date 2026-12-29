@@ -18,7 +18,7 @@ const WEB_PAGE =
 const UNSUPPORTED = "Only MP4, MOV, and WebM videos work."
 
 export const LINK_USED =
-  "This upload link was already used. Call create_video_upload for a new one."
+  "This upload link was already used. Create a new one for each file."
 
 /** `ftyp` brands of files that share the MP4 container but are no videos. */
 const OTHER_BRANDS = /^(avif|avis|hei[cfsx]|hev[cx]|mif1|msf1|M4[AB] )$/

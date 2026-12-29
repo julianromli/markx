@@ -1,5 +1,6 @@
 import { imageSize } from "image-size"
 
+import { MAX_IMAGE_BYTES } from "@/lib/markx/image-limits"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 import { fetchOgPreview } from "@/lib/server/og-preview"
 import { fetchPublicHttp } from "@/lib/server/safe-fetch"
@@ -64,24 +65,24 @@ function inspectImage(bytes: Uint8Array<ArrayBuffer>): ImageSource {
 }
 
 async function readLimited(
-  response: Response
+  { headers, body }: Pick<Response, "headers" | "body">,
+  maxBytes = MAX_MCP_IMAGE_BYTES
 ): Promise<Uint8Array<ArrayBuffer>> {
-  if (
-    Number(response.headers.get("content-length") ?? 0) > MAX_MCP_IMAGE_BYTES
-  ) {
-    void response.body?.cancel()
-    throw new ToolError(TOO_LARGE)
+  const tooLarge = `The image is larger than ${maxBytes / 1024 / 1024} MB.`
+  if (Number(headers.get("content-length") ?? 0) > maxBytes) {
+    void body?.cancel()
+    throw new ToolError(tooLarge)
   }
   const chunks: Uint8Array[] = []
   let total = 0
-  const reader = response.body?.getReader()
+  const reader = body?.getReader()
   while (reader) {
     const { done, value } = await reader.read()
     if (done) break
     total += value.byteLength
-    if (total > MAX_MCP_IMAGE_BYTES) {
+    if (total > maxBytes) {
       void reader.cancel()
-      throw new ToolError(TOO_LARGE)
+      throw new ToolError(tooLarge)
     }
     chunks.push(value)
   }
@@ -112,6 +113,13 @@ async function download(url: string): Promise<Uint8Array<ArrayBuffer>> {
 
 export async function loadImageFromUrl(url: string): Promise<ImageSource> {
   return inspectImage(await download(url))
+}
+
+/** An image sent as a request body, up to the size the web app accepts. */
+export async function loadImageFromRequest(
+  request: Request
+): Promise<ImageSource> {
+  return inspectImage(await readLimited(request, MAX_IMAGE_BYTES))
 }
 
 /** A bookmark's preview: our own copy when there is one, else the site's. */

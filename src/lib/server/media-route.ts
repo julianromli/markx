@@ -19,24 +19,25 @@ function fail(status: number, message: string): Response {
 }
 
 /** R2 needs the length up front too, so a chunked body cannot be stored. */
-function checkVideoSize(request: Request): Response | null {
+function checkUploadSize(request: Request): Response | null {
   const size = Number(request.headers.get("content-length") ?? 0)
   if (!(size > 0)) return fail(411, "Length Required")
-  return size > MAX_VIDEO_BYTES ? fail(413, "Video is too large") : null
+  return size > MAX_VIDEO_BYTES ? fail(413, "The file is too large") : null
 }
 
 /**
- * `PUT /media/upload/:token` adds a video to a board for an AI app, which has
- * no session here. The link from `create_video_upload` carries permission.
+ * `PUT /media/upload/:token` adds an image or a video to a board for an AI app,
+ * which has no session here. The link, from `create_image_upload` or
+ * `create_video_upload`, carries the permission.
  */
 async function handleLinkUpload(request: Request): Promise<Response> {
   if (request.method !== "PUT") return fail(405, "Method Not Allowed")
-  const refused = checkVideoSize(request)
+  const refused = checkUploadSize(request)
   if (refused) return refused
   // Loaded on demand, like the rest of the MCP code.
-  const { receiveVideoUpload } =
-    await import("@/lib/server/mcp/video-upload.server")
-  return receiveVideoUpload(request)
+  const { receiveLinkUpload } =
+    await import("@/lib/server/mcp/link-upload.server")
+  return receiveLinkUpload(request)
 }
 
 /**
@@ -59,7 +60,7 @@ async function handleUpload(
   if (!ASSET_ID.test(assetId) || !/^video\/[\w.+-]+$/.test(mime)) {
     return fail(400, "Not a video")
   }
-  const refused = checkVideoSize(request)
+  const refused = checkUploadSize(request)
   if (refused) return refused
   if (!request.body) return fail(411, "Length Required")
 

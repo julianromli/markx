@@ -484,7 +484,7 @@ describe("markx MCP server", () => {
     })
   })
 
-  describe("adding videos", () => {
+  describe("adding media", () => {
     async function call(name: string, args: Record<string, unknown>) {
       return (await connect(true)).callTool({ name, arguments: args })
     }
@@ -552,6 +552,20 @@ describe("markx MCP server", () => {
       expect(copyVideoFromUrl).not.toHaveBeenCalled()
     })
 
+    it("gives each image its own link", async () => {
+      const answer = await call("create_image_upload", { count: 3 })
+      const { upload_urls: urls } = JSON.parse(text(answer)) as {
+        upload_urls: string[]
+      }
+      expect(urls).toHaveLength(3)
+      expect(uploadClaims).toMatchObject({ kind: "image", folderId: null })
+
+      const stacked = await call("create_image_upload", { count: 2, x: 1 })
+      expect(stacked.isError).toBe(true)
+      const lost = await call("create_image_upload", { folder_id: "nope" })
+      expect(lost.isError).toBe(true)
+    })
+
     it("gives a link that uploads a file to the chosen place", async () => {
       state.folders = [{ id: "shared", name: "Shared", x: 0, y: 0, z: 1 }]
       const link = JSON.parse(
@@ -562,6 +576,7 @@ describe("markx MCP server", () => {
       expect(link.upload_url).toBe("https://markx.app/media/upload/token")
       expect(link.example).toContain("curl")
       expect(uploadClaims).toMatchObject({
+        kind: "video",
         userId: "u1",
         boardId: "b",
         folderId: "shared",

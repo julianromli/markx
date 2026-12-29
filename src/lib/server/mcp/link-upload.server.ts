@@ -1,4 +1,5 @@
 import { mcpEndpoints } from "@/lib/mcp-paths"
+import { uploadImageAssetForUser } from "@/lib/server/assets.server"
 import { readUploadPath } from "@/lib/server/media.server"
 import type { UploadClaims } from "@/lib/server/media.server"
 import {
@@ -8,14 +9,16 @@ import {
   requireItem,
 } from "@/lib/server/mcp/board-ops"
 import { loadBoard, mutateBoard } from "@/lib/server/mcp/board-store.server"
+import { loadImageFromRequest } from "@/lib/server/mcp/image-source.server"
 import { ToolError } from "@/lib/server/mcp/tool-error"
 import { LINK_USED, storeVideo } from "@/lib/server/mcp/video-source.server"
-import type { StoredVideo } from "@/lib/server/mcp/video-source.server"
 
-/** Put a stored video on the board the claims name, and describe it. */
-export async function addStoredVideo(
-  claims: Omit<UploadClaims, "exp">,
-  video: StoredVideo,
+type StoredMedia = { mime: string; width: number; height: number }
+
+/** Put a stored file on the board the claims name, and describe the item. */
+export async function addStoredMedia(
+  claims: Omit<UploadClaims, "exp" | "kind">,
+  media: StoredMedia,
   origin: string
 ): Promise<Record<string, unknown>> {
   const { userId, boardId, assetId, folderId, title, x, y } = claims
@@ -26,9 +29,9 @@ export async function addStoredVideo(
     const added = addImage(state, {
       folderId,
       imageId: assetId,
-      mime: video.mime,
-      naturalWidth: video.width,
-      naturalHeight: video.height,
+      mime: media.mime,
+      naturalWidth: media.width,
+      naturalHeight: media.height,
       title,
       x,
       y,
@@ -44,6 +47,22 @@ export async function addStoredVideo(
   })
 }
 
+async function storeImage(
+  ownerUserId: string,
+  imageId: string,
+  request: Request
+): Promise<StoredMedia> {
+  const { bytes, mime, width, height } = await loadImageFromRequest(request)
+  const { ok } = await uploadImageAssetForUser(ownerUserId, {
+    imageId,
+    file: new Blob([bytes], { type: mime }),
+    pending: true,
+    onlyNew: true,
+  })
+  if (!ok) throw new ToolError(LINK_USED)
+  return { mime, width, height }
+}
+
 function answer(status: number, body: object): Response {
   return Response.json(body, {
     status,
@@ -52,30 +71,33 @@ function answer(status: number, body: object): Response {
 }
 
 /** Body of `PUT /media/upload/:token`; `media-route.ts` checked its size. */
-export async function receiveVideoUpload(request: Request): Promise<Response> {
+export async function receiveLinkUpload(request: Request): Promise<Response> {
   const claims = await readUploadPath(new URL(request.url).pathname)
   if (!claims) {
     return answer(404, {
-      error: "This upload link has expired. Call create_video_upload again.",
+      error: "This upload link has expired. Create a new one.",
     })
   }
-  const { userId, boardId, assetId, folderId } = claims
+  const { kind, userId, boardId, assetId, folderId } = claims
   try {
     // Before reading the file, as access may have ended since.
     const board = await loadBoard({ userId, boardId })
     if (folderId != null) requireFolder(board.state, folderId)
     if (!request.body) throw new ToolError("The request has no file.")
-    const video = await storeVideo(board.ownerUserId, assetId, {
-      body: request.body,
-      size: Number(request.headers.get("content-length")),
-    })
+    const media =
+      kind === "image"
+        ? await storeImage(board.ownerUserId, assetId, request)
+        : await storeVideo(board.ownerUserId, assetId, {
+            body: request.body,
+            size: Number(request.headers.get("content-length")),
+          })
     const { appOrigin } = mcpEndpoints(request.url)
-    return answer(201, { item: await addStoredVideo(claims, video, appOrigin) })
+    return answer(201, { item: await addStoredMedia(claims, media, appOrigin) })
   } catch (error) {
     if (error instanceof ToolError) return answer(400, { error: error.message })
-    console.error("[markx mcp] video upload failed", error)
+    console.error("[markx mcp] upload failed", error)
     return answer(500, {
-      error: "The upload failed. Call create_video_upload for a new link.",
+      error: "The upload failed. Try again with a new link.",
     })
   }
 }

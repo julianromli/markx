@@ -476,6 +476,7 @@ export class SyncEngine {
     this.pulling ??= this.runPull()
       .catch((err: unknown) => {
         console.error("[markx sync] could not check for remote changes", err)
+        if (!this.isDestroyed()) reportSyncFailure("load", err)
       })
       .finally(() => {
         this.pulling = null

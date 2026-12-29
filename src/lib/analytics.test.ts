@@ -1,5 +1,5 @@
 import type { CaptureResult } from "posthog-js/dist/module.slim.no-external"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { pageKind, redactEvent, redactMessage } from "./analytics"
 
@@ -56,5 +56,52 @@ describe("analytics privacy", () => {
       $pathname: "/s/:id",
     })
     expect(JSON.stringify(sent)).toContain("https://markx.app/assets/app-1.js")
+  })
+})
+
+describe("analytics opt-out", () => {
+  const posthog = { init: vi.fn(), capture: vi.fn() }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.doUnmock("./posthog-client")
+    vi.resetModules()
+    vi.clearAllMocks()
+  })
+
+  async function track(signals: object, token = "phc_test") {
+    vi.resetModules()
+    vi.stubEnv("SSR", false)
+    vi.stubEnv("VITE_PUBLIC_POSTHOG_PROJECT_TOKEN", token)
+    vi.stubEnv("VITE_PUBLIC_POSTHOG_HOST", "https://posthog.test")
+    vi.stubGlobal("navigator", { onLine: true, ...signals })
+    vi.doMock("./posthog-client", () => ({
+      posthog,
+      ErrorTrackingExtensions: {},
+    }))
+    const { trackEvent } = await import("./analytics")
+    trackEvent("signed_in")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+
+  it("sends events when a token is set", async () => {
+    await track({})
+    expect(posthog.init).toHaveBeenCalledOnce()
+    expect(posthog.capture).toHaveBeenCalledOnce()
+  })
+
+  it.each([{ doNotTrack: "1" }, { globalPrivacyControl: true }])(
+    "does not even start PostHog with %o",
+    async (signals) => {
+      await track(signals)
+      expect(posthog.init).not.toHaveBeenCalled()
+      expect(posthog.capture).not.toHaveBeenCalled()
+    }
+  )
+
+  it("sends nothing without a token", async () => {
+    await track({}, "")
+    expect(posthog.init).not.toHaveBeenCalled()
   })
 })

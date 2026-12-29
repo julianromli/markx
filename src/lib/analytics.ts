@@ -112,7 +112,6 @@ async function load(token: string, host: string): Promise<PostHog | null> {
       // PostHog project; without it PostHog drops every event.
       cookieless_mode: "always",
       person_profiles: "never",
-      respect_dnt: true,
       autocapture: false,
       capture_pageview: false,
       capture_pageleave: false,
@@ -140,8 +139,22 @@ async function load(token: string, host: string): Promise<PostHog | null> {
   }
 }
 
+/**
+ * Do Not Track and Global Privacy Control. PostHog's own `respect_dnt` does
+ * nothing in cookieless mode, and the privacy page promises to follow both.
+ */
+function hasOptedOut(): boolean {
+  const { doNotTrack, globalPrivacyControl } = navigator as Navigator & {
+    doNotTrack?: string | null
+    globalPrivacyControl?: boolean
+  }
+  return (
+    doNotTrack === "1" || doNotTrack === "yes" || globalPrivacyControl === true
+  )
+}
+
 function getClient(): Promise<PostHog | null> | null {
-  if (import.meta.env.SSR || !TOKEN || !HOST) return null
+  if (import.meta.env.SSR || !TOKEN || !HOST || hasOptedOut()) return null
   client ??= load(TOKEN, HOST)
   return client
 }

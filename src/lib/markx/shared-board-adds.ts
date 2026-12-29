@@ -54,6 +54,8 @@ export async function storeForBoard(
       throw error
     })
     if (!result.ok) {
+      // A refusal has a reason; a server error does not.
+      if (!result.reason) reportSyncFailure("upload")
       throw new UploadRefused(
         result.reason === "storage_full"
           ? "The storage of this board's owner is full"

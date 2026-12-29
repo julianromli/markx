@@ -460,6 +460,7 @@ export function useMarkxBootstrap(store: MarkxStore): {
       onCloudLoad: (engine) => beginCloudLoad(engine as SyncEngine),
     }).catch((err: unknown) => {
       console.error("[markx init] bootstrap threw", err)
+      clearTimeout(watchdog)
       reportError(err, "bootstrap")
       if (isCancelled() || shellReady) return
       setFailed(true)

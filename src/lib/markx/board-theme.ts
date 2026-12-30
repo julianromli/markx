@@ -69,10 +69,11 @@ function onStorage(event: StorageEvent): void {
 }
 
 export function subscribeBoardTheme(listener: () => void): () => void {
-  if (listeners.size === 0) window.addEventListener("storage", onStorage)
+  // Never removed, and adding it again does nothing: without it, a change made
+  // while no board is open would leave the old theme in `current`.
+  window.addEventListener("storage", onStorage)
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0) window.removeEventListener("storage", onStorage)
   }
 }

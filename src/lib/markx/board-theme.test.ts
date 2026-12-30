@@ -37,4 +37,11 @@ describe("board theme", () => {
     expect(getBoardTheme().id).toBe("dots")
     unsubscribe()
   })
+
+  it("notices a change made while no board was open", () => {
+    subscribeBoardTheme(() => {})()
+    expect(getBoardTheme().id).toBe("dots")
+    changeElsewhere("blackboard")
+    expect(getBoardTheme().id).toBe("blackboard")
+  })
 })

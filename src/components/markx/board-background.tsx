@@ -183,8 +183,10 @@ const INSET = 12
 /** Length of a tick, and distance from the ruler's line to its numbers. */
 const TICKS = { major: 13, half: 9, minor: 5 }
 const LABEL_OFFSET = 21
-/** Strips just deep enough for a line, ticks, and numbers. */
-const STRIP = { horizontal: 42, vertical: 56 }
+/** On the sides, numbers run away from the ruler and start a bit closer. */
+const SIDE_LABEL_AT = INSET + LABEL_OFFSET - 4
+/** Strips just deep enough for a line, ticks, and numbers like "-1234.5". */
+const STRIP = { horizontal: 42, vertical: 84 }
 /** Numbers this close to a corner would run into the other ruler. */
 const CORNER = 48
 
@@ -254,7 +256,11 @@ function drawRuler(
     if (label === undefined || at < CORNER || at > length - CORNER) continue
     const labelAt = across(INSET + LABEL_OFFSET)
     if (horizontal) ctx.fillText(label, at, labelAt)
-    else ctx.fillText(label, across(INSET + LABEL_OFFSET - 4), at)
+    // The board has no end: squeeze the numbers that are longer still.
+    else {
+      const room = STRIP.vertical - SIDE_LABEL_AT - 2
+      ctx.fillText(label, across(SIDE_LABEL_AT), at, room)
+    }
   }
   ctx.stroke()
 }

@@ -16,6 +16,8 @@ import { checkOtpSendRateLimit } from "@/lib/server/otp-send-rate-limit"
 import { serveOgPreview } from "@/lib/server/og-preview"
 import { handleExtensionApi } from "@/lib/server/extension-api"
 import { MCP_AUTHORIZE_PATH, isMcpRequest } from "@/lib/mcp-paths"
+import { SERVER_ERROR_MESSAGE } from "@/lib/server-error"
+import { loggableError } from "@/lib/server/log-error"
 import { serveShareCover } from "@/lib/server/share-cover.server"
 import { handleMediaRequest } from "@/lib/server/media-route"
 import { serveSharedBoardAsset } from "@/lib/server/shared-board-asset"
@@ -111,44 +113,60 @@ function forbidFraming(response: Response): Response {
   return guarded
 }
 
+async function handleRequest(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext
+): Promise<Response> {
+  // First, so the MCP host never serves the app or its session endpoints.
+  if (isMcpRequest(request.url)) {
+    // Loaded on demand: the MCP and OAuth code would otherwise add about
+    // 1 MB to every cold start.
+    const { handleMcpRequest } = await import("@/lib/server/mcp/oauth.server")
+    return handleMcpRequest(request, env, ctx)
+  }
+
+  const authResponse = await proxyAuth(request, env)
+  if (authResponse) return authResponse
+
+  const extensionResponse = await handleExtensionApi(request, env, ctx)
+  if (extensionResponse) return extensionResponse
+
+  const ogPreview = await serveOgPreview(request, env)
+  if (ogPreview) return ogPreview
+
+  const sharedAsset = await serveSharedBoardAsset(request, env)
+  if (sharedAsset) return sharedAsset
+
+  const shareCover = await serveShareCover(request, env, ctx)
+  if (shareCover) return shareCover
+
+  const media = await handleMediaRequest(request, env)
+  if (media) return media
+
+  // TanStack Start's handler only needs the Request. Cloudflare bindings
+  // (env) are accessed inside server functions via `cloudflare:workers`,
+  // and `ctx` is used here only for `waitUntil` on the scheduled path.
+  const response = await handler.fetch(request)
+  const path = new URL(request.url).pathname.replace(/\/+$/, "")
+  return path === MCP_AUTHORIZE_PATH ? forbidFraming(response) : response
+}
+
 export default {
   async fetch(
     request: Request,
     env: Env,
     ctx: ExecutionContext
   ): Promise<Response> {
-    // First, so the MCP host never serves the app or its session endpoints.
-    if (isMcpRequest(request.url)) {
-      // Loaded on demand: the MCP and OAuth code would otherwise add about
-      // 1 MB to every cold start.
-      const { handleMcpRequest } = await import("@/lib/server/mcp/oauth.server")
-      return handleMcpRequest(request, env, ctx)
+    try {
+      return await handleRequest(request, env, ctx)
+    } catch (error) {
+      console.error("[markx server] request failed", loggableError(error))
+      return new Response(SERVER_ERROR_MESSAGE, {
+        status: 500,
+        headers: { "Cache-Control": "no-store" },
+      })
     }
-
-    const authResponse = await proxyAuth(request, env)
-    if (authResponse) return authResponse
-
-    const extensionResponse = await handleExtensionApi(request, env, ctx)
-    if (extensionResponse) return extensionResponse
-
-    const ogPreview = await serveOgPreview(request, env)
-    if (ogPreview) return ogPreview
-
-    const sharedAsset = await serveSharedBoardAsset(request, env)
-    if (sharedAsset) return sharedAsset
-
-    const shareCover = await serveShareCover(request, env, ctx)
-    if (shareCover) return shareCover
-
-    const media = await handleMediaRequest(request, env)
-    if (media) return media
-
-    // TanStack Start's handler only needs the Request. Cloudflare bindings
-    // (env) are accessed inside server functions via `cloudflare:workers`,
-    // and `ctx` is used here only for `waitUntil` on the scheduled path.
-    const response = await handler.fetch(request)
-    const path = new URL(request.url).pathname.replace(/\/+$/, "")
-    return path === MCP_AUTHORIZE_PATH ? forbidFraming(response) : response
   },
 
   async scheduled(

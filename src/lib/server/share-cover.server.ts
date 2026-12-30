@@ -27,6 +27,7 @@ import { loadShareCoverSource } from "@/lib/server/shared-board.server"
 import type { PublicBoard } from "@/lib/server/public-board-cache.server"
 import { loadPublicBoard } from "@/lib/server/public-board.server"
 import { OG_IMAGE_URL } from "@/lib/site-meta"
+import { loggableError } from "@/lib/server/log-error"
 
 /**
  * Pictures travel inside the page as base64, so these bound the Worker's
@@ -135,7 +136,7 @@ async function drawCover(
     })
     return image
   } catch (error) {
-    console.warn("[markx cover] could not draw a cover", error)
+    console.warn("[markx cover] could not draw a cover", loggableError(error))
     return null
   }
 }
@@ -269,6 +270,6 @@ export async function deleteShareCovers(boardId: string): Promise<void> {
     SHARE_COVER_STYLES.map((style) => coverKey(boardId, style))
   ).catch((error: unknown) => {
     // Unreachable without a link either way; do not fail the unshare.
-    console.warn("[markx cover] could not delete covers", error)
+    console.warn("[markx cover] could not delete covers", loggableError(error))
   })
 }

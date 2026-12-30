@@ -3,16 +3,21 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { AuthDialog } from "@/components/markx/auth-dialog"
+import {
+  BOARD_LOAD_FAILED,
+  BoardLoadFailedPage,
+  MessagePage,
+} from "@/components/markx/message-page"
 import { SharedBoardView } from "@/components/markx/shared-board-view"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { WarningCircleIcon } from "@phosphor-icons/react/dist/csr/WarningCircle"
 import { useAuthSession } from "@/lib/markx/hooks"
 import { SHARE_COVER_HEIGHT, SHARE_COVER_WIDTH } from "@/lib/markx/share-cover"
 import type {
   SharedBoardMeta,
   SharedBoardSnapshot,
 } from "@/lib/markx/shared-board"
+import { errorText } from "@/lib/server-error"
 import {
   acceptEditorLink,
   getSharedBoardMeta,
@@ -67,17 +72,19 @@ function SharedBoardRoute() {
   const [snapshot, setSnapshot] = useState<
     SharedBoardSnapshot | null | undefined
   >(undefined)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
 
   // Load the shared board by token (public; no login required for view).
   useEffect(() => {
     let cancelled = false
+    setLoadError(null)
     loadSharedBoardByToken({ data: { token } })
       .then((snap) => {
         if (!cancelled) setSnapshot(snap)
       })
-      .catch(() => {
-        if (!cancelled) setSnapshot(null)
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(errorText(error, BOARD_LOAD_FAILED))
       })
     return () => {
       cancelled = true
@@ -107,14 +114,21 @@ function SharedBoardRoute() {
     try {
       const accepted = await acceptEditorLink({ data: { token } })
       if (!accepted) {
-        toast.error("This edit link is no longer valid.")
+        toast.error(
+          "This edit link no longer works. Ask the owner for a new one."
+        )
         setSnapshot(null)
         return
       }
       const reloaded = await loadSharedBoardByToken({ data: { token } })
       setSnapshot(reloaded)
-    } catch {
-      toast.error("Could not join this board.")
+    } catch (error) {
+      toast.error(
+        errorText(
+          error,
+          "Couldn't join this board. Refresh the page to try again."
+        )
+      )
     }
   }
 
@@ -132,6 +146,9 @@ function SharedBoardRoute() {
     }
   }, [snapshot, needsAccept, session.user])
 
+  if (loadError !== null) {
+    return <BoardLoadFailedPage message={loadError} />
+  }
   if (snapshot === undefined) {
     return <LoadingShell />
   }
@@ -178,24 +195,11 @@ function LoadingShell() {
 function NotFoundShell() {
   const navigate = useNavigate()
   return (
-    <main className="markx-dot-bg flex min-h-svh items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white/80 px-6 py-10 text-center shadow-sm outline outline-1 outline-black/5 backdrop-blur">
-        <div className="pointer-events-none mx-auto flex size-12 items-center justify-center rounded-full bg-black/[0.04] select-none">
-          <WarningCircleIcon
-            className="size-6 text-ink-muted"
-            weight="regular"
-          />
-        </div>
-        <h1 className="mt-5 text-lg font-medium text-balance">
-          Board not found
-        </h1>
-        <p className="mt-1.5 text-sm text-pretty text-ink-muted">
-          This share link is invalid, revoked, or the board was deleted.
-        </p>
-        <Button className="mt-6" onClick={() => void navigate({ to: "/" })}>
-          Go to markx
-        </Button>
-      </div>
-    </main>
+    <MessagePage
+      title="Board not found"
+      description="This share link was turned off or changed, or the board was deleted. Ask its owner for a new link."
+    >
+      <Button onClick={() => void navigate({ to: "/" })}>Go to markx</Button>
+    </MessagePage>
   )
 }

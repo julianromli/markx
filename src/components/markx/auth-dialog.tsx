@@ -123,14 +123,16 @@ export function AuthDialog({
     setError(null)
     const trimmed = email.trim().toLowerCase()
     if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setError("Please enter a valid email address")
+      setError("Enter a valid email address, like you@example.com.")
       return
     }
 
     const remaining = getOtpCooldownRemainingSeconds(trimmed)
     if (remaining > 0) {
       setCooldown(remaining)
-      setError(`Please wait ${remaining}s before requesting another code.`)
+      setError(
+        `Please wait ${remaining} seconds before requesting another code.`
+      )
       return
     }
 
@@ -141,7 +143,7 @@ export function AuthDialog({
     if (result.error) {
       setError(result.error)
       // Server may have rate-limited us — keep the client in sync.
-      if (/wait|too many|rate/i.test(result.error)) {
+      if (result.isRateLimited) {
         markCooldownStarted(trimmed)
       }
       return
@@ -166,7 +168,7 @@ export function AuthDialog({
 
     if (result.error) {
       setError(result.error)
-      if (/wait|too many|rate/i.test(result.error)) {
+      if (result.isRateLimited) {
         markCooldownStarted(email)
       }
       return
@@ -202,7 +204,9 @@ export function AuthDialog({
       }, 800)
     } catch {
       setVerifying(false)
-      setError("Login succeeded but cloud sync failed. Please refresh.")
+      setError(
+        "You're signed in, but your board didn't load. Refresh the page."
+      )
     }
   }
 

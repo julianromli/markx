@@ -57,6 +57,7 @@ import { useAuthSession } from "@/lib/markx/hooks"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { createBoardViewStore } from "@/lib/markx/board-view-store"
 import { createZoomStore } from "@/lib/markx/zoom-store"
+import { errorText } from "@/lib/server-error"
 import { cn } from "@/lib/utils"
 import type { MarkxState, Note } from "@/lib/markx/types"
 import type { BoardItemModel } from "@/lib/markx/geometry"
@@ -211,7 +212,8 @@ function SharedBoard({
       if (status === "error") {
         toast.error("Your changes are not saved", {
           id: "shared-board-save",
-          description: "You may no longer be able to edit this board.",
+          description:
+            "They are kept on this device. You may be signed out, or no longer be able to edit this board.",
         })
       }
     })
@@ -286,7 +288,7 @@ function SharedBoard({
       z: 0,
     })
     if (!bookmark) {
-      toast("That does not look like a link")
+      toast("That doesn't look like a link.")
       return
     }
     // Others see the card as it is now, so it does not wait for its details.
@@ -323,7 +325,7 @@ function SharedBoard({
     const stored = await storeForBoard(snapshot.boardId, prepared)
     if (leftRef.current) {
       throw new UploadRefused(
-        "Some files were not added, because you left the board before they were uploaded"
+        "Some files weren't added, because you left the board before they finished uploading."
       )
     }
     const data = { ...stored, id: nanoid(), folderId, ...spot }
@@ -350,7 +352,7 @@ function SharedBoard({
           isVideoFile(file) ? prepareVideo : prepareImage
         )(file)
         if (!prepared) {
-          problem = `Could not add ${file.name} (too large or unsupported)`
+          problem = `Couldn't add ${file.name}. It's too large, or not a supported type.`
           continue
         }
         const { width, height } = fitImageToWidth(
@@ -363,7 +365,9 @@ function SharedBoard({
         })
       } catch (error) {
         const isRefused = error instanceof UploadRefused
-        problem = isRefused ? error.message : `Could not upload ${file.name}`
+        problem = isRefused
+          ? error.message
+          : errorText(error, `Couldn't upload ${file.name}. Please try again.`)
         // The others would be refused too.
         if (isRefused) break
       }
@@ -400,7 +404,7 @@ function SharedBoard({
       toast.error(
         error instanceof UploadRefused
           ? error.message
-          : "Could not add this video"
+          : errorText(error, "Couldn't add this video. Please try again.")
       )
     }
   }
@@ -508,8 +512,10 @@ function SharedBoard({
           action: { label: "Open", onClick: () => void navigate({ to: "/" }) },
         }
       )
-    } catch {
-      toast.error("Could not add this board.")
+    } catch (error) {
+      toast.error(
+        errorText(error, "Couldn't add this board. Please try again.")
+      )
     } finally {
       setAdding(false)
     }

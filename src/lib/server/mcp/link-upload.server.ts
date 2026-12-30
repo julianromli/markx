@@ -13,6 +13,7 @@ import { loadBoard, mutateBoard } from "@/lib/server/mcp/board-store.server"
 import { loadImageFromRequest } from "@/lib/server/mcp/image-source.server"
 import { STORAGE_FULL, ToolError } from "@/lib/server/mcp/tool-error"
 import { LINK_USED, storeVideo } from "@/lib/server/mcp/video-source.server"
+import { loggableError } from "@/lib/server/log-error"
 
 type StoredMedia = { mime: string; width: number; height: number }
 
@@ -105,7 +106,7 @@ export async function receiveLinkUpload(request: Request): Promise<Response> {
     return answer(201, { item: await addStoredMedia(claims, media, appOrigin) })
   } catch (error) {
     if (error instanceof ToolError) return answer(400, { error: error.message })
-    console.error("[markx mcp] upload failed", error)
+    console.error("[markx mcp] upload failed", loggableError(error))
     return answer(500, {
       error: "The upload failed. Try again with a new link.",
     })

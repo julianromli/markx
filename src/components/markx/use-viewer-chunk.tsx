@@ -69,7 +69,7 @@ export function useViewerChunk<TProps>(
       () => {
         // The item went away meanwhile; do not close the one opened since.
         if (cancelled) return
-        toast(`Could not open the ${kind}. Check your connection.`)
+        toast(`Couldn't open the ${kind}. Check your connection and try again.`)
         onCloseRef.current()
       }
     )

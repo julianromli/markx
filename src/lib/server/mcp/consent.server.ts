@@ -60,14 +60,21 @@ function consentFailure(error: unknown): McpConsentFailure {
   if (error instanceof AuthorizationError) {
     // The library sets `redirectTo` only after it validated the client and
     // its exact redirect URI.
+    // Its description is about PKCE and such, for the app's developer.
+    console.warn("[markx mcp] refused to connect", error.description)
     return {
       ok: false,
-      message: error.description,
+      message:
+        "This app asked to connect in a way markx doesn't accept. Start again from the app.",
       redirectTo: error.redirectTo,
     }
   }
   if (error instanceof CimdFetchError) {
-    return { ok: false, message: "markx could not verify this app." }
+    return {
+      ok: false,
+      message:
+        "markx couldn't verify this app. Try again later, or contact the app's maker.",
+    }
   }
   throw error
 }

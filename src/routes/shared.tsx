@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import type { SharedWithMeBoard } from "@/lib/markx/shared-board"
 import { useMarkxStore } from "@/lib/markx/store"
+import { errorText } from "@/lib/server-error"
 import { leaveSharedBoard, listSharedWithMe } from "@/lib/server/shared-board"
 import { privateHead } from "@/lib/site-meta"
 
@@ -20,6 +21,7 @@ function SharedWithMeRoute() {
   const [boards, setBoards] = useState<SharedWithMeBoard[] | null | undefined>(
     undefined
   )
+  const [loadError, setLoadError] = useState("")
 
   useEffect(() => {
     let cancelled = false
@@ -27,8 +29,15 @@ function SharedWithMeRoute() {
       .then((rows) => {
         if (!cancelled) setBoards(rows)
       })
-      .catch(() => {
-        if (!cancelled) setBoards(null)
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setLoadError(
+          errorText(
+            error,
+            "Couldn't load shared boards. Refresh the page to try again."
+          )
+        )
+        setBoards(null)
       })
     return () => {
       cancelled = true
@@ -48,8 +57,10 @@ function SharedWithMeRoute() {
         .getSyncEngine()
         ?.adoptNewerCloudIfClean()
         .catch(() => false)
-    } catch {
-      toast.error("Could not leave this board.")
+    } catch (error) {
+      toast.error(
+        errorText(error, "Couldn't leave this board. Please try again.")
+      )
     } finally {
       setLeaving(null)
     }
@@ -76,7 +87,7 @@ function SharedWithMeRoute() {
         </Button>
       </div>
       {boards === null ? (
-        <p className="text-sm text-ink-muted">Could not load shared boards.</p>
+        <p className="text-sm text-ink-muted">{loadError}</p>
       ) : boards.length === 0 ? (
         <p className="text-sm text-ink-muted">
           No one has shared a board with you yet. When someone shares a board

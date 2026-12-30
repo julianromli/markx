@@ -30,6 +30,7 @@ import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { trackEvent } from "@/lib/analytics"
+import { errorText } from "@/lib/server-error"
 import { cn } from "@/lib/utils"
 import {
   createSharedBoard,
@@ -119,10 +120,10 @@ function ShareLinkEditor({
       setError(
         result.reason === "taken"
           ? "That link is already taken. Try another one."
-          : "Could not update the link."
+          : "Couldn't change the link. Please try again."
       )
-    } catch {
-      setError("Could not update the link.")
+    } catch (cause) {
+      setError(errorText(cause, "Couldn't change the link. Please try again."))
     }
     setSaving(false)
   }
@@ -256,8 +257,9 @@ export function ShareDialog({
           setAllowEdit(view.link.allowEdit)
         }
       })
-      .catch(() => {
-        if (!cancelled) toast.error("Could not load sharing settings.")
+      .catch((error: unknown) => {
+        if (cancelled) return
+        toast.error(errorText(error, "Couldn't load the sharing settings."))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -277,9 +279,10 @@ export function ShareDialog({
         trackEvent("folder_shared")
         setBoardId(result.boardId)
         onShared({ boardId: result.boardId })
+        // The board is shared by now, even if this does not load.
         const view = await getSharedBoardAccess({
           data: { boardId: result.boardId },
-        })
+        }).catch(() => null)
         if (view) {
           setAccess(view)
           setAllowRead(view.link?.allowRead ?? true)
@@ -287,7 +290,7 @@ export function ShareDialog({
         }
         toast.success("Board shared.")
       } else if (result.reason === "folder_not_found") {
-        toast.error("That folder no longer exists.")
+        toast.error("That folder doesn't exist anymore.")
         onOpenChange(false)
       } else if (result.reason === "already_shared") {
         // Shared from another device since the list was loaded.
@@ -295,10 +298,12 @@ export function ShareDialog({
         onShared({ boardId: result.boardId })
         toast.message("This board is already shared.")
       } else {
-        toast.error(result.message)
+        toast.error("Couldn't share the board. Please try again.")
       }
-    } catch {
-      toast.error("Could not share the board.")
+    } catch (error) {
+      toast.error(
+        errorText(error, "Couldn't share the board. Please try again.")
+      )
     } finally {
       setCreating(false)
     }
@@ -311,7 +316,7 @@ export function ShareDialog({
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      toast.error("Could not copy the link.")
+      toast.error("Couldn't copy the link. Select it and copy it yourself.")
     }
   }
 
@@ -321,14 +326,25 @@ export function ShareDialog({
     try {
       const result = await regenerateSharedBoardLink({ data: { boardId } })
       if (result) {
-        const view = await getSharedBoardAccess({ data: { boardId } })
-        if (view) setAccess(view)
-        toast.success("Link regenerated.")
+        // The old link is off by now, even if the settings do not load.
+        const view = await getSharedBoardAccess({ data: { boardId } }).catch(
+          () => null
+        )
+        setAccess(
+          (prev) =>
+            view ??
+            (prev?.link
+              ? { ...prev, link: { ...prev.link, token: result.token } }
+              : prev)
+        )
+        toast.success("New link created. The old one no longer works.")
       } else {
-        toast.error("Could not regenerate the link.")
+        toast.error("Couldn't create a new link. Please try again.")
       }
-    } catch {
-      toast.error("Could not regenerate the link.")
+    } catch (error) {
+      toast.error(
+        errorText(error, "Couldn't create a new link. Please try again.")
+      )
     } finally {
       setBusyToken(null)
     }
@@ -347,7 +363,7 @@ export function ShareDialog({
         })
       )
       toggleQueue.current = save.catch(() => undefined)
-      await save
+      if (!(await save)) throw new Error("Not saved")
       setAccess((prev) =>
         prev?.link
           ? {
@@ -356,8 +372,10 @@ export function ShareDialog({
             }
           : prev
       )
-    } catch {
-      toast.error("Could not update sharing settings.")
+    } catch (error) {
+      toast.error(
+        errorText(error, "Your sharing change wasn't saved. Please try again.")
+      )
       // Revert on failure.
       setAllowRead(allowRead)
       setAllowEdit(allowEdit)
@@ -391,11 +409,13 @@ export function ShareDialog({
         toast.success(`${member.email} removed.`)
       } else {
         setRemovingId(null)
-        toast.error("Could not remove the member.")
+        toast.error("Couldn't remove this person. Please try again.")
       }
-    } catch {
+    } catch (error) {
       setRemovingId(null)
-      toast.error("Could not remove the member.")
+      toast.error(
+        errorText(error, "Couldn't remove this person. Please try again.")
+      )
     } finally {
       setBusyToken(null)
     }
@@ -412,10 +432,12 @@ export function ShareDialog({
         toast.success("Board unshared. The folder stays on your canvas.")
         onOpenChange(false)
       } else {
-        toast.error(result.message)
+        toast.error("Couldn't unshare the board. Please try again.")
       }
-    } catch {
-      toast.error("Could not unshare the board.")
+    } catch (error) {
+      toast.error(
+        errorText(error, "Couldn't unshare the board. Please try again.")
+      )
     } finally {
       setBusyToken(null)
     }
@@ -729,7 +751,7 @@ export function ShareDialog({
           </div>
         ) : (
           <p className="text-sm text-ink-muted">
-            Could not load sharing settings.
+            Couldn&apos;t load the sharing settings. Close this and try again.
           </p>
         )}
       </DialogContent>

@@ -42,6 +42,13 @@ it("says whose storage is full", async () => {
   await expect(stored).rejects.toThrow("board's owner is full")
 })
 
+it("does not blame access when the server failed", async () => {
+  upload.mockResolvedValue({ ok: false })
+  await expect(storeForBoard("board-1", picture)).rejects.not.toThrow(
+    UploadRefused
+  )
+})
+
 it("puts a new item on top", () => {
   const state = { ...createEmptyState(), zCounter: 7 }
   const data = {

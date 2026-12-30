@@ -96,7 +96,7 @@ export function ShareCoverPicker({
         return
       }
       if (lastPick.current === style) onChange(savedStyle.current)
-      toast.error("Could not change the link preview.")
+      toast.error("Couldn't change the link preview. Please try again.")
     })
   }
 

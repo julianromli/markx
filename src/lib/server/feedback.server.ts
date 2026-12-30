@@ -10,6 +10,7 @@ import {
   deleteScreenshot,
   putScreenshot,
 } from "@/lib/server/feedback-storage.server"
+import { loggableError } from "@/lib/server/log-error"
 
 export async function saveFeedbackForUser(
   user: Pick<AuthUser, "id" | "email">,
@@ -71,7 +72,10 @@ export async function cleanupSolvedScreenshotsIfDue(now: Date): Promise<void> {
           .where(eq(feedback.id, id))
       } catch (error) {
         // The key stays, so the next run tries again.
-        console.error(`[feedback] could not delete screenshot ${key}`, error)
+        console.error(
+          `[feedback] could not delete screenshot ${key}`,
+          loggableError(error)
+        )
       }
     }
   })

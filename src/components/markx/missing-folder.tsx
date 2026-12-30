@@ -46,7 +46,7 @@ export function MissingFolder() {
           <p className="text-sm text-black/60">
             {status === "missing"
               ? "Folder not found"
-              : "Could not check for this folder"}
+              : "Couldn't look for this folder. Check your connection."}
           </p>
           <div className="flex justify-center gap-2">
             {status === "unknown" ? (

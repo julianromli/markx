@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm"
 
 import { withDb } from "@/lib/db/client"
 import { codeRequests } from "@/lib/db/schema"
+import { loggableError } from "@/lib/server/log-error"
 
 /**
  * Limits on requests for a sign-in code, per email address and per network.
@@ -135,7 +136,10 @@ export async function checkOtpSendRateLimit(
     wait = await countRequest(counters)
   } catch (error) {
     // Must not keep people from signing in.
-    console.warn("[markx auth] could not count a code request", error)
+    console.warn(
+      "[markx auth] could not count a code request",
+      loggableError(error)
+    )
     return null
   }
   if (wait === 0) return null

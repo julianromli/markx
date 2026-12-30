@@ -94,6 +94,8 @@ import { createBoardViewStore } from "@/lib/markx/board-view-store"
 import { cn } from "@/lib/utils"
 
 const UNDO_TOAST_ID = "markx-undo"
+const DEVICE_FULL =
+  "Couldn't save this on your device. Free up some space in your browser and try again."
 /** Decoding is memory-heavy; a few at a time keeps a large drop smooth. */
 const IMAGE_PREPARE_CONCURRENCY = 3
 
@@ -635,8 +637,8 @@ export function Workspace(props: WorkspaceProps) {
             if (!prepared) {
               toast(
                 video
-                  ? "Could not add video (over 95 MB, or your browser cannot play it)"
-                  : "Could not add image (too large or unsupported)"
+                  ? "Couldn't add the video. It's over 95 MB, or your browser can't play it."
+                  : "Couldn't add the image. It's too large, or not a supported type."
               )
               return
             }
@@ -662,7 +664,7 @@ export function Workspace(props: WorkspaceProps) {
             }
           } catch {
             // Usually the browser's storage quota.
-            toast("Could not save the file on this device")
+            toast(DEVICE_FULL)
           }
         }
       )
@@ -679,12 +681,16 @@ export function Workspace(props: WorkspaceProps) {
         prepared.naturalHeight
       )
       const spot = point ? pointInView(point, size) : resolveSlot(size)
+      const created = await ingestImage({
+        ...prepared,
+        folderId: activeFolderId,
+        ...spot,
+      }).catch(() => null)
+      if (!created) {
+        toast(DEVICE_FULL)
+        return
+      }
       try {
-        const created = await ingestImage({
-          ...prepared,
-          folderId: activeFolderId,
-          ...spot,
-        })
         actions.raiseZ([created.id])
         setSelectedIds(new Set([created.id]))
         // The title and a better image, from the page itself.
@@ -846,7 +852,7 @@ export function Workspace(props: WorkspaceProps) {
         point.y
       )
       if (!bookmark) {
-        toast("That does not look like a link")
+        toast("That doesn't look like a link.")
         return
       }
       setSelectedIds(new Set([bookmark.id]))
@@ -1049,12 +1055,12 @@ export function Workspace(props: WorkspaceProps) {
             <p className="text-[15px] font-medium text-ink">
               {initialSyncStatus === "loading"
                 ? "Loading your workspace…"
-                : "Workspace could not be loaded"}
+                : "Couldn't load your board"}
             </p>
             <p className="mt-1 text-[13px] text-ink-muted">
               {initialSyncStatus === "loading"
                 ? "Your workspace will appear as soon as cloud sync finishes."
-                : "Check your connection and try again. Editing stays disabled to protect your cloud data."}
+                : "Check your connection and try again. You can't edit until it loads, so nothing gets overwritten."}
             </p>
             {initialSyncStatus === "error" ? (
               <Button className="mt-4" onClick={retryInitialSync}>

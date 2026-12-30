@@ -199,7 +199,11 @@ function ViewerContent({
             onClick={() => {
               setDownloading(true)
               void downloadVideoFile(video, imageSource)
-                .catch(() => toast("Could not download video"))
+                .catch(() =>
+                  toast(
+                    "Couldn't download the video. Check your connection and try again."
+                  )
+                )
                 .finally(() => setDownloading(false))
             }}
           >

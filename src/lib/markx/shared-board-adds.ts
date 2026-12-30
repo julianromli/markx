@@ -26,7 +26,13 @@ export function addToBoard(
   }
 }
 
+/** Its message is shown to the user as is. */
 export class UploadRefused extends Error {}
+
+const REFUSALS: Partial<Record<string, string>> = {
+  storage_full: "The storage of this board's owner is full.",
+  not_editor: "You can no longer edit this board.",
+}
 
 /**
  * Store a picture or video for a shared board, before it goes on the board.
@@ -54,13 +60,10 @@ export async function storeForBoard(
       throw error
     })
     if (!result.ok) {
-      // A refusal has a reason; a server error does not.
-      if (!result.reason) reportSyncFailure("upload")
-      throw new UploadRefused(
-        result.reason === "storage_full"
-          ? "The storage of this board's owner is full"
-          : "You can no longer edit this board"
-      )
+      const refusal = REFUSALS[result.reason ?? ""]
+      if (refusal) throw new UploadRefused(refusal)
+      reportSyncFailure("upload")
+      throw new Error("The upload failed")
     }
     // This tab shows the file without loading it back.
     cacheImageUrl(id, blob)

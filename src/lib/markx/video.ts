@@ -88,7 +88,7 @@ export type ParsedVideoUrl =
 
 export function parseVideoUrl(input: string): ParsedVideoUrl {
   const text = input.trim()
-  if (!text) return { ok: false, reason: "Enter a video URL" }
+  if (!text) return { ok: false, reason: "Enter a video link." }
   const link = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
   const provider = videoProvider(link)
   return provider
@@ -96,7 +96,7 @@ export function parseVideoUrl(input: string): ParsedVideoUrl {
     : {
         ok: false,
         reason:
-          "Use a YouTube, Vimeo, Twitch, or Wistia video, or a link to an MP4, WebM, MOV, or HLS file",
+          "Use a YouTube, Vimeo, Twitch, or Wistia video, or a link to an MP4, WebM, MOV, or HLS file.",
       }
 }
 

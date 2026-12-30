@@ -1,6 +1,8 @@
 import { trackEvent } from "@/lib/analytics"
 import { getAuthClient } from "@/lib/auth/client"
 import { refreshAuthSession, setAuthSessionGuest } from "@/lib/auth/session"
+import { sendCodeFailure, verifyCodeFailure } from "@/lib/markx/auth-errors"
+import type { AuthFailure } from "@/lib/markx/auth-errors"
 import { SyncEngine } from "@/lib/markx/sync"
 import { attachEngineAndPaint } from "@/lib/markx/sync-lifecycle"
 import { store } from "@/lib/markx/store"
@@ -14,7 +16,7 @@ import { clearLastUserId, resetGuestState } from "@/lib/markx/storage"
  * yet registered, a new user is created automatically when the OTP is
  * verified. Returns `{ error }` on failure.
  */
-export async function sendOtp(email: string): Promise<{ error?: string }> {
+export async function sendOtp(email: string): Promise<Partial<AuthFailure>> {
   try {
     const authClient = await getAuthClient()
     const result = await authClient.emailOtp.sendVerificationOtp({
@@ -22,13 +24,11 @@ export async function sendOtp(email: string): Promise<{ error?: string }> {
       type: "sign-in",
     })
     if (result.error) {
-      return { error: result.error.message ?? "Failed to send OTP" }
+      return sendCodeFailure(result.error)
     }
     return {}
-  } catch (err) {
-    return {
-      error: err instanceof Error ? err.message : "Failed to send OTP",
-    }
+  } catch (error) {
+    return sendCodeFailure(error)
   }
 }
 
@@ -43,18 +43,16 @@ export async function sendOtp(email: string): Promise<{ error?: string }> {
 export async function verifyOtp(
   email: string,
   otp: string
-): Promise<{ error?: string }> {
+): Promise<Partial<AuthFailure>> {
   try {
     const authClient = await getAuthClient()
     const result = await authClient.signIn.emailOtp({ email, otp })
     if (result.error) {
-      return { error: result.error.message ?? "Invalid or expired code" }
+      return verifyCodeFailure(result.error)
     }
     return {}
-  } catch (err) {
-    return {
-      error: err instanceof Error ? err.message : "Verification failed",
-    }
+  } catch (error) {
+    return verifyCodeFailure(error)
   }
 }
 

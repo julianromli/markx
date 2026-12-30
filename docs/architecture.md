@@ -234,7 +234,13 @@ Some settings are not in the code. Production and preview must have the same:
   the Worker (`otp-send-rate-limit.ts`), counted in `code_requests`. Neon Auth also answers directly, without
   the Worker, so these limits do not stop a determined attacker. Each code is an
   email, and the email service has a daily limit.
-- Neon Auth has email and password turned off. People sign in with email codes.
+- Neon Auth has email and password sign-in turned on, although markx only offers
+  email codes. Neon serves the code endpoints only while it is on: turning it off
+  makes them answer 404, and nobody can sign in.
+- Neon Auth requires a verified email address. Anyone can sign up with a password
+  directly at Neon, even with someone else's address. This setting keeps them out
+  until the owner signs in with a code, which removes that password.
+- Neon Auth allows sign-ups. Without them, new people cannot sign in with a code.
 
 ## Usage events and browser errors
 

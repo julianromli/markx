@@ -95,6 +95,7 @@ import {
   updateLinkTogglesForUser,
 } from "@/lib/server/shared-board.server"
 import { addBoardShortcutForUser } from "@/lib/server/board-shortcut.server"
+import { loggableError } from "@/lib/server/log-error"
 
 export type McpCaller = {
   user: { id: string; email: string }
@@ -206,7 +207,7 @@ function guarded<TArgs>(
       return await handler(args)
     } catch (error) {
       if (!(error instanceof ToolError)) {
-        console.error(`[markx mcp] ${tool} failed`, error)
+        console.error(`[markx mcp] ${tool} failed`, loggableError(error))
       }
       const text =
         error instanceof ToolError
@@ -722,7 +723,10 @@ async function unshareDeleted(caller: McpCaller, ids: string[]): Promise<void> {
       }
     }
   } catch (error) {
-    console.error("[markx mcp] unshare after delete failed", error)
+    console.error(
+      "[markx mcp] unshare after delete failed",
+      loggableError(error)
+    )
   }
 }
 
@@ -811,7 +815,7 @@ function registerItemTools(server: McpServer, caller: McpCaller): void {
               }))
             )
             .catch((error: unknown) => {
-              console.error("[markx mcp] enrich failed", error)
+              console.error("[markx mcp] enrich failed", loggableError(error))
             })
         )
         return json({

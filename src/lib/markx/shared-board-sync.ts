@@ -1,4 +1,5 @@
 import { reportSyncFailure } from "@/lib/analytics"
+import { ServerError } from "@/lib/server-error"
 import {
   SYNC_RETRY_DEBOUNCE_MS,
   SYNC_STATE_DEBOUNCE_MS,
@@ -199,8 +200,10 @@ export class SharedBoardSyncEngine {
       })
     } catch (err) {
       reportSyncFailure("save", err)
-      // Network error: the next edit or online event sends it again.
-      if (!this.isDestroyed()) this.setStatus("offline")
+      if (this.isDestroyed()) return
+      // Unless refused, the next edit or online event sends it again.
+      const isRefused = err instanceof ServerError && err.refused
+      this.setStatus(isRefused ? "error" : "offline")
       return
     }
     if (this.isDestroyed()) return

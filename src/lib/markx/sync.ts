@@ -1,6 +1,7 @@
 import type { SaveResult, WorkspaceSnapshot } from "@/lib/server/workspace"
 import { startActivePoll } from "@/lib/active-poll"
 import { reportSyncFailure } from "@/lib/analytics"
+import { ServerError } from "@/lib/server-error"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
 import {
@@ -761,9 +762,9 @@ export class SyncEngine {
       }
     } catch (err) {
       reportSyncFailure("save", err)
-      // Network error — queue and mark offline.
       await this.queuePending(this.currentState)
-      this.setStatus("offline")
+      // The server answered, so do not tell the user that they are offline.
+      this.setStatus(err instanceof ServerError ? "error" : "offline")
     } finally {
       this.isSyncing = false
     }

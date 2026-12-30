@@ -89,7 +89,7 @@ function CopyNoteButton({
             await navigator.clipboard.writeText(text)
             toast("Note copied")
           } catch {
-            toast("Could not copy note")
+            toast("Couldn't copy the note. Please try again.")
           }
         })()
       }}

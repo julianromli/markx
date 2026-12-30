@@ -96,7 +96,8 @@ export async function handleMediaRequest(
   }
 
   const link = await readMediaPath(pathname)
-  if (!link) return fail(404, "This link has expired")
+  if (!link)
+    return fail(404, "This link has expired. Open the file from markx again.")
   return serveStoredObject(request, env, link, {
     "Cache-Control": "private, max-age=3600",
     "Referrer-Policy": "no-referrer",

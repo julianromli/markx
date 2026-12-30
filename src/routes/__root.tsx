@@ -10,6 +10,7 @@ import { useEffect } from "react"
 import { Toaster } from "@/components/ui/sonner"
 import { startAnalytics } from "@/lib/analytics"
 import { installVisualViewportVars } from "@/lib/visual-viewport"
+import { NotFoundPage } from "@/components/markx/message-page"
 import { installOutdatedReload } from "@/components/markx/outdated-reload"
 import { MarkxProvider } from "@/lib/markx/store"
 import {
@@ -77,12 +78,7 @@ export const Route = createRootRoute({
       },
     ],
   }),
-  notFoundComponent: () => (
-    <main className="container mx-auto p-4 pt-16">
-      <h1>404</h1>
-      <p>The requested page could not be found.</p>
-    </main>
-  ),
+  notFoundComponent: NotFoundPage,
   shellComponent: RootDocument,
 })
 

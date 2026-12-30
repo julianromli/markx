@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
+import { refusalFor } from "@/lib/server-error"
 import { FeedbackDialog } from "@/components/markx/feedback-dialog"
 
 const { sendFeedback } = vi.hoisted(() => ({ sendFeedback: vi.fn() }))
@@ -62,7 +63,8 @@ it("sends the type, message, and route pattern, then closes", async () => {
 })
 
 it("stays open with the message when the server refuses it", async () => {
-  sendFeedback.mockResolvedValue(new Response("", { status: 429 }))
+  // `start.ts` turns a 401 or 429 into this error.
+  sendFeedback.mockRejectedValue(refusalFor(new Response("", { status: 429 })))
   const onOpenChange = fillAndSend()
 
   await waitFor(() =>

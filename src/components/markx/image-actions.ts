@@ -15,7 +15,7 @@ export async function copyImage(
     await copyOriginal(image, source)
     toast("Image copied")
   } catch {
-    toast("Could not copy image")
+    toast("Couldn't copy the image. Try downloading it instead.")
   }
 }
 
@@ -29,6 +29,8 @@ export async function downloadImage(
     if (video) await downloadVideoFile(image, source)
     else await downloadOriginal(image, source)
   } catch {
-    toast(`Could not download ${video ? "video" : "image"}`)
+    toast(
+      `Couldn't download the ${video ? "video" : "image"}. Check your connection and try again.`
+    )
   }
 }

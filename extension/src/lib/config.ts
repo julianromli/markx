@@ -23,12 +23,12 @@ export async function getBaseUrl(): Promise<string> {
     : DEFAULT_BASE_URL
 }
 
-export async function setBaseUrl(url: string): Promise<void> {
+/** False when it is not a web address, and nothing was saved. */
+export async function setBaseUrl(url: string): Promise<boolean> {
   const trimmed = url.trim().replace(/\/$/, "")
-  if (!/^https?:\/\//i.test(trimmed)) {
-    throw new Error("Base URL must start with http:// or https://")
-  }
+  if (!/^https?:\/\//i.test(trimmed)) return false
   await chrome.storage.local.set({ [BASE_URL_KEY]: trimmed })
+  return true
 }
 
 /** Nothing may read the tab, the session, or the network before this is true. */

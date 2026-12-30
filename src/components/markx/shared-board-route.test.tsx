@@ -86,3 +86,16 @@ it("switches to editing once the guest logs in", async () => {
   expect(mocks.accept).toHaveBeenCalledOnce()
   expect(screen.queryByRole("button", { name: "Log in to edit" })).toBeNull()
 })
+
+it("does not call a board missing when it only failed to load", async () => {
+  mocks.load.mockRejectedValue(new Error("select * from boards"))
+  render(<Page />)
+  await screen.findByText("Couldn't open this board")
+  expect(document.body.textContent).not.toMatch(/not found|select/i)
+})
+
+it("says when a share link leads nowhere", async () => {
+  mocks.load.mockResolvedValue(null)
+  render(<Page />)
+  await screen.findByText("Board not found")
+})

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { mcpEndpoints } from "@/lib/mcp-paths"
 import { useAuthSession } from "@/lib/markx/hooks"
+import { errorText } from "@/lib/server-error"
 import {
   listMcpConnections,
   revokeMcpConnection,
@@ -33,7 +34,7 @@ async function copy(text: string) {
     await navigator.clipboard.writeText(text)
     toast.success("Copied.")
   } catch {
-    toast.error("Could not copy.")
+    toast.error("Couldn't copy. Select the text and copy it yourself.")
   }
 }
 
@@ -179,8 +180,8 @@ function Connections() {
       toast.success(
         `${connection.clientName} disconnected. It can take a minute to lose access.`
       )
-    } catch {
-      toast.error("Could not disconnect. Try again.")
+    } catch (error) {
+      toast.error(errorText(error, "Couldn't disconnect. Please try again."))
     } finally {
       setRemoving(null)
     }
@@ -189,7 +190,9 @@ function Connections() {
   if (connections === undefined) return <Spinner />
   if (connections === null) {
     return (
-      <p className="text-sm text-ink-muted">Could not load connected apps.</p>
+      <p className="text-sm text-ink-muted">
+        Couldn&apos;t load your connected apps. Refresh the page to try again.
+      </p>
     )
   }
   if (connections.length === 0) {

@@ -16,8 +16,10 @@ import {
 } from "@/lib/server/mcp-access"
 import type {
   McpAuthorization,
+  McpConsentFailure,
   McpConsentResult,
 } from "@/lib/server/mcp-access"
+import { errorText } from "@/lib/server-error"
 import { privateHead } from "@/lib/site-meta"
 
 /** OAuth consent page for MCP clients (Claude, ChatGPT, Cursor, …). */
@@ -26,9 +28,9 @@ export const Route = createFileRoute("/oauth/authorize")({
   head: () => privateHead("Connect to markx"),
 })
 
-const UNEXPECTED: McpAuthorization = {
+const UNEXPECTED: McpConsentFailure = {
   ok: false,
-  message: "Something went wrong. Try connecting again from the app.",
+  message: "Something went wrong. Try to connect again from the app.",
 }
 
 /**
@@ -82,8 +84,11 @@ function Consent() {
         return
       }
       setDetails(result)
-    } catch {
-      setDetails(UNEXPECTED)
+    } catch (error) {
+      setDetails({
+        ok: false,
+        message: errorText(error, UNEXPECTED.message),
+      })
     }
     setBusy(null)
   }

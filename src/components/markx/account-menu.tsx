@@ -40,7 +40,7 @@ export function AccountMenu() {
       toast.success("Signed out. You're now in guest mode.")
       setOpen(false)
     } catch {
-      toast.error("Failed to sign out. Please try again.")
+      toast.error("Couldn't sign you out. Please try again.")
     } finally {
       signingOutRef.current = false
       setSigningOut(false)

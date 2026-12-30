@@ -26,5 +26,8 @@ export async function uploadLargeVideo(input: {
     }
   )
   // Errors before the upload starts are plain text.
-  return response.json<UploadResult>().catch(() => ({ ok: response.ok }))
+  return response.json<UploadResult>().catch(() => ({
+    ok: response.ok,
+    ...(response.status === 403 ? { reason: "not_editor" } : {}),
+  }))
 }

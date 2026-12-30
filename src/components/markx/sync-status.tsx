@@ -52,7 +52,7 @@ const SYNC_STATUS_CONFIG: Record<SyncStatus, SyncStatusVisual> = {
     icon: <CloudSlashIcon className="size-3.5" weight="regular" />,
     className: "text-amber-700 bg-amber-50",
     tooltip:
-      "You're offline. Changes are saved locally and will sync when you reconnect.",
+      "Can't reach markx. Your changes are saved on this device and will sync when you're back online.",
   },
   conflict: {
     label: "Conflict",
@@ -61,11 +61,11 @@ const SYNC_STATUS_CONFIG: Record<SyncStatus, SyncStatusVisual> = {
     tooltip: "The cloud version changed. Select to resolve.",
   },
   error: {
-    label: "Sync issue",
+    label: "Not synced",
     icon: <CloudWarningIcon className="size-3.5" weight="regular" />,
     className: "text-red-700 bg-red-50",
     tooltip:
-      "Last sync failed. Your changes are saved on this device. Select to try again.",
+      "Your latest changes are saved on this device, but not in the cloud yet. Select to try again.",
   },
 }
 
@@ -76,10 +76,10 @@ const SYNC_STATUS_CONFIG: Record<SyncStatus, SyncStatusVisual> = {
  * problem states:
  * - `Offline`  — navigator offline; changes queued
  * - `Conflict` — cloud version moved ahead; user must resolve
- * - `Sync issue` — last sync failed
+ * - `Not synced` — last sync failed
  * - (hidden)   — guest mode, or healthy autosave
  *
- * Selecting `Sync issue` sends the board again. Selecting `Conflict` opens
+ * Selecting `Not synced` sends the board again. Selecting `Conflict` opens
  * the conflict resolution dialog (handled by the parent).
  */
 export function SyncStatusBadge({

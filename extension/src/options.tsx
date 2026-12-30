@@ -29,10 +29,14 @@ function OptionsApp() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     try {
-      await setBaseUrl(url || DEFAULT_BASE_URL)
-      setStatus("Saved. The extension will use this markx origin.")
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not save.")
+      const saved = await setBaseUrl(url || DEFAULT_BASE_URL)
+      setStatus(
+        saved
+          ? "Saved. The extension will use this address."
+          : "The address must start with http:// or https://"
+      )
+    } catch {
+      setStatus("Couldn't save. Please try again.")
     }
   }
 

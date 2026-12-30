@@ -269,7 +269,7 @@ function PopupApp() {
         kind: "error",
         variant: "generic",
         message:
-          "This page cannot be saved. Open a regular web page and try again.",
+          "This page can't be saved. Open a regular web page and try again.",
       })
       return
     }
@@ -299,10 +299,10 @@ function PopupApp() {
       variant: "generic",
       message:
         result.reason === "invalid_url"
-          ? "That page does not look like a link markx can save."
+          ? "markx can't save this kind of page."
           : result.reason === "folder_not_found"
-            ? "That folder is no longer on your board."
-            : "Could not save this page. Try again.",
+            ? "That folder isn't on your board anymore. Pick another one."
+            : "Something went wrong. Try again in a moment.",
     })
   }
 
@@ -450,7 +450,7 @@ function PopupApp() {
       (view.variant === "session"
         ? "Sign in again to save this page."
         : view.variant === "network"
-          ? "Check your connection, then try again."
+          ? "Check your connection, or try again in a moment."
           : "Something went wrong. Try again.")
     return (
       <div className="popup popup--status">

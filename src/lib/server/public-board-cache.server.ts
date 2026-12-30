@@ -2,6 +2,7 @@ import { nanoid } from "nanoid"
 
 import type { MarkxState } from "@/lib/markx/types"
 import { readLatestWorkspaceVersion } from "@/lib/server/edge-kv.server"
+import { loggableError } from "@/lib/server/log-error"
 
 /** Everything a visitor of a share link needs, without who they are. */
 export type PublicBoard = {
@@ -100,7 +101,10 @@ export async function cachedPublicBoard(
       held = (stored.heldUntil ?? 0) > Date.now()
     }
   } catch (error) {
-    console.warn("[markx public board] could not read the copy", error)
+    console.warn(
+      "[markx public board] could not read the copy",
+      loggableError(error)
+    )
     return load()
   }
 
@@ -116,7 +120,10 @@ export async function cachedPublicBoard(
       etag ? { etagMatches: etag } : new Headers({ "If-None-Match": "*" })
     )
   } catch (error) {
-    console.warn("[markx public board] could not store a copy", error)
+    console.warn(
+      "[markx public board] could not store a copy",
+      loggableError(error)
+    )
   }
   return board
 }

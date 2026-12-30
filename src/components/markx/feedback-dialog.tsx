@@ -22,6 +22,7 @@ import {
   feedbackToFormData,
 } from "@/lib/markx/feedback"
 import type { FeedbackType } from "@/lib/markx/feedback"
+import { errorText } from "@/lib/server-error"
 import { sendFeedback } from "@/lib/server/feedback"
 
 const TYPES: Record<FeedbackType, { label: string; placeholder: string }> = {
@@ -54,8 +55,7 @@ export function FeedbackDialog({
     setSending(true)
     try {
       const page = router.state.matches.at(-1)?.routeId
-      // A refused call (401, 429) arrives as a plain Response, not an error.
-      const result: { ok: boolean } = await sendFeedback({
+      await sendFeedback({
         data: feedbackToFormData({
           type,
           message: text,
@@ -63,13 +63,14 @@ export function FeedbackDialog({
           screenshot: screenshot ?? undefined,
         }),
       })
-      if (!result.ok) throw new Error("Feedback was not saved")
       setMessage("")
       setScreenshot(null)
       onOpenChange(false)
       toast.success("Thanks! Your feedback was sent.")
-    } catch {
-      toast.error("Could not send your feedback. Please try again later.")
+    } catch (error) {
+      toast.error(
+        errorText(error, "Couldn't send your feedback. Please try again later.")
+      )
     } finally {
       setSending(false)
     }

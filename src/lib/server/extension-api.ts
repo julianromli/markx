@@ -7,6 +7,7 @@ import {
   applyBookmarkEnrichmentForUser,
   listFoldersForUser,
 } from "@/lib/server/extension.server"
+import { loggableError } from "@/lib/server/log-error"
 
 const SESSION_PATH = "/api/extension/session"
 const FOLDERS_PATH = "/api/extension/folders"
@@ -76,6 +77,10 @@ async function authenticate(
   return { ok: true, user }
 }
 
+type ExtensionContext = {
+  waitUntil: (promise: Promise<unknown>) => void
+}
+
 /**
  * Same-origin-adjacent REST API for the Chrome extension.
  * Auth is the Neon Auth JWT in `Authorization: Bearer`, not cookies:
@@ -85,11 +90,26 @@ async function authenticate(
 export async function handleExtensionApi(
   request: Request,
   env: Env,
-  ctx: { waitUntil: (promise: Promise<unknown>) => void }
+  ctx: ExtensionContext
 ): Promise<Response | null> {
   const url = new URL(request.url)
   if (!isExtensionApiPath(url.pathname)) return null
+  try {
+    return await answer(request, url, env, ctx)
+  } catch (error) {
+    // Answered here, because the extension can only read it with CORS headers.
+    console.error("[markx extension] request failed", loggableError(error))
+    const origin = request.headers.get("origin")
+    return jsonResponse({ ok: false, reason: "error" }, 500, origin)
+  }
+}
 
+async function answer(
+  request: Request,
+  url: URL,
+  env: Env,
+  ctx: ExtensionContext
+): Promise<Response> {
   const origin = request.headers.get("origin")
   if (request.method === "OPTIONS") {
     return new Response(null, {
@@ -147,7 +167,7 @@ export async function handleExtensionApi(
           )
         )
         .catch((err) => {
-          console.error("[markx extension] enrich failed", err)
+          console.error("[markx extension] enrich failed", loggableError(err))
         })
     )
     return jsonResponse(result, 200, origin)

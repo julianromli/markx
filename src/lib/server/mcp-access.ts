@@ -14,10 +14,16 @@ import {
 import type {
   McpAuthorization,
   McpConnection,
+  McpConsentFailure,
   McpConsentResult,
 } from "@/lib/server/mcp/consent.server"
 
-export type { McpAuthorization, McpConnection, McpConsentResult }
+export type {
+  McpAuthorization,
+  McpConnection,
+  McpConsentFailure,
+  McpConsentResult,
+}
 
 /**
  * Server functions behind the MCP consent page and connections list.

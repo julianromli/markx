@@ -520,7 +520,7 @@ export function AppShell({
         <SheetContent
           side="bottom"
           aria-label="More"
-          className="gap-0 p-2 pt-14 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&_[data-slot=sheet-close]]:size-11"
+          className="max-h-[90svh] gap-0 overflow-y-auto p-2 pt-14 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&_[data-slot=sheet-close]]:size-11"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>More</SheetTitle>

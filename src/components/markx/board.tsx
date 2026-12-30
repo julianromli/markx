@@ -247,7 +247,6 @@ export function Board({
   const lastNotifiedZoomRef = useRef(Math.round(initialCamera.zoom * 100))
   const sizeRef = useRef({ width: 0, height: 0 })
   const layerRef = useRef<HTMLDivElement>(null)
-  const gridRef = useRef<HTMLDivElement>(null)
   const theme = useBoardTheme()
   const backgroundRef = useRef<BoardBackgroundApi>(null)
   const glideFrameRef = useRef<number | null>(null)
@@ -327,10 +326,10 @@ export function Board({
   })
 
   const setLayerHint = useCallback((on: boolean) => {
-    for (const el of [layerRef.current, gridRef.current]) {
-      if (on) el?.style.setProperty("will-change", "transform")
-      else el?.style.removeProperty("will-change")
-    }
+    const { current: layer } = layerRef
+    if (on) layer?.style.setProperty("will-change", "transform")
+    else layer?.style.removeProperty("will-change")
+    backgroundRef.current?.setLayerHint(on)
   }, [])
 
   const saveCamera = useCallback(() => {
@@ -1579,7 +1578,6 @@ export function Board({
         theme={theme}
         initialCamera={initialCamera}
         getView={getView}
-        gridRef={gridRef}
       />
       <div
         ref={layerRef}

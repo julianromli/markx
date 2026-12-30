@@ -46,7 +46,8 @@ function SimpleNote({ data: note, size, selected }: CardProps<Note>) {
   const shared = {
     className: cn(
       "overflow-hidden rounded-[12px] border-16 border-transparent leading-snug text-ink shadow-[3px_3px_8px_rgba(0,0,0,0.08),11px_10px_15px_rgba(0,0,0,0.06)] [&_p]:my-0 [&_p+p]:mt-2 [&_strong]:font-semibold",
-      selected && "ring-2 ring-black/80 ring-offset-2 ring-offset-transparent"
+      selected &&
+        "ring-2 ring-board-selected/80 ring-offset-2 ring-offset-transparent"
     ),
     style: {
       ...size,

@@ -47,18 +47,49 @@ test("the background changes and is remembered @desktop", async ({ page }) => {
   await page.screenshot({ path: shotPath("background-blue-mat-far") })
 })
 
-test("cards can be selected on the mat @desktop", async ({ page }) => {
-  await page.addInitScript((key) => {
-    localStorage.setItem(key, "blue-mat")
-  }, BOARD_THEME_KEY)
-  await openBoard(page, "/folder/folder-vibe-coding")
-  await page.locator("aside").getByRole("button", { name: "Note" }).click()
-  await page.keyboard.press("Escape")
-  await page.locator("[data-board-item]").first().click()
-  await expect(
-    page.locator('[data-board-item][aria-pressed="true"]')
-  ).toHaveCount(1)
-  await page.screenshot({ path: shotPath("background-blue-mat-folder") })
+for (const theme of ["blue-mat", "blackboard", "soccer-field"]) {
+  test(`${theme}: folders and selected cards show @desktop`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      ([key, id]) => localStorage.setItem(key, id),
+      [BOARD_THEME_KEY, theme]
+    )
+    await openBoard(page)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: shotPath(`background-${theme}-home`) })
+    await openBoard(page, "/folder/folder-vibe-coding")
+    await page.locator("[data-board-item]").first().click()
+    await expect(
+      page.locator('[data-board-item][aria-pressed="true"]')
+    ).toHaveCount(1)
+    await page.screenshot({ path: shotPath(`background-${theme}-folder`) })
+  })
+}
+
+test("the field's lines stay put under the cards @desktop", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (key) => localStorage.setItem(key, "soccer-field"),
+    BOARD_THEME_KEY
+  )
+  await openBoard(page)
+  const card = page.locator("[data-board-item]").first()
+  const lines = page.locator(".markx-pitch svg")
+  /** Where the card is on the field, as a share of the field's width. */
+  const spot = async () => {
+    const [a, b] = [await card.boundingBox(), await lines.boundingBox()]
+    return (a!.x - b!.x) / b!.width
+  }
+  const before = await spot()
+  await page.mouse.move(600, 400)
+  await page.mouse.wheel(130, 70)
+  await page.getByRole("button", { name: "Zoom out" }).click()
+  await page.getByRole("button", { name: "Zoom out" }).click()
+  await page.waitForTimeout(500)
+  expect(await spot()).toBeCloseTo(before, 2)
+  await page.screenshot({ path: shotPath("background-soccer-field-far") })
 })
 
 test("the background can be changed on a phone @phone", async ({ page }) => {

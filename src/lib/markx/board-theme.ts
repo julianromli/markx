@@ -3,13 +3,18 @@
  * its `[data-board-theme]` colors in styles.css, and it shows up in the picker.
  */
 export const BOARD_THEMES = [
-  { id: "dots", label: "Dots", mat: false },
-  { id: "blue-mat", label: "Blue mat", mat: true },
+  { id: "dots", label: "Dots", kind: "dots" },
+  { id: "blue-mat", label: "Blue mat", kind: "mat" },
+  { id: "blackboard", label: "Blackboard", kind: "mat" },
+  { id: "soccer-field", label: "Soccer field", kind: "pitch" },
 ] as const satisfies ReadonlyArray<{
   id: string
   label: string
-  /** A cutting mat: square grid lines, grain, and rulers. */
-  mat: boolean
+  /**
+   * What is drawn. A mat has square grid lines, grain, and rulers; a pitch
+   * has mown grass and the lines of a soccer field.
+   */
+  kind: "dots" | "mat" | "pitch"
 }>
 
 export type BoardTheme = (typeof BOARD_THEMES)[number]

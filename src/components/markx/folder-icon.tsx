@@ -53,7 +53,7 @@ export function FolderIcon({
           </span>
         ) : null}
       </div>
-      <div className="mt-2 w-full px-1 text-center">
+      <div className="mt-2 w-full px-1 text-center [text-shadow:var(--board-ink-shadow)]">
         <p className="truncate text-[20px] leading-7 font-semibold tracking-[-0.02em] text-balance text-board-ink">
           {name}
         </p>

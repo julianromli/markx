@@ -56,6 +56,7 @@
   --color-board-ink: var(--board-ink);
   --color-board-ink-muted: var(--board-ink-muted);
   --color-board-outline: var(--board-outline);
+  --color-board-selected: var(--board-selected);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -102,6 +103,9 @@
   --board-ink: oklch(0.244 0 0 / 80%);
   --board-ink-muted: var(--ink-muted);
   --board-outline: oklch(0 0 0 / 70%);
+  /* Frame of selected cards. */
+  --board-selected: oklch(0 0 0);
+  --board-ink-shadow: none;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -148,14 +152,29 @@
 
 /* Board backgrounds (see lib/markx/board-theme.ts). The attribute is on the
  * board only, so menus, dialogs, and the header keep their own colors. */
-[data-board-theme="blue-mat"] {
-  --canvas: oklch(0.48 0.12 254);
-  /* Toward the edges. */
-  --mat-shade: oklch(0.29 0.095 260);
+[data-board-theme="blue-mat"],
+[data-board-theme="blackboard"],
+[data-board-theme="soccer-field"] {
   --selection: oklch(1 0 0);
   --board-ink: oklch(1 0 0 / 95%);
   --board-ink-muted: oklch(1 0 0 / 85%);
   --board-outline: oklch(1 0 0 / 90%);
+}
+[data-board-theme="blue-mat"] {
+  --canvas: oklch(0.48 0.12 254);
+  /* Toward the edges. */
+  --mat-shade: oklch(0.29 0.095 260);
+}
+[data-board-theme="blackboard"] {
+  --canvas: oklch(0.25 0 0);
+  --mat-shade: oklch(0.15 0 0);
+  /* Black would not show, and white is what unselected cards have. */
+  --board-selected: oklch(0.7 0.17 252);
+}
+[data-board-theme="soccer-field"] {
+  /* The average of the grass, shown until its image arrives. */
+  --canvas: oklch(0.42 0.09 140);
+  --board-ink-shadow: 0 1px 3px oklch(0 0 0 / 65%);
 }
 
 @layer base {
@@ -249,6 +268,43 @@
         transparent 45%,
         var(--mat-shade)
       );
+  }
+
+  /* Grass: one small tile (see scripts/grass-texture.ts). It moves and is
+   * sized like the dot grid. */
+  .markx-turf {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(143% + 640px);
+    height: calc(143% + 640px);
+    transform-origin: top left;
+    background: url("./assets/markx/grass.webp") 0 0 / 320px 320px;
+  }
+
+  /* Bands of grass mown in turns toward and away from the viewer. The width
+   * covers the view at the smallest scale (105 / 252) plus two tiles. */
+  .markx-mown {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(240% + 504px);
+    height: 100%;
+    transform-origin: top left;
+    background: linear-gradient(
+        90deg,
+        oklch(0.8 0.16 125 / 17%) 49.5%,
+        oklch(0.15 0.05 150 / 24%) 50.5% 99%,
+        oklch(0.8 0.16 125 / 17%)
+      )
+      0 0 / 252px 100%;
+  }
+
+  .markx-pitch {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
   }
 
   /* Note editing toolbar: fade + scale-up entrance (enter-only via

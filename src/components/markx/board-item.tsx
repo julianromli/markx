@@ -91,7 +91,7 @@ export const BoardItem = memo(function BoardItem({
       onBlur={onBlurItem}
       onFocus={() => onFocusItem(id)}
       className={cn(
-        "absolute origin-top-left rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-black/70",
+        "absolute origin-top-left rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-board-outline",
         entering && "board-item-in",
         leaving && "pointer-events-none",
         !mounted && visible && "rounded-[25px] bg-black/[0.04]"

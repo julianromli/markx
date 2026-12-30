@@ -53,6 +53,9 @@
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
   --color-selection: var(--selection);
+  --color-board-ink: var(--board-ink);
+  --color-board-ink-muted: var(--board-ink-muted);
+  --color-board-outline: var(--board-outline);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -95,6 +98,10 @@
   --ink-muted: oklch(0.478 0 0);
   /* Board marquee / range-selection affordance. */
   --selection: oklch(0.623 0.188 259.815);
+  /* Text and outlines drawn straight on the board. Dark themes change them. */
+  --board-ink: oklch(0.244 0 0 / 80%);
+  --board-ink-muted: var(--ink-muted);
+  --board-outline: oklch(0 0 0 / 70%);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -137,6 +144,18 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* Board backgrounds (see lib/markx/board-theme.ts). The attribute is on the
+ * board only, so menus, dialogs, and the header keep their own colors. */
+[data-board-theme="blue-mat"] {
+  --canvas: oklch(0.48 0.12 254);
+  /* Toward the edges. */
+  --mat-shade: oklch(0.29 0.095 260);
+  --selection: oklch(1 0 0);
+  --board-ink: oklch(1 0 0 / 95%);
+  --board-ink-muted: oklch(1 0 0 / 85%);
+  --board-outline: oklch(1 0 0 / 90%);
 }
 
 @layer base {
@@ -204,6 +223,34 @@
     background-position: -10px -10px;
   }
 
+  /* The lines of a cutting mat. Moves like the dot grid, and the size covers
+   * the same smallest scale (see `matPlacement`). */
+  .markx-mat-grid {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(143% + 120px);
+    height: calc(143% + 120px);
+    transform-origin: top left;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Cpath d='M30 0V60M0 30H60' stroke='%23fff' stroke-opacity='.2'/%3E%3C/svg%3E");
+    background-size: 60px 60px;
+    background-position: -30px -30px;
+  }
+
+  /* The mat itself: darker edges and grain. It stays still
+   * while the lines move over it, so panning never repaints it. */
+  .markx-mat-surface {
+    position: absolute;
+    inset: 0;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .9 0 0 0 -.36'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E"),
+      radial-gradient(
+        ellipse 80% 80% at 50% 50%,
+        transparent 45%,
+        var(--mat-shade)
+      );
+  }
+
   /* Note editing toolbar: fade + scale-up entrance (enter-only via
    * @starting-style). Animates `scale`/`opacity` only — independent of the
    * `-translate-x-1/2` centering (which uses `transform`), so no conflict. */
@@ -253,16 +300,16 @@
   /* Selected items seen from far away (see `farOutlineLevel`): the outline is
    * in board units, so it doubles each time the zoom halves. */
   [data-far-outline="1"] > [aria-pressed="true"] {
-    outline: 8px solid var(--ink);
+    outline: 8px solid var(--board-outline);
   }
   [data-far-outline="2"] > [aria-pressed="true"] {
-    outline: 16px solid var(--ink);
+    outline: 16px solid var(--board-outline);
   }
   [data-far-outline="3"] > [aria-pressed="true"] {
-    outline: 32px solid var(--ink);
+    outline: 32px solid var(--board-outline);
   }
   [data-far-outline="4"] > [aria-pressed="true"] {
-    outline: 64px solid var(--ink);
+    outline: 64px solid var(--board-outline);
   }
 
   /* Large boards mount cards as they come into view. A running fade gives

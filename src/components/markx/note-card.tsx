@@ -144,7 +144,7 @@ export function NoteCard({
         className={cn(
           "group relative flex h-full flex-col overflow-hidden rounded-[12px] p-4 shadow-[3px_3px_8px_rgba(0,0,0,0.08),11px_10px_15px_rgba(0,0,0,0.06)]",
           selected &&
-            "ring-2 ring-black/80 ring-offset-2 ring-offset-transparent"
+            "ring-2 ring-board-selected/80 ring-offset-2 ring-offset-transparent"
         )}
         style={{ backgroundColor: NOTE_COLORS[note.color] }}
       >

@@ -365,21 +365,31 @@ export const GRID_SIZE = 20
 const GRID_MIN_SPACING = 14
 
 /**
- * Where to draw one screenful of the repeating dot grid so it looks attached
- * to the board: a scale for the tile, and an offset within a single tile.
+ * Where to draw one screenful of a repeating tile so it looks attached to the
+ * board: a scale for the tile, and an offset within a single tile. The scale
+ * is doubled or halved until a tile is at least `min` and less than `max`
+ * screen px, so `max` must be `min` times a power of two.
  */
-export function gridPlacement({ x, y, zoom }: Camera): {
-  x: number
-  y: number
-  scale: number
-} {
+export function tilePlacement(
+  { x, y, zoom }: Camera,
+  { size, min, max }: { size: number; min: number; max: number }
+): { x: number; y: number; scale: number } {
   let scale = zoom
-  while (GRID_SIZE * scale < GRID_MIN_SPACING) scale *= 2
-  while (GRID_SIZE * scale >= GRID_MIN_SPACING * 2) scale /= 2
-  const spacing = GRID_SIZE * scale
+  while (size * scale < min) scale *= 2
+  while (size * scale >= max) scale /= 2
+  const spacing = size * scale
   const offset = (value: number) =>
     (((value % spacing) + spacing) % spacing) - spacing
   return { x: offset(x), y: offset(y), scale }
+}
+
+/** The dot grid. When dots get too close, every other one is dropped. */
+export function gridPlacement(camera: Camera) {
+  return tilePlacement(camera, {
+    size: GRID_SIZE,
+    min: GRID_MIN_SPACING,
+    max: GRID_MIN_SPACING * 2,
+  })
 }
 
 /**

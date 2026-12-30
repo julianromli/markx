@@ -13,6 +13,7 @@ import { LinkIcon } from "@phosphor-icons/react/dist/csr/Link"
 import { ListIcon } from "@phosphor-icons/react/dist/csr/List"
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlass"
 import { NoteBlankIcon } from "@phosphor-icons/react/dist/csr/NoteBlank"
+import { PaletteIcon } from "@phosphor-icons/react/dist/csr/Palette"
 import { QuestionIcon } from "@phosphor-icons/react/dist/csr/Question"
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork"
 import { VideoCameraIcon } from "@phosphor-icons/react/dist/csr/VideoCamera"
@@ -20,6 +21,7 @@ import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash"
 
 import homeIcon from "@/assets/markx/header/home.svg"
 import pixelFolder from "@/assets/markx/folders/pixel-folder-blue.svg"
+import { BackgroundChoices } from "@/components/markx/background-choices"
 import { FeedbackDialog } from "@/components/markx/feedback-dialog"
 import { HeaderAuth } from "@/components/markx/header-auth"
 import { HelpDialog } from "@/components/markx/help-dialog"
@@ -32,6 +34,11 @@ import {
   isEditableEventTarget,
   isOverlayActive,
 } from "@/components/markx/use-workspace-global-events"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import {
   Sheet,
   SheetContent,
@@ -364,6 +371,22 @@ export function AppShell({
                 />
               ) : null}
 
+              <Popover>
+                <PopoverTrigger
+                  aria-label="Background"
+                  className={cn(HEADER_ICON_BUTTON, HEADER_ICON_BUTTON_ENABLED)}
+                >
+                  <PaletteIcon className="size-5" weight="regular" />
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  sideOffset={12}
+                  className="w-64 rounded-2xl p-3"
+                  aria-label="Background"
+                >
+                  <BackgroundChoices />
+                </PopoverContent>
+              </Popover>
               <HeaderIconButton
                 label="Help"
                 icon={<QuestionIcon className="size-5" weight="regular" />}
@@ -492,12 +515,12 @@ export function AppShell({
         </SheetContent>
       </Sheet>
 
-      {/* Mobile overflow menu (Undo / Redo / Share / Help / Search) */}
+      {/* Mobile overflow menu (Undo / Redo / Share / Help / Search / Background) */}
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent
           side="bottom"
           aria-label="More"
-          className="gap-0 p-2 pt-14 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&_[data-slot=sheet-close]]:size-11"
+          className="max-h-[90svh] gap-0 overflow-y-auto p-2 pt-14 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&_[data-slot=sheet-close]]:size-11"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>More</SheetTitle>
@@ -553,6 +576,9 @@ export function AppShell({
               setSearchOpen(true)
             }}
           />
+          <div className="mt-2 border-t border-black/[0.06] px-4 pt-4">
+            <BackgroundChoices />
+          </div>
         </SheetContent>
       </Sheet>
 
@@ -572,6 +598,12 @@ export function AppShell({
   )
 }
 
+/** Match AccountMenu trigger: compact rounded chip, not a full-height strip. */
+const HEADER_ICON_BUTTON =
+  "flex items-center justify-center rounded-md p-1.5 text-ink/80 transition-[background-color,transform] duration-150 ease-[var(--ease-out-strong)] outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-20 disabled:active:scale-100 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+const HEADER_ICON_BUTTON_ENABLED =
+  "hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-black/10"
+
 function HeaderIconButton({
   label,
   icon,
@@ -590,10 +622,8 @@ function HeaderIconButton({
       aria-label={label}
       onClick={onClick}
       className={cn(
-        // Match AccountMenu trigger: compact rounded chip, not a full-height strip.
-        "flex items-center justify-center rounded-md p-1.5 text-ink/80 transition-[background-color,transform] duration-150 ease-[var(--ease-out-strong)] outline-none active:scale-[0.96] disabled:pointer-events-none disabled:opacity-20 disabled:active:scale-100 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-        !disabled &&
-          "hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-black/10"
+        HEADER_ICON_BUTTON,
+        !disabled && HEADER_ICON_BUTTON_ENABLED
       )}
     >
       {icon}

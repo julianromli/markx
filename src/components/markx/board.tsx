@@ -13,9 +13,12 @@ import type {
   ReactNode,
 } from "react"
 
+import { BoardBackground } from "@/components/markx/board-background"
+import type { BoardBackgroundApi } from "@/components/markx/board-background"
 import { BoardItem } from "@/components/markx/board-item"
 import { DeleteDock } from "@/components/markx/delete-dock"
 import { useBoardCulling } from "@/components/markx/use-board-culling"
+import { useBoardTheme } from "@/hooks/use-board-theme"
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { vibrateDeleteFeedback } from "@/lib/markx/delete-dock"
@@ -44,7 +47,6 @@ import {
   farOutlineLevel,
   findNearestInDirection,
   getBoardItemRect,
-  gridPlacement,
   hitTestBoardItems,
   screenToBoard,
   wheelZoomScale,
@@ -170,11 +172,6 @@ function cameraTransform({ x, y, zoom }: Camera): string {
   return `translate3d(${x}px, ${y}px, 0) scale(${zoom})`
 }
 
-function gridTransform(camera: Camera): string {
-  const { x, y, scale } = gridPlacement(camera)
-  return `translate3d(${x}px, ${y}px, 0) scale(${scale})`
-}
-
 function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false
   for (const id of a) if (!b.has(id)) return false
@@ -250,7 +247,8 @@ export function Board({
   const lastNotifiedZoomRef = useRef(Math.round(initialCamera.zoom * 100))
   const sizeRef = useRef({ width: 0, height: 0 })
   const layerRef = useRef<HTMLDivElement>(null)
-  const gridRef = useRef<HTMLDivElement>(null)
+  const theme = useBoardTheme()
+  const backgroundRef = useRef<BoardBackgroundApi>(null)
   const glideFrameRef = useRef<number | null>(null)
   /** Where the running glide ends. */
   const glideTargetRef = useRef<Camera | null>(null)
@@ -328,10 +326,10 @@ export function Board({
   })
 
   const setLayerHint = useCallback((on: boolean) => {
-    for (const el of [layerRef.current, gridRef.current]) {
-      if (on) el?.style.setProperty("will-change", "transform")
-      else el?.style.removeProperty("will-change")
-    }
+    const { current: layer } = layerRef
+    if (on) layer?.style.setProperty("will-change", "transform")
+    else layer?.style.removeProperty("will-change")
+    backgroundRef.current?.setLayerHint(on)
   }, [])
 
   const saveCamera = useCallback(() => {
@@ -395,9 +393,16 @@ export function Board({
     }
   }, [coarse])
 
+  const getView = useCallback(
+    () => ({ camera: cameraRef.current, size: sizeRef.current }),
+    []
+  )
+
   const publishView = useCallback(() => {
-    viewStore?.set({ camera: cameraRef.current, size: sizeRef.current })
-  }, [viewStore])
+    const view = getView()
+    backgroundRef.current?.paint(view)
+    viewStore?.set(view)
+  }, [getView, viewStore])
 
   const paintCamera = useCallback(() => {
     const layer = layerRef.current
@@ -409,7 +414,6 @@ export function Board({
     // they restyle a few times over the whole range instead of every frame.
     const level = String(farOutlineLevel(camera.zoom))
     if (layer.dataset.farOutline !== level) layer.dataset.farOutline = level
-    if (gridRef.current) gridRef.current.style.transform = gridTransform(camera)
     updateCulling()
     const percent = Math.round(camera.zoom * 100)
     if (percent !== lastNotifiedZoomRef.current) {
@@ -1525,6 +1529,7 @@ export function Board({
       ref={viewportRef}
       role="group"
       aria-label="Board"
+      data-board-theme={theme.id}
       className={cn(
         "relative h-full w-full cursor-default touch-none overflow-hidden bg-canvas select-none",
         className
@@ -1568,19 +1573,12 @@ export function Board({
         }
       }}
     >
-      {/* The grid is larger than the view. Clip it here, or it would make the
-          board scrollable and focusing a card would shift the camera. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 overflow-clip"
-      >
-        <div
-          ref={gridRef}
-          className="markx-dot-grid"
-          suppressHydrationWarning
-          style={{ transform: gridTransform(initialCamera) }}
-        />
-      </div>
+      <BoardBackground
+        ref={backgroundRef}
+        theme={theme}
+        initialCamera={initialCamera}
+        getView={getView}
+      />
       <div
         ref={layerRef}
         className={cn(

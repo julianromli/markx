@@ -8,6 +8,7 @@ import {
   farOutlineLevel,
   cameraBetween,
   gridPlacement,
+  tilePlacement,
   SLOT_STEP_RATIO,
   cameraFitContent,
   cameraFromTouchPinchPan,
@@ -468,6 +469,18 @@ describe("gridPlacement", () => {
       expect(y).toBeLessThanOrEqual(0)
       expect(y).toBeGreaterThanOrEqual(-spacing)
     }
+  })
+})
+
+describe("tilePlacement", () => {
+  it("keeps the true scale over a wide range, then drops to a fraction", () => {
+    const tile = { size: 252, min: 105, max: 3360 }
+    const scaleAt = (zoom: number) =>
+      tilePlacement({ x: 0, y: 0, zoom }, tile).scale
+    expect(scaleAt(0.5)).toBe(0.5)
+    expect(scaleAt(13)).toBe(13)
+    expect(scaleAt(0.25)).toBe(0.5)
+    expect(scaleAt(64)).toBe(8)
   })
 })
 

@@ -53,13 +53,13 @@ export function FolderIcon({
           </span>
         ) : null}
       </div>
-      <div className="mt-2 w-full px-1 text-center">
-        <p className="truncate text-[20px] leading-7 font-semibold tracking-[-0.02em] text-balance text-ink/80">
+      <div className="mt-2 w-full px-1 text-center [text-shadow:var(--board-ink-shadow)]">
+        <p className="truncate text-[20px] leading-7 font-semibold tracking-[-0.02em] text-balance text-board-ink">
           {name}
         </p>
         {/* axe's label-in-name check joins visible text without spaces;
             a real space keeps "Name 3 bookmarks" readable as words. */}{" "}
-        <p className="mt-0.5 text-[16px] leading-[1.05] text-ink-muted tabular-nums">
+        <p className="mt-0.5 text-[16px] leading-[1.05] text-board-ink-muted tabular-nums">
           {contents}
         </p>
       </div>

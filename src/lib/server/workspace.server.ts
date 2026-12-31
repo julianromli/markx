@@ -92,7 +92,6 @@ export async function saveWorkspaceForUser(
         ok: true,
         version: saved.version,
         updatedAt: saved.updatedAt.toISOString(),
-        state: input.state,
       }
     }
 
@@ -183,7 +182,6 @@ export async function importGuestWorkspaceForUser(
       ok: true,
       version: outcome.workspace.version,
       updatedAt: outcome.workspace.updatedAt.toISOString(),
-      state,
     }
   })
 }
@@ -218,7 +216,6 @@ export async function overwriteWorkspaceForUser(
           ok: true,
           version: updated.version,
           updatedAt: updated.updatedAt.toISOString(),
-          state: input.state,
         }
       : { ok: false, reason: "error", message: "Workspace not found" }
   })

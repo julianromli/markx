@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { authMiddleware, requireUser } from "@/lib/auth/middleware"
+import { unpackSave } from "@/lib/markx/packed-save"
 import { markxStateSchema } from "@/lib/markx/schema"
 import {
   getWorkspaceVersionForUser,
@@ -63,6 +64,19 @@ export const saveWorkspace = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<SaveResult> => {
     const user = requireUser(context)
     return saveWorkspaceForUser(user.id, data)
+  })
+
+/**
+ * {@link saveWorkspace} with its input packed by `packSave`. Nothing is
+ * unpacked for a caller who is not signed in.
+ */
+export const savePackedWorkspace = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.instanceof(FormData))
+  .handler(async ({ data, context }): Promise<SaveResult> => {
+    const user = requireUser(context)
+    const input = saveSchema.parse(await unpackSave(data))
+    return saveWorkspaceForUser(user.id, input)
   })
 
 /**

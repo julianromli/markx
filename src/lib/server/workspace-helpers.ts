@@ -18,7 +18,8 @@ export type WorkspaceSnapshot = {
 }
 
 export type SaveResult =
-  | { ok: true; version: number; updatedAt: string; state: MarkxState }
+  /** Without the state: the caller just sent it. */
+  | { ok: true; version: number; updatedAt: string }
   | {
       ok: false
       reason: "conflict"

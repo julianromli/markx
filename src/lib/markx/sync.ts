@@ -4,6 +4,7 @@ import { reportSyncFailure } from "@/lib/analytics"
 import { ServerError } from "@/lib/server-error"
 import { mapWithConcurrency } from "@/lib/concurrency"
 import { imageAssetIds } from "@/lib/markx/board-items"
+import { packSave } from "@/lib/markx/packed-save"
 import {
   ASSET_RETENTION_MS,
   STORAGE_LIMIT_BYTES,
@@ -181,8 +182,12 @@ const defaultSyncEngineDependencies: SyncEngineDependencies = {
       return getWorkspaceVersion()
     },
     async save(input) {
-      const { saveWorkspace } = await import("@/lib/server/workspace")
-      return saveWorkspace({ data: input })
+      const { saveWorkspace, savePackedWorkspace } =
+        await import("@/lib/server/workspace")
+      const packed = await packSave(input)
+      return packed
+        ? savePackedWorkspace({ data: packed })
+        : saveWorkspace({ data: input })
     },
     async importGuest(state) {
       const { importGuestWorkspace } = await import("@/lib/server/workspace")

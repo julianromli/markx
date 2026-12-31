@@ -47,14 +47,12 @@ function createDependencies(opts?: {
           ok: true as const,
           version: 2,
           updatedAt: "now",
-          state: cloud,
         }
   )
-  const overwrite = vi.fn(async (input: { state: MarkxState }) => ({
+  const overwrite = vi.fn(async () => ({
     ok: true as const,
     version: 3,
     updatedAt: "now",
-    state: input.state,
   }))
   const importGuest =
     opts?.importGuestImpl ??
@@ -65,7 +63,6 @@ function createDependencies(opts?: {
             ok: true as const,
             version: 2,
             updatedAt: "now",
-            state: guestState,
           }
     )
   const resetGuestState = vi.fn(async () => createDemoState())
@@ -228,7 +225,6 @@ describe("SyncEngine optimistic sync", () => {
         ok: true,
         version: 5,
         updatedAt: "now",
-        state: local,
       },
     })
     const engine = await SyncEngine.createFromCache("user-1", dependencies)
@@ -285,7 +281,6 @@ describe("SyncEngine optimistic sync", () => {
       ok: true,
       version: 5,
       updatedAt: "later",
-      state: cloud,
     })
 
     const engine = await SyncEngine.createFromCache("user-1", dependencies)

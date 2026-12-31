@@ -63,6 +63,7 @@ boards are described below.
   versions and adopts a newer cloud copy. It waits while the user is typing.
 - **Push.** Edits are saved with the version they are based on. If the cloud has
   moved on, both sides are merged (`merge-workspace.ts`) and saved again.
+  A save is the whole workspace, so the browser gzips it (`packed-save.ts`).
 - **Merge.** Compares with the last common copy, field by field. If both sides
   changed the same field, the device that saves last wins. Deletes win.
 - **Undo.** Remote changes are applied to the undo steps too, so undo only takes

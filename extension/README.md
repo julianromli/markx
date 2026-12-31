@@ -4,18 +4,13 @@ Save the current tab into a folder on your markx board.
 
 ## Install
 
-The extension is not on the Chrome Web Store yet.
+1. Add markx from the
+   [Chrome Web Store](https://chromewebstore.google.com/detail/markx/fgbgbjhjeplbjnhlphippmmpcoalhddj).
+2. Open the extension and agree to the data notice.
+3. Open https://markx.app and sign in.
 
-1. Download the `markx-extension` zip from the
-   [latest release](https://github.com/julianromli/markx/releases/latest) and
-   extract it to a folder you will keep.
-2. Open `chrome://extensions` and turn on Developer mode.
-3. Click "Load unpacked" and select the extracted folder.
-4. Open the extension and agree to the data notice.
-5. Open https://markx.app and sign in.
-
-Manual installs do not update automatically. To update, replace the folder's
-contents with a newer release and click reload in `chrome://extensions`.
+Chrome keeps the extension up to date. If you installed it from a zip before,
+remove that copy in `chrome://extensions` so you do not have two.
 
 ## Load a development build
 
@@ -92,5 +87,4 @@ To return to a local dev build (with `localhost` host permissions and the Option
 
 The Worker must be deployed with the new `/api/extension/*` routes and
 CORS for `chrome-extension://` origins before a production install will
-work. Chrome Web Store listing and extension IDs are not part of this
-change.
+work.

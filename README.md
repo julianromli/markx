@@ -26,9 +26,8 @@ limit.
   offline.
 - **Syncs when you sign in.** Use the same board on every device.
 - **Shares folders.** Send a link that lets people view, or edit with you.
-- **Saves from any tab** with the Chrome extension.
-  [Download it](https://github.com/julianromli/markx/releases/latest) and follow
-  the [install steps](extension/README.md#install).
+- **Saves from any tab** with the
+  [Chrome extension](https://chromewebstore.google.com/detail/markx/fgbgbjhjeplbjnhlphippmmpcoalhddj).
 - **Connects to AI apps** through a remote MCP server.
 
 <br clear="both" />
